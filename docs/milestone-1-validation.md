@@ -108,9 +108,10 @@ These offline trials ran on both PowerShell 7.6.6 and 7.7.0 with Pester 6.2.0 an
 | After #32 | `9bb33be` | `b50e014` | 12,679 / 0 / 5 / 12,684 | 5 / 0 / 0 / 5 |
 | After #34 with the StrictMode summary fix | `94b1468` | `7c0710b` | 12,733 / 0 / 5 / 12,738 | 5 / 0 / 0 / 5 |
 
-To reproduce the latest local matrix, start from a checkout that contains the migration commits.
+To reproduce the latest local matrix, fetch the migration commits from the pull request.
 
 ```bash
+git fetch origin refs/pull/35/head
 git worktree add --detach ../m365-pester-620-repro 7c0710b
 cd ../m365-pester-620-repro
 ```
