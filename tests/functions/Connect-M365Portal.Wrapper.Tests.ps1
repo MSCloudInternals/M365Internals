@@ -286,14 +286,14 @@ InModuleScope M365Internals {
 
             $result.ConnectedBy | Should -Be 'Portal'
             $result.AuthFlow | Should -Be 'SSO'
-            Assert-MockCalled Set-M365PortalConnectionSettings -Times 1 -ParameterFilter {
+            Should -Invoke Set-M365PortalConnectionSettings -Times 1 -ParameterFilter {
                 $WebSession -eq $script:portalWebSession -and
                 $AuthSource -eq 'WebSession' -and
                 $AuthFlow -eq 'WebSession' -and
                 $UserAgent -eq 'Custom-Agent/1.0' -and
                 $SkipValidation
             }
-            Assert-MockCalled Complete-M365AdminPortalSignIn -Times 0
+            Should -Invoke Complete-M365AdminPortalSignIn -Times 0
         }
 
         It 'falls back to ESTS bootstrap when the preferred portal bootstrap fails' {
@@ -316,13 +316,13 @@ InModuleScope M365Internals {
 
             $result.ConnectedBy | Should -Be 'Ests'
             $result.AuthFlow | Should -Be 'SSO'
-            Assert-MockCalled Complete-M365AdminPortalSignIn -Times 1 -ParameterFilter {
+            Should -Invoke Complete-M365AdminPortalSignIn -Times 1 -ParameterFilter {
                 $UserAgent -eq 'Custom-Agent/1.0'
             }
-            Assert-MockCalled Set-M365PortalConnectionSettings -Times 1 -ParameterFilter {
+            Should -Invoke Set-M365PortalConnectionSettings -Times 1 -ParameterFilter {
                 $WebSession -eq $script:portalWebSession -and $AuthSource -eq 'WebSession'
             }
-            Assert-MockCalled Set-M365PortalConnectionSettings -Times 1 -ParameterFilter {
+            Should -Invoke Set-M365PortalConnectionSettings -Times 1 -ParameterFilter {
                 $WebSession -eq $script:estsResolvedSession -and $AuthSource -eq 'ESTSAUTHPERSISTENT' -and $AuthFlow -eq 'EstsCookie'
             }
         }
@@ -334,13 +334,13 @@ InModuleScope M365Internals {
 
             $result.ConnectedBy | Should -Be 'Portal'
             $result.AuthFlow | Should -Be 'BrowserSignIn'
-            Assert-MockCalled Complete-M365AdminPortalSignIn -Times 1 -ParameterFilter {
+            Should -Invoke Complete-M365AdminPortalSignIn -Times 1 -ParameterFilter {
                 $UserAgent -eq 'Custom-Agent/1.0'
             }
-            Assert-MockCalled Set-M365PortalConnectionSettings -Times 1 -ParameterFilter {
+            Should -Invoke Set-M365PortalConnectionSettings -Times 1 -ParameterFilter {
                 $WebSession -eq $script:portalWebSession -and $AuthSource -eq 'WebSession'
             }
-            Assert-MockCalled Set-M365PortalConnectionSettings -Times 0 -ParameterFilter {
+            Should -Invoke Set-M365PortalConnectionSettings -Times 0 -ParameterFilter {
                 $WebSession -eq $script:estsResolvedSession
             }
         }
@@ -350,10 +350,10 @@ InModuleScope M365Internals {
 
             $result.ConnectedBy | Should -Be 'Ests'
             $result.AuthFlow | Should -Be 'Credential'
-            Assert-MockCalled Complete-M365AdminPortalSignIn -Times 1 -ParameterFilter {
+            Should -Invoke Complete-M365AdminPortalSignIn -Times 1 -ParameterFilter {
                 $UserAgent -eq 'Custom-Agent/1.0'
             }
-            Assert-MockCalled Set-M365PortalConnectionSettings -Times 1 -ParameterFilter {
+            Should -Invoke Set-M365PortalConnectionSettings -Times 1 -ParameterFilter {
                 $WebSession -eq $script:estsResolvedSession -and $AuthSource -eq 'ESTSAUTHPERSISTENT' -and $AuthFlow -eq 'EstsCookie'
             }
         }
@@ -362,10 +362,10 @@ InModuleScope M365Internals {
             $result = Connect-M365AuthArtifactSet -EstsWebSession $script:estsArtifactSession -EstsAuthCookieValue 'ests-cookie-value' -UserAgent 'Custom-Agent/1.0' -AuthFlow 'Credential' -FailureLabel 'Credential authentication'
 
             $result.ConnectedBy | Should -Be 'Ests'
-            Assert-MockCalled Complete-M365AdminPortalSignIn -Times 1 -ParameterFilter {
+            Should -Invoke Complete-M365AdminPortalSignIn -Times 1 -ParameterFilter {
                 $WebSession -eq $script:estsArtifactSession -and $UserAgent -eq 'Custom-Agent/1.0'
             }
-            Assert-MockCalled Invoke-WebRequest -Times 0
+            Should -Invoke Invoke-WebRequest -Times 0
         }
 
         It 'falls back to cookie-only ESTS bootstrap when the session-based replay fails' {
@@ -380,8 +380,8 @@ InModuleScope M365Internals {
             $result = Connect-M365AuthArtifactSet -EstsWebSession $script:estsArtifactSession -EstsAuthCookieValue 'ests-cookie-value' -UserAgent 'Custom-Agent/1.0' -AuthFlow 'Credential' -FailureLabel 'Credential authentication'
 
             $result.ConnectedBy | Should -Be 'Ests'
-            Assert-MockCalled Complete-M365AdminPortalSignIn -Times 2
-            Assert-MockCalled Invoke-WebRequest -Times 1
+            Should -Invoke Complete-M365AdminPortalSignIn -Times 2
+            Should -Invoke Invoke-WebRequest -Times 1
         }
 
         It 'throws when no supported authentication artifacts are provided' {

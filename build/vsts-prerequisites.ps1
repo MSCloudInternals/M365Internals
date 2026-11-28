@@ -7,6 +7,7 @@ $repositoryRoot = Join-Path $PSScriptRoot '..'
 $moduleRoot = Join-Path $repositoryRoot 'M365Internals'
 
 # List of required modules
+$pesterVersion = [version]'6.2.0'
 $modules = @("Pester", "PSScriptAnalyzer")
 
 # Automatically add missing dependencies
@@ -22,14 +23,23 @@ foreach ($dependency in $data.RequiredModules) {
 }
 
 foreach ($module in $modules) {
-    $availableModule = Get-Module -ListAvailable -Name $module | Sort-Object Version -Descending | Select-Object -First 1
+    $versionParameters = @{}
+    $availableModules = Get-Module -ListAvailable -Name $module
+    if ($module -eq 'Pester') {
+        if (Get-Module Pester | Where-Object Version -ne $pesterVersion) {
+            throw "Pester $pesterVersion requires a fresh PowerShell session when another Pester version is loaded."
+        }
+        $versionParameters.RequiredVersion = $pesterVersion
+        $availableModules = $availableModules | Where-Object Version -eq $pesterVersion
+    }
+    $availableModule = $availableModules | Sort-Object Version -Descending | Select-Object -First 1
 
     if (-not $availableModule) {
         Write-Host "Installing missing module $module" -ForegroundColor Cyan
-        Install-Module $module -Force -AllowClobber -Scope CurrentUser -SkipPublisherCheck -Repository $Repository
+        Install-Module $module @versionParameters -Force -AllowClobber -Scope CurrentUser -SkipPublisherCheck -Repository $Repository -ErrorAction Stop
     } else {
         Write-Host "Using available module $($availableModule.Name) $($availableModule.Version)" -ForegroundColor Cyan
     }
 
-    Import-Module $module -Force -PassThru | Out-Null
+    Import-Module $module @versionParameters -Force -ErrorAction Stop
 }

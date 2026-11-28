@@ -15,7 +15,7 @@
         $result.PSObject.TypeNames | Should -Contain 'M365Admin.CopilotPinPolicy'
         $result.CopilotPinningPolicy | Should -Be 1
 
-        Assert-MockCalled Get-M365AdminPortalData -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $Path -eq '/admin/api/settings/company/copilotpolicy/pin' -and
             $CacheKey -eq 'M365AdminCopilotPinPolicy:Current'
         }

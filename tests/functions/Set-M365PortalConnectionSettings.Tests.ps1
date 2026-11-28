@@ -141,8 +141,8 @@
             $result.Username | Should -Be 'admin@contoso.com'
             $script:classicModernProbeCount | Should -Be 2
 
-            Assert-MockCalled Invoke-M365PortalPostLandingBootstrap -Times 1
-            Assert-MockCalled Invoke-M365PortalRequest -Times 5 -ParameterFilter {
+            Should -Invoke Invoke-M365PortalPostLandingBootstrap -Times 1
+            Should -Invoke Invoke-M365PortalRequest -Times 5 -ParameterFilter {
                 $SkipConnectionRefresh -and $SkipAutoHeal
             }
         }
@@ -176,7 +176,7 @@
                 Set-M365PortalConnectionSettings -WebSession $session -AuthSource 'UnitTest' -UserAgent 'UnitTestAgent/1.0'
             } | Should -Throw '*ClassicModernAdminDataStream*HTML error shell*logclient failed with 500*'
 
-            Assert-MockCalled Invoke-M365PortalPostLandingBootstrap -Times 1
+            Should -Invoke Invoke-M365PortalPostLandingBootstrap -Times 1
         }
 
         It 'keeps the active session and routing visible while rejecting a candidate' {
@@ -304,7 +304,7 @@
             $result.TenantId | Should -Be '11111111-1111-1111-1111-111111111111'
             $script:m365PortalHeaders['AjaxSessionKey'] | Should -Be 'ajax-session'
 
-            Assert-MockCalled Invoke-M365PortalPostLandingBootstrap -Times 1
+            Should -Invoke Invoke-M365PortalPostLandingBootstrap -Times 1
         }
 
         It 'projects token freshness metadata onto the stored connection' {
@@ -487,7 +487,7 @@
 
             $null = Invoke-M365PortalRequest -Path '/admin/api/navigation'
 
-            Assert-MockCalled Invoke-M365PortalPostLandingBootstrap -Times 1
+            Should -Invoke Invoke-M365PortalPostLandingBootstrap -Times 1
         }
     }
 

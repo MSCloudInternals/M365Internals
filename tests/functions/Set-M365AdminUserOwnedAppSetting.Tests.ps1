@@ -15,7 +15,7 @@
     It 'posts the Office Store access payload' {
         Set-M365AdminUserOwnedAppSetting -LetUsersAccessOfficeStore $true -Confirm:$false
 
-        Assert-MockCalled Invoke-M365AdminRestMethod -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $Path -eq '/admin/api/settings/apps/store' -and
             $Method -eq 'Post' -and
             $Body.Enabled -eq $true
@@ -25,7 +25,7 @@
     It 'puts the trials toggle to the stateful endpoint' {
         Set-M365AdminUserOwnedAppSetting -LetUsersStartTrials $false -Confirm:$false
 
-        Assert-MockCalled Invoke-M365AdminRestMethod -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $Path -eq '/admin/api/storesettings/iwpurchase/false' -and
             $Method -eq 'Put'
         }
@@ -34,13 +34,13 @@
     It 'posts the auto-claim state and returns grouped data when PassThru is used' {
         $result = Set-M365AdminUserOwnedAppSetting -LetUsersAutoClaimLicenses $false -PassThru -Confirm:$false
 
-        Assert-MockCalled Invoke-M365AdminRestMethod -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $Path -eq '/fd/m365licensing/v1/policies/autoclaim' -and
             $Method -eq 'Post' -and
             $Body.policyValue -eq 'Disabled'
         }
 
-        Assert-MockCalled Get-M365AdminUserOwnedAppSetting -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+        Should -Invoke Get-M365AdminUserOwnedAppSetting -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $Force.IsPresent
         }
 

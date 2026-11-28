@@ -23,11 +23,11 @@
     It 'posts a merged Copilot pin policy payload to the policy endpoint' {
         Set-M365AdminCopilotPinPolicy -Settings @{ CopilotPinningPolicy = 0 } -Confirm:$false | Out-Null
 
-        Assert-MockCalled Get-M365AdminCopilotPinPolicy -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+        Should -Invoke Get-M365AdminCopilotPinPolicy -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             -not $Force.IsPresent
         }
 
-        Assert-MockCalled Invoke-M365AdminRestMethod -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $Path -eq '/admin/api/settings/company/copilotpolicy/pin' -and
             $Method -eq 'Post' -and
             $Body.PolicyConfigurationId -eq 'policy-123' -and
@@ -35,7 +35,7 @@
             $Body.PinCopilotViewType -eq 1
         }
 
-        Assert-MockCalled Clear-M365Cache -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+        Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $TenantId -eq 'tenant-1234'
         }
     }
@@ -55,7 +55,7 @@
         $result = Set-M365AdminCopilotPinPolicy -Settings @{ CopilotPinningPolicy = 0 } -PassThru -Confirm:$false
 
         $result.CopilotPinningPolicy | Should -Be 0
-        Assert-MockCalled Get-M365AdminCopilotPinPolicy -ModuleName M365Internals -Exactly 2
+        Should -Invoke Get-M365AdminCopilotPinPolicy -ModuleName M365Internals -Times 2 -Exactly
     }
 
     It 'does not clear cache or read back after a failed write with <Preference>' -TestCases @(

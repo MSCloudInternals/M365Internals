@@ -95,3 +95,27 @@ Use the NUnit XML case names and failure messages when comparing maintainer runs
 A clean PowerShell 7.6.6 shell (`-NoProfile`, no discoverable M365Internals module) cloned current main from GitHub. The old README import failed from the clone's parent directory because the module is nested inside the repository. After entering the clone, importing `./M365Internals/M365Internals.psd1` loaded M365Internals 0.0.1 and exposed 65 commands. The corrected sequence also passed from a fresh clone of the implementation commit.
 
 `Install-Module M365Internals -Repository PSGallery -Scope CurrentUser` in a clean 7.6.6 shell with a temporary user data directory returned "No match was found for the specified search criteria and module name 'M365Internals'." Keep the issue open for Gallery publication. The README now gives the verified GitHub install sequence. [Installation issue #10](https://github.com/MSCloudInternals/M365Internals/issues/10)
+
+## Pester 6.2.0 migration handoff
+
+Use the two PowerShell executables in [Reproduce](#reproduce) from a clean checkout of the migration. The prerequisites script and test runner require Pester 6.2.0, and the validation matrix invokes both scripts. Use fresh `-NoProfile` processes because PowerShell cannot unload an older Pester assembly from an active session. The MCP stdio tests use the executable set in `MSCI_PWSH`, so the `PATH` override from the historical procedure can be omitted.
+
+The pre-#32 comparison uses `92bf589` as its base. Both shells should report 12,674 passed, 0 failed, and 5 skipped out of 12,679 Pester cases, plus 5 passing MCP cases. Compare the JSON and Markdown summaries with the NUnit XML, and record separate results at the rebased head after #32 merges.
+
+To exercise failure reporting, use the migrated runners with the original tests in a temporary checkout. Run this from the migration checkout in Bash.
+
+```bash
+failure=$(mktemp -d /tmp/m365-pester-failure.XXXXXX)
+git archive 92bf589 | tar -x -C "$failure"
+cp build/vsts-prerequisites.ps1 build/run-maintainer-validation.ps1 "$failure/build/"
+cp tests/pester.ps1 "$failure/tests/"
+(
+  cd "$failure"
+  "$HOME/.local/bin/pwsh" -NoProfile -File ./build/vsts-prerequisites.ps1
+  "$HOME/.local/bin/pwsh" -NoProfile -File ./build/run-maintainer-validation.ps1
+)
+failure_exit=$?
+printf 'Exit %s. Results in %s/TestResults\n' "$failure_exit" "$failure"
+```
+
+Expect exit 1 and a failed Pester step in both summaries under `TestResults/Artifacts`, with 12,611 passed, 63 failed, and 5 skipped out of 12,679 total.

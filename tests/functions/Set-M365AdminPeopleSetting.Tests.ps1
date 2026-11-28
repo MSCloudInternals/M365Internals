@@ -18,11 +18,11 @@
     It 'patches the selected people setting payload' {
         Set-M365AdminPeopleSetting -Name NamePronunciation -Settings @{ isEnabledInOrganization = $true } -Confirm:$false | Out-Null
 
-        Assert-MockCalled Get-M365AdminPeopleSetting -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+        Should -Invoke Get-M365AdminPeopleSetting -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $Name -eq 'NamePronunciation' -and $Raw.IsPresent -and -not $Force.IsPresent
         }
 
-        Assert-MockCalled Invoke-M365AdminRestMethod -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $Path -eq '/fd/peopleadminservice/tenant-1234/settings/namePronunciation' -and
             $Method -eq 'Patch' -and
             $Body.isEnabledInOrganization -eq $true -and
@@ -45,8 +45,8 @@
         $result = Set-M365AdminPeopleSetting -Name Pronouns -Settings @{ isEnabledInOrganization = $true } -PassThru -Confirm:$false
 
         $result.isEnabledInOrganization | Should -Be $true
-        Assert-MockCalled Get-M365AdminPeopleSetting -ModuleName M365Internals -Exactly 2
-        Assert-MockCalled Get-M365AdminPeopleSetting -ModuleName M365Internals -Exactly 1 -ParameterFilter { $Raw.IsPresent }
-        Assert-MockCalled Get-M365AdminPeopleSetting -ModuleName M365Internals -Exactly 1 -ParameterFilter { -not $Raw.IsPresent }
+        Should -Invoke Get-M365AdminPeopleSetting -ModuleName M365Internals -Times 2 -Exactly
+        Should -Invoke Get-M365AdminPeopleSetting -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $Raw.IsPresent }
+        Should -Invoke Get-M365AdminPeopleSetting -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { -not $Raw.IsPresent }
     }
 }

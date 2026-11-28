@@ -171,11 +171,11 @@ $Config = {"pgid":"ConvergedSignIn","arrSessions":[{"id":"session-123"}],"urlLog
 
             $result.Completed | Should -BeTrue
 
-            Assert-MockCalled Invoke-WebRequest -Times 1 -ParameterFilter {
+            Should -Invoke Invoke-WebRequest -Times 1 -ParameterFilter {
                 $Method -eq 'Get' -and $Uri -eq 'https://login.microsoftonline.com/common/login?foo=bar&sessionid=session-123'
             }
 
-            Assert-MockCalled Invoke-WebRequest -Times 1 -ParameterFilter {
+            Should -Invoke Invoke-WebRequest -Times 1 -ParameterFilter {
                 $Method -eq 'Post' -and
                 $Uri -eq 'https://admin.cloud.microsoft/landing' -and
                 $Body['code'] -eq 'abc' -and
@@ -241,7 +241,7 @@ $Config = {"pgid":"ConvergedSignIn","arrSessions":[{"id":"session-123"}],"urlLog
         It 'does not retry when bootstrap replay fails' {
             { Invoke-M365PortalRequest -Path '/admin/api/navigation' } | Should -Throw '*Unauthorized*'
 
-            Assert-MockCalled Invoke-WebRequest -Times 1
+            Should -Invoke Invoke-WebRequest -Times 1
         }
     }
 
@@ -542,7 +542,7 @@ $Config = {"pgid":"ConvergedSignIn","arrSessions":[{"id":"session-123"}],"urlLog
             $result.Connected | Should -BeTrue
             $script:credentialAuthMfaBound | Should -BeFalse
 
-            Assert-MockCalled Invoke-M365CredentialAuthentication -Times 1 -ParameterFilter {
+            Should -Invoke Invoke-M365CredentialAuthentication -Times 1 -ParameterFilter {
                 -not $PSBoundParameters.ContainsKey('MfaMethod')
             }
             $script:credentialArtifactParams.EstsAuthCookieValue | Should -Be 'ests-cookie'
@@ -560,7 +560,7 @@ $Config = {"pgid":"ConvergedSignIn","arrSessions":[{"id":"session-123"}],"urlLog
             $result.Connected | Should -BeTrue
             $script:credentialAuthTimeoutBound | Should -BeTrue
 
-            Assert-MockCalled Invoke-M365CredentialAuthentication -Times 1 -ParameterFilter {
+            Should -Invoke Invoke-M365CredentialAuthentication -Times 1 -ParameterFilter {
                 $TimeoutSeconds -eq 420
             }
         }
