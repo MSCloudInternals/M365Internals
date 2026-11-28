@@ -22,16 +22,47 @@ jobs:
         run: '"${{ steps.powershell.outputs.executable }}" -NoProfile -File ./build/vsts-validate.ps1'
         shell: bash
 
+  windows-signature-check:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Reject a module fixture without Authenticode signatures
+        shell: pwsh
+        run: |
+          #Requires -Version 7.6
+          $ErrorActionPreference = 'Stop'
+          $module = Join-Path $env:RUNNER_TEMP 'unsigned-module'
+          New-Item -ItemType Directory -Path $module | Out-Null
+          '@{}' | Set-Content -LiteralPath (Join-Path $module 'M365Internals.psd1')
+          '# Unsigned module' | Set-Content -LiteralPath (Join-Path $module 'M365Internals.psm1')
+          try {
+              ./build/Confirm-M365ReleaseSignature.ps1 -ModulePath $module -ExpectedSubject 'CN=Unsigned fixture' `
+                  -ExpectedProfileEku '1.3.6.1.4.1.311.97.1.2.3.4'
+          } catch {
+              if ($_.Exception.Message -like 'Expected a valid embedded Authenticode signature on *. Status: NotSigned.') {
+                  Write-Host 'Windows rejected the unsigned module fixture.'
+                  return
+              }
+              throw
+          }
+          throw 'The verifier accepted an unsigned module fixture.'
+
   # Keep the exact status check required by the main branch ruleset.
   validate:
     if: always()
-    needs: validate-matrix
+    needs: [validate-matrix, windows-signature-check]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Require both PowerShell validation jobs to pass
+      - name: Require PowerShell and Windows signature checks to pass
         shell: bash
         env:
           MATRIX_RESULT: ${{ needs.validate-matrix.result }}
-        run: test "$MATRIX_RESULT" = success
+          SIGNATURE_RESULT: ${{ needs.windows-signature-check.result }}
+        run: test "$MATRIX_RESULT" = success && test "$SIGNATURE_RESULT" = success
