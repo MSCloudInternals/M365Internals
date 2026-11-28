@@ -41,6 +41,8 @@ Use the direct M365 module and the worker-isolated MCP connection to test identi
 - On `paseo-lxc`, run a read-only M365 smoke test with an operator-selected local passkey. Verify the expected identity and complete a representative read. Record the cases exercised, verdicts, and counts. Identify the exact transition or read requiring another identity or role if lab coverage is incomplete.
 - Run the applicable cases in PurviewInternals, then XDRInternals. For each provider, identify passing cases, reproducible gaps, and cases outside its connection model. Pair each transferred fix with the failing regression case that justifies it.
 
+[Milestone 3 qualification results and replay fixtures](milestone-3/README.md)
+
 ## Portal coverage after recovery
 
-Resume with the Search & intelligence Configurations read, then determine whether Account Linking has a reproducible direct read. Record the tested tenant conditions and result for each route before expanding its documented coverage. Keep the remaining telemetry, cross-tenant validation, and output consistency work in the existing backlog. [Configurations findings](../KNOWN_ISSUES.md#search--intelligence) · [Account Linking findings](../KNOWN_ISSUES.md#weakly-mapped-or-unstable-surfaces)
+The Global Reader probes in #31 confirmed that Search & intelligence Configurations still uses the inventory fallback after transient direct failures. Account Linking was absent in the tested Org settings session, so a direct read remains unverified. Next, stabilize the Configurations route and revisit Account Linking with a session that can open its flyout. Keep the remaining telemetry, cross-tenant validation, and output consistency work in the existing backlog. [Configurations findings](../KNOWN_ISSUES.md#search--intelligence) · [Account Linking findings](../KNOWN_ISSUES.md#weakly-mapped-or-unstable-surfaces)

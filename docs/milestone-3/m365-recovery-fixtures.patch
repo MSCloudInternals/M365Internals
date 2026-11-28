@@ -1,0 +1,157 @@
+--- a/tests/functions/PortalConnectionRecovery.Tests.ps1
++++ b/tests/functions/PortalConnectionRecovery.Tests.ps1
+@@ -48,6 +48,11 @@
+         }
+         $original = Connect-M365Portal -WebSession $alice -UserAgent fixture-alice -SkipValidation
+         $original.Username | Should -Be 'alice@example.test'
++        & (Get-Module M365Internals) {
++            $script:m365PortalConnection.Username | Should -Be 'alice@example.test'
++            Get-M365Cache -CacheKey 'M365AdminCopilotPinPolicy:Current' |
++                Should -BeNullOrEmpty
++        }
+     }
+
+     It 'preserves Alice and her cached policy after a failed <Candidate> reconnect' -ForEach @(
+@@ -67,6 +72,10 @@
+         { Connect-M365Portal -WebSession $replacement -UserAgent 'candidate-agent' -ErrorAction Stop } |
+             Should -Throw '*HTTP 403*'
+
++        & (Get-Module M365Internals) {
++            $script:m365PortalConnection.Username | Should -Be 'alice@example.test'
++            $script:m365PortalConnection.SessionId | Should -Be 'session-alice'
++        }
+         $cached = Get-M365AdminCopilotPinPolicy -Raw
+         $cached.Owner | Should -Be 'alice@example.test'
+         $cached.CopilotPinningPolicy | Should -Be 1
+@@ -81,6 +90,15 @@
+
+     It 'keeps the cache during refresh and reads Bob data after a same-tenant account switch' {
+         (Get-M365AdminCopilotPinPolicy -Raw).Owner | Should -Be 'alice@example.test'
++        & (Get-Module M365Internals) {
++            $script:m365PortalSession.Cookies.Add([Net.Cookie]::new(
++                'x-portal-routekey', 'route-alice-refreshed', '/', 'admin.cloud.microsoft'
++            ))
++            Update-M365PortalConnectionSettings
++            $script:m365PortalHeaders['x-portal-routekey'] | Should -Be 'route-alice-refreshed'
++            $script:m365PortalConnection.Username | Should -Be 'alice@example.test'
++            $script:m365PortalConnection.SessionId | Should -Be 'session-alice'
++        }
+         (Get-M365AdminCopilotPinPolicy -Raw).CopilotPinningPolicy | Should -Be 1
+         Should -Invoke Invoke-WebRequest -ModuleName M365Internals -Exactly -Times 1
+
+@@ -88,6 +106,11 @@
+         $connection.TenantId | Should -Be $original.TenantId
+         $connection.Username | Should -Be 'bob@example.test'
+         $connection.SessionId | Should -Be 'session-bob'
++        & (Get-Module M365Internals) {
++            $script:m365PortalConnection.Username | Should -Be 'bob@example.test'
++            Get-M365Cache -CacheKey 'M365AdminCopilotPinPolicy:Current' |
++                Should -BeNullOrEmpty
++        }
+         $policy = Get-M365AdminCopilotPinPolicy -Raw
+         $policy.Owner | Should -Be 'bob@example.test'
+         $policy.CopilotPinningPolicy | Should -Be 2
+--- a/mcp/test/portal-fixture.psm1
++++ b/mcp/test/portal-fixture.psm1
+@@ -13,7 +13,10 @@
+ function Connect-PurviewPortal {
+     param($ProfilePath,$BrowserPath,$TimeoutSeconds,$TenantId)
+     Write-Host 'fixture diagnostic canary'
+-    if ($ProfilePath -and (Test-Path -LiteralPath $ProfilePath)) { throw 'fixture connection error canary' }
++    if ($ProfilePath -and (Test-Path -LiteralPath $ProfilePath)) {
++        if ((Get-Content -LiteralPath $ProfilePath -Raw) -cne 'bob') { throw 'fixture connection error canary' }
++        $script:fixturePurviewAccount = 'bob'
++    }
+     $script:purviewPortalSession = New-FixtureSession purview
+     $script:purviewConnectionRevision = [object]::new()
+     $script:purviewPortalConnection = @{TenantId='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'}
+@@ -42,11 +45,16 @@
+     if ($Id -eq 'drift') {
+         $script:purviewPortalSession = New-FixtureSession purview
+     }
++    if ($script:fixturePurviewAccount -eq 'bob') { return @{id='case-two';displayName='Case Two';status='Active';caseType='Standard'} }
+     @{id='case-one';displayName='Case One';status='Active';caseType='Standard';Raw='fixture-secret'}
+ }
+ function Connect-M365PortalBySoftwarePasskey {
+     param($KeyFilePath,$TenantId)
+     Write-Host 'fixture passkey canary'
++    if ((Split-Path -Leaf $KeyFilePath) -eq 'fixture-account') {
++        $script:fixtureAccount = Get-Content -LiteralPath $KeyFilePath -Raw
++        if ($script:fixtureAccount -notin @('alice', 'bob')) { throw 'fixture connection error canary' }
++    }
+     $script:m365PortalSession = New-FixtureSession m365
+     $script:m365PortalConnection = @{TenantId='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'}
+ }
+@@ -57,12 +65,23 @@
+     param($Name,[switch]$Force,[switch]$Raw)
+     # The actual M365 module republishes metadata during normal refresh.
+     $script:m365PortalConnection = @{TenantId=$script:m365PortalConnection.TenantId}
++    if ($script:fixtureAccount) {
++        return @{ UserInfo = @{ ObjectId = $script:fixtureAccount; UserPrincipalName = "$script:fixtureAccount@example.test" } }
++    }
+     @{ UserInfo=@{ObjectId='fixture-admin';UserPrincipalName='admin@example.test';DisplayName='Lab Admin';Raw='fixture-secret'} }
+ }
+ function Invoke-M365PortalRequest {
+     param($Path,$WebSession,[switch]$SkipConnectionRefresh,[switch]$SkipAutoHeal,[switch]$RawResponse)
+     if ($Path -ne '/admin/api/Domains/List' -or -not $RawResponse -or -not $SkipAutoHeal -or -not $SkipConnectionRefresh) {
+         throw 'unexpected fixture endpoint'
++    }
++    if ($script:fixtureAccount) {
++        if (-not $script:fixtureDomainCache) {
++            $script:fixtureDomainCache = @{ Owner = $script:fixtureAccount; Reads = 0 }
++        }
++        $script:fixtureDomainCache.Reads++
++        $name = '{0}-{1}.example.test' -f $script:fixtureDomainCache.Owner, $script:fixtureDomainCache.Reads
++        return @{ Content = ConvertTo-Json -InputObject @(@{ Name = $name }) -Compress }
+     }
+     $script:fixtureDomainReads++
+     if ($script:fixtureDomainReads -gt 1) {
+--- a/mcp/test/server.test.mjs
++++ b/mcp/test/server.test.mjs
+@@ -91,11 +91,46 @@
+   await rm(fail);
+   assert.deepEqual((await call(client, 'purview_connect')).structuredContent, verified);
+   assert.equal((await call(client, 'purview_audit_history', { cursor: pending.nextCursor })).isError, true);
++  assert.deepEqual((await call(client, 'purview_ediscovery_cases')).structuredContent.items.map(({ id }) => id), ['case-one']);
++  const oldAccount = (await call(client, 'purview_audit_history', { limit: 1 })).structuredContent;
++  await writeFile(fail, 'bob');
++  assert.deepEqual((await call(client, 'purview_connect')).structuredContent, verified);
++  assert.equal((await call(client, 'purview_audit_history', { cursor: oldAccount.nextCursor })).isError, true);
++  assert.deepEqual((await call(client, 'purview_ediscovery_cases')).structuredContent.items.map(({ id }) => id), ['case-two']);
+   assert.equal((await call(client, 'purview_ediscovery_cases', { caseId: 'drift' })).isError, true);
+   assert.equal((await call(client, 'purview_status')).structuredContent.connected, false);
+   assert.deepEqual((await call(client, 'm365_status')).structuredContent, verified);
+   assert.equal((await call(client, 'm365_disconnect')).structuredContent.connected, false);
+   assert.equal((await call(client, 'm365_current_user')).isError, true);
++});
++
++test('M365 reconnect replaces a verified worker and preserves the old worker on failure', async (t) => {
++  const temp = await mkdtemp(join(tmpdir(), 'msci-m365-recovery-'));
++  t.after(() => rm(temp, { recursive: true, force: true }));
++  const selection = join(temp, 'fixture-account');
++  const client = await start(t, {
++    MSCI_M365_MODULE: fixture, MSCI_M365_AUTH: 'passkey', MSCI_M365_PASSKEY: selection,
++  });
++
++  const expectActive = async (account, read) => {
++    assert.deepEqual((await call(client, 'm365_status')).structuredContent, verified);
++    assert.equal((await call(client, 'm365_current_user')).structuredContent.principalName, account + '@example.test');
++    assert.deepEqual((await call(client, 'm365_domains')).structuredContent.items, [
++      { name: account + '-' + read + '.example.test' },
++    ]);
++  };
++
++  await writeFile(selection, 'alice');
++  assert.deepEqual((await call(client, 'm365_connect')).structuredContent, verified);
++  await expectActive('alice', 1);
++  assert.deepEqual((await call(client, 'm365_connect')).structuredContent, verified);
++  await expectActive('alice', 1);
++  await writeFile(selection, 'reject');
++  assert.equal((await call(client, 'm365_connect')).isError, true);
++  await expectActive('alice', 2);
++  await writeFile(selection, 'bob');
++  assert.deepEqual((await call(client, 'm365_connect')).structuredContent, verified);
++  await expectActive('bob', 1);
+ });
+
+ test('worker rejects extra result fields and abandons a cancelled exchange', async (t) => {
