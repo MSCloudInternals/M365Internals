@@ -60,6 +60,14 @@ if (-not $SkipPester) {
     catch {
         $pesterStopwatch.Stop()
         $pesterSummary = $_.Exception.Data['PesterSummary']
+        if ($null -eq $pesterSummary) {
+            $pesterSummary = @{
+                TotalCount = $null
+                PassedCount = $null
+                FailedCount = $null
+                SkippedCount = $null
+            }
+        }
         $failureMessages.Add("Pester: $($_.Exception.Message)")
         $stepResults.Add([pscustomobject]@{
             Name = 'Pester'
