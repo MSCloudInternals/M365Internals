@@ -60,6 +60,7 @@ InModuleScope M365Internals {
         It 'returns a successful write and restores the session redirect setting before a subsequent read' {
             $originalMaximumRedirection = 3
             $script:m365PortalSession.MaximumRedirection = $originalMaximumRedirection
+            $script:m365PortalSession.MaximumRetryCount = 2
             Mock Invoke-RestMethod {
                 if ($Method -eq 'Get' -and $Uri -like '*/test') {
                     $response = [System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]::Found)
@@ -72,6 +73,7 @@ InModuleScope M365Internals {
 
             (Invoke-M365AdminRestMethod -Path '/admin/api/test' -Method Post -Body @{ enabled = $true }).ok | Should -BeTrue
             $script:m365PortalSession.MaximumRedirection | Should -Be $originalMaximumRedirection
+            $script:m365PortalSession.MaximumRetryCount | Should -Be 2
             (Invoke-M365AdminRestMethod -Path '/admin/api/test').ok | Should -BeTrue
             $script:m365PortalSession.MaximumRedirection | Should -Be $originalMaximumRedirection
 
@@ -186,6 +188,81 @@ InModuleScope M365Internals {
             }
             { Invoke-M365AdminRestMethod -Path '/admin/api/test' } | Should -Throw '*without a Location*'
             Should -Invoke Invoke-RestMethod -Times 1 -Exactly
+        }
+    }
+
+    Describe 'Invoke-M365AdminRestMethod HTTP attempts' {
+        It 'sends <ExpectedAttempts> <Method> request(s) on HTTP 503 and restores the session settings' -TestCases @(
+            @{ Method = 'Post';   ExpectedAttempts = 1; ExpectedError = '*write outcome is unconfirmed*HTTP 503*' }
+            @{ Method = 'Put';    ExpectedAttempts = 1; ExpectedError = '*write outcome is unconfirmed*HTTP 503*' }
+            @{ Method = 'Patch';  ExpectedAttempts = 1; ExpectedError = '*write outcome is unconfirmed*HTTP 503*' }
+            @{ Method = 'Delete'; ExpectedAttempts = 1; ExpectedError = '*write outcome is unconfirmed*HTTP 503*' }
+            @{ Method = 'Get';    ExpectedAttempts = 2; ExpectedError = 'Failed to invoke M365 REST method (Get). HTTP 503*' }
+        ) {
+            param($Method, $ExpectedAttempts, $ExpectedError)
+
+            $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+            $requests = [System.Collections.Concurrent.ConcurrentQueue[string]]::new()
+            $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $session.MaximumRetryCount = 1
+            $session.RetryIntervalInSeconds = 1
+            $session.MaximumRedirection = 3
+            $session.Proxy = [System.Net.WebProxy]::new()
+            $previousSession = $script:m365PortalSession
+            $previousHeaders = $script:m365PortalHeaders
+            $server = $null
+            try {
+                $listener.Start()
+                $loopbackUri = "http://127.0.0.1:$($listener.LocalEndpoint.Port)/admin/api/test"
+                $server = Start-ThreadJob -ArgumentList $listener, $requests -ScriptBlock {
+                    param($Listener, $Requests)
+
+                    $response = [System.Text.Encoding]::ASCII.GetBytes(
+                        "HTTP/1.1 503 Service Unavailable`r`nContent-Length: 0`r`nConnection: close`r`n`r`n"
+                    )
+                    while ($true) {
+                        $client = $Listener.AcceptTcpClient()
+                        try {
+                            $client.ReceiveTimeout = 5000
+                            $stream = $client.GetStream()
+                            $reader = [System.IO.StreamReader]::new($stream)
+                            $requestLine = $reader.ReadLine()
+                            while ($reader.ReadLine()) { }
+                            $Requests.Enqueue($requestLine)
+                            $stream.Write($response, 0, $response.Length)
+                        }
+                        finally {
+                            $client.Dispose()
+                        }
+                    }
+                }
+
+                # Allow only this loopback URI through the origin guard. Invoke-RestMethod is real.
+                Mock Assert-M365AdminPortalUri { throw 'Unexpected destination in loopback test.' }
+                Mock Assert-M365AdminPortalUri {} -ParameterFilter { $Uri -eq $loopbackUri }
+                Mock Update-M365PortalConnectionSettings {}
+                $script:m365PortalSession = $session
+                $script:m365PortalHeaders = @{}
+
+                { Invoke-M365AdminRestMethod -Uri $loopbackUri -Method $Method -WebSession $session } |
+                    Should -Throw $ExpectedError
+                $requests.Count | Should -Be $ExpectedAttempts
+                $requests.ToArray() | ForEach-Object {
+                    $_ | Should -Be "$Method /admin/api/test HTTP/1.1"
+                }
+                $session.MaximumRetryCount | Should -Be 1
+                $session.RetryIntervalInSeconds | Should -Be 1
+                $session.MaximumRedirection | Should -Be 3
+            }
+            finally {
+                $listener.Stop()
+                if ($server) {
+                    Remove-Job -Job $server -Force
+                }
+                $session.Dispose()
+                $script:m365PortalSession = $previousSession
+                $script:m365PortalHeaders = $previousHeaders
+            }
         }
     }
 }
