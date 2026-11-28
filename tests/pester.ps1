@@ -30,8 +30,13 @@ Remove-Module M365Internals -ErrorAction Ignore
 Import-Module (Join-Path $moduleRoot 'M365Internals.psd1')
 Import-Module (Join-Path $moduleRoot 'M365Internals.psm1') -Force
 
-# Need to import explicitly so we can use the configuration class
-Import-Module Pester
+$pesterVersion = [version]'6.2.0'
+if (Get-Module Pester | Where-Object Version -ne $pesterVersion)
+{
+	throw "Pester $pesterVersion requires a fresh PowerShell session when another Pester version is loaded."
+}
+Import-Module Pester -RequiredVersion $pesterVersion -ErrorAction Stop
+Write-Host "Using Pester $pesterVersion"
 
 Write-Host  "Creating test result folder"
 $null = New-Item -Path $testResultsPath -ItemType Directory -Force
@@ -41,7 +46,7 @@ $totalRun = 0
 $suiteResults = New-Object System.Collections.Generic.List[object]
 
 $testresults = @()
-$config = [PesterConfiguration]::Default
+$config = New-PesterConfiguration
 $config.TestResult.Enabled = $true
 
 #region Run General Tests
@@ -146,7 +151,8 @@ $summary = [pscustomobject]@{
 	TestResultsPath = $testResultsPath
 	TotalCount = $totalRun
 	FailedCount = $totalFailed
-	PassedCount = ($totalRun - $totalFailed)
+	PassedCount = [int]($suiteResults | Measure-Object -Property PassedCount -Sum).Sum
+	SkippedCount = [int]($suiteResults | Measure-Object -Property SkippedCount -Sum).Sum
 	Suites = [object[]]$suiteResults.ToArray()
 	ScriptAnalyzer = $global:__pester_data.ScriptAnalyzer
 }
@@ -156,7 +162,9 @@ else { Write-Host "$totalFailed tests out of $totalRun tests failed!" }
 
 if ($totalFailed -gt 0)
 {
-	throw "$totalFailed / $totalRun tests failed!"
+	$exception = [System.Exception]::new("$totalFailed / $totalRun tests failed!")
+	$exception.Data['PesterSummary'] = $summary
+	throw $exception
 }
 
 if ($PassThru)

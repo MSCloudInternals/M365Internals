@@ -20,11 +20,11 @@
     It 'posts merged security payloads for post-backed routes' {
         Set-M365AdminSecuritySetting -Name BingDataCollection -Settings @{ IsBingDataCollectionConsented = $false } -Confirm:$false | Out-Null
 
-        Assert-MockCalled Get-M365AdminSecuritySetting -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+        Should -Invoke Get-M365AdminSecuritySetting -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $Name -eq 'BingDataCollection' -and $Raw.IsPresent -and -not $Force.IsPresent
         }
 
-        Assert-MockCalled Invoke-M365AdminRestMethod -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $Path -eq '/admin/api/settings/security/bingdatacollection' -and
             $Method -eq 'Post' -and
             $Body.IsBingDataCollectionConsented -eq $false -and
@@ -35,7 +35,7 @@
     It 'patches security defaults' {
         Set-M365AdminSecuritySetting -Name SecurityDefaults -Settings @{ isEnabled = $true } -Confirm:$false | Out-Null
 
-        Assert-MockCalled Invoke-M365AdminRestMethod -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $Path -eq '/admin/api/identitysecurity/securitydefaults' -and
             $Method -eq 'Patch' -and
             $Body.isEnabled -eq $true -and
@@ -46,7 +46,7 @@
     It 'patches people-backed security toggles' {
         Set-M365AdminSecuritySetting -Name Pronouns -Settings @{ isEnabledInOrganization = $true } -Confirm:$false | Out-Null
 
-        Assert-MockCalled Invoke-M365AdminRestMethod -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $Path -eq '/fd/peopleadminservice/tenant-1234/settings/pronouns' -and
             $Method -eq 'Patch' -and
             $Body.isEnabledInOrganization -eq $true
@@ -68,8 +68,8 @@
         $result = Set-M365AdminSecuritySetting -Name BingDataCollection -Settings @{ IsBingDataCollectionConsented = $false } -PassThru -Confirm:$false
 
         $result.IsBingDataCollectionConsented | Should -Be $false
-        Assert-MockCalled Get-M365AdminSecuritySetting -ModuleName M365Internals -Exactly 2
-        Assert-MockCalled Get-M365AdminSecuritySetting -ModuleName M365Internals -Exactly 1 -ParameterFilter { $Raw.IsPresent }
-        Assert-MockCalled Get-M365AdminSecuritySetting -ModuleName M365Internals -Exactly 1 -ParameterFilter { -not $Raw.IsPresent }
+        Should -Invoke Get-M365AdminSecuritySetting -ModuleName M365Internals -Times 2 -Exactly
+        Should -Invoke Get-M365AdminSecuritySetting -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $Raw.IsPresent }
+        Should -Invoke Get-M365AdminSecuritySetting -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { -not $Raw.IsPresent }
     }
 }

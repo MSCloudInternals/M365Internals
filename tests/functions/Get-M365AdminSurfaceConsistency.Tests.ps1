@@ -298,7 +298,7 @@ Describe 'surface-specific portal headers' {
         $script:lastBrandCenterPortalCall.Headers.'x-ms-mac-appid' | Should -Be '9f8918eb-b2b7-4b90-b5bd-86b38f6d4d23'
         $script:lastBrandCenterPortalCall.Headers.'x-ms-mac-target-app' | Should -Be 'SPO'
         $script:lastBrandCenterPortalCall.Headers.Authorization | Should -Be 'Bearer sharepoint-token'
-        Assert-MockCalled Get-M365AdminAccessToken -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+        Should -Invoke Get-M365AdminAccessToken -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $TokenType -eq 'SharePoint' -and $AdminAppRequest -eq '/brandcenter'
         }
     }
@@ -357,7 +357,7 @@ Describe 'surface-specific portal headers' {
         $script:dataLocationCalls | Should -HaveCount 2
         @($script:dataLocationCalls.Path) | Should -Contain '/admin/api/tenant/datalocationandcommitments'
         @($script:dataLocationCalls.Path) | Should -Contain '/admin/api/tenant/localdatalocation'
-        Assert-MockCalled Get-M365AdminPortalData -ModuleName M365Internals -Exactly 2 -ParameterFilter {
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 2 -Exactly -ParameterFilter {
             $Headers.Referer -eq 'https://admin.cloud.microsoft/' -and
             $Headers.'x-adminapp-request' -eq '/Settings/OrganizationProfile/:/Settings/L1/DataLocation'
         }

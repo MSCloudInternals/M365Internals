@@ -21,11 +21,11 @@
             Added   = 'NewValue'
         } -Confirm:$false | Out-Null
 
-        Assert-MockCalled Get-M365AdminAppSetting -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+        Should -Invoke Get-M365AdminAppSetting -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $Name -eq 'OfficeScripts' -and $Raw.IsPresent -and -not $Force.IsPresent
         }
 
-        Assert-MockCalled Invoke-M365AdminRestMethod -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $Path -eq '/admin/api/settings/apps/officescripts' -and
             $Method -eq 'Post' -and
             $Body.Enabled -eq $true -and
@@ -33,7 +33,7 @@
             $Body.Added -eq 'NewValue'
         }
 
-        Assert-MockCalled Clear-M365Cache -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+        Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $TenantId -eq 'tenant-1234'
         }
     }
@@ -44,7 +44,7 @@
             Added   = 'NewValue'
         } -Confirm:$false | Out-Null
 
-        Assert-MockCalled Invoke-M365AdminRestMethod -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $Path -eq '/admin/api/settings/apps/userownedapps' -and
             $Method -eq 'Post' -and
             $Body.Enabled -eq $true -and
@@ -68,9 +68,9 @@
         $result = Set-M365AdminAppSetting -Name Bookings -Settings @{ Enabled = $true } -PassThru -Confirm:$false
 
         $result.Enabled | Should -Be $true
-        Assert-MockCalled Get-M365AdminAppSetting -ModuleName M365Internals -Exactly 2
-        Assert-MockCalled Get-M365AdminAppSetting -ModuleName M365Internals -Exactly 1 -ParameterFilter { $Raw.IsPresent }
-        Assert-MockCalled Get-M365AdminAppSetting -ModuleName M365Internals -Exactly 1 -ParameterFilter { -not $Raw.IsPresent }
+        Should -Invoke Get-M365AdminAppSetting -ModuleName M365Internals -Times 2 -Exactly
+        Should -Invoke Get-M365AdminAppSetting -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $Raw.IsPresent }
+        Should -Invoke Get-M365AdminAppSetting -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { -not $Raw.IsPresent }
     }
 
     It 'wraps primitive Boolean payloads in a writable body' {
@@ -78,7 +78,7 @@
 
         Set-M365AdminAppSetting -Name Store -Settings @{ Enabled = $false } -Confirm:$false | Out-Null
 
-        Assert-MockCalled Invoke-M365AdminRestMethod -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $Path -eq '/admin/api/settings/apps/store' -and
             $Method -eq 'Post' -and
             $Body.Enabled -eq $false
@@ -88,7 +88,7 @@
     It 'supports the new app-settings Planner surface' {
         Set-M365AdminAppSetting -Name Planner -Settings @{ Enabled = $true } -Confirm:$false | Out-Null
 
-        Assert-MockCalled Invoke-M365AdminRestMethod -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $Path -eq '/admin/api/settings/apps/planner' -and
             $Method -eq 'Post'
         }
@@ -107,6 +107,6 @@
             Set-M365AdminAppSetting -Name Bookings -Settings @{ Enabled = $true } -Confirm:$false
         } | Should -Throw "Cannot update unavailable settings payload 'Bookings'. Endpoint unavailable"
 
-        Assert-MockCalled Invoke-M365AdminRestMethod -ModuleName M365Internals -Exactly 0
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 0 -Exactly
     }
 }

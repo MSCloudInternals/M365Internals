@@ -85,10 +85,10 @@
         $result = Get-M365AdminCopilotConnector -Name Connections -Raw
 
         $result.connections[0].PSObject.Properties.Name | Should -Not -Contain 'EnabledForUsers'
-        Assert-MockCalled Get-M365AdminPortalData -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $Path -eq $script:connectionsPath
         }
-        Assert-MockCalled Get-M365AdminPortalData -ModuleName M365Internals -Exactly 0 -ParameterFilter {
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 0 -Exactly -ParameterFilter {
             $Path -eq $script:gallerySettingsPath
         }
     }

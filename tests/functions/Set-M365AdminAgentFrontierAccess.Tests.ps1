@@ -20,18 +20,18 @@
     It 'posts a merged Frontier access payload to the policy endpoint' {
         Set-M365AdminAgentFrontierAccess -Settings @{ FrontierPolicy = 0 } -Confirm:$false | Out-Null
 
-        Assert-MockCalled Get-M365AdminAgentFrontierAccess -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+        Should -Invoke Get-M365AdminAgentFrontierAccess -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             -not $Force.IsPresent
         }
 
-        Assert-MockCalled Invoke-M365AdminRestMethod -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $Path -eq '/admin/api/settings/company/frontier/access' -and
             $Method -eq 'Post' -and
             $Body.PolicyConfigurationId -eq 'policy-123' -and
             $Body.FrontierPolicy -eq 0
         }
 
-        Assert-MockCalled Clear-M365Cache -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+        Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $TenantId -eq 'tenant-1234'
         }
     }
@@ -51,6 +51,6 @@
         $result = Set-M365AdminAgentFrontierAccess -Settings @{ FrontierPolicy = 0 } -PassThru -Confirm:$false
 
         $result.FrontierPolicy | Should -Be 0
-        Assert-MockCalled Get-M365AdminAgentFrontierAccess -ModuleName M365Internals -Exactly 2
+        Should -Invoke Get-M365AdminAgentFrontierAccess -ModuleName M365Internals -Times 2 -Exactly
     }
 }

@@ -10,7 +10,7 @@
 
         $result.Value | Should -Be 'raw-group-result'
 
-        Assert-MockCalled Get-M365AdminMicrosoft365GroupSetting -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+        Should -Invoke Get-M365AdminMicrosoft365GroupSetting -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $Raw.IsPresent -and -not $RawJson.IsPresent -and -not $Force.IsPresent
         }
     }
@@ -24,7 +24,7 @@
 
         $result | Should -Be '{"People":"RawJson"}'
 
-        Assert-MockCalled Get-M365AdminPeopleSetting -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+        Should -Invoke Get-M365AdminPeopleSetting -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             -not $Raw.IsPresent -and $RawJson.IsPresent -and -not $Force.IsPresent
         }
     }
@@ -49,7 +49,7 @@
 
         $result.PSObject.TypeNames[0] | Should -Be 'M365Admin.Service.Todo'
 
-        Assert-MockCalled Get-M365AdminPortalData -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $Path -eq '/admin/api/services/apps/todo' -and $CacheKey -eq 'M365AdminService:Todo'
         }
     }
@@ -65,7 +65,7 @@
 
         $result.PSObject.TypeNames[0] | Should -Be 'M365Admin.Service.MyAnalytics'
 
-        Assert-MockCalled Get-M365AdminPortalData -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $Path -eq '/admin/api/services/apps/myanalytics' -and $CacheKey -eq 'M365AdminService:MyAnalytics'
         }
     }

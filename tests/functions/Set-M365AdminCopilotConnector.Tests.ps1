@@ -83,7 +83,7 @@
         It 'posts the observed Search vertical settings payload when disabling a connector by id' {
             Set-M365AdminCopilotConnector -ConnectionId 'LSEGMCP01' -Enabled $false -Confirm:$false | Out-Null
 
-            Assert-MockCalled Invoke-M365AdminRestMethod -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+            Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
                 $Path -eq "/fd/ssms/api/v1.0/'MSS'/Collection('VT')/Settings" -and
                 $Method -eq 'Post' -and
                 $Body.LogicalId -eq 'ALL' -and
@@ -92,7 +92,7 @@
                 @((($Body.Payload | ConvertFrom-Json -Depth 50).Entities | Where-Object { $_.EntityType -eq 'External' }).ExcludedContentSources | ForEach-Object { $_.Id }) -contains 'LSEGMCP01'
             }
 
-            Assert-MockCalled Clear-M365Cache -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+            Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
                 $TenantId -eq 'tenant-1234'
             }
         }
@@ -105,11 +105,11 @@
 
             Set-M365AdminCopilotConnector -ConnectionName 'Google Contacts' -Enabled $true -Confirm:$false | Out-Null
 
-            Assert-MockCalled Invoke-M365AdminRestMethod -ModuleName M365Internals -Exactly 0
+            Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 0 -Exactly
 
             Set-M365AdminCopilotConnector -ConnectionName 'LSEG' -Enabled $true -Confirm:$false | Out-Null
 
-            Assert-MockCalled Invoke-M365AdminRestMethod -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+            Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
                 $payload = $Body.Payload | ConvertFrom-Json -Depth 50
                 $externalEntity = @($payload.Entities | Where-Object { $_.EntityType -eq 'External' }) | Select-Object -First 1
                 @($externalEntity.ExcludedContentSources | ForEach-Object { $_.Id }) -join ',' -eq 'HubSpotMCP01'
@@ -124,7 +124,7 @@
 
             Set-M365AdminCopilotConnector -ConnectionId 'LSEGMCP01' -Enabled $true -Confirm:$false | Out-Null
 
-            Assert-MockCalled Invoke-M365AdminRestMethod -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+            Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
                 @((($Body.Payload | ConvertFrom-Json -Depth 50).Entities | Where-Object { $_.EntityType -eq 'External' })).Count -eq 0
             }
         }

@@ -47,7 +47,7 @@
 
         Get-M365AdminAppSetting -Name $Name | Out-Null
 
-        Assert-MockCalled Get-M365AdminPortalData -ModuleName M365Internals -Exactly 1 -ParameterFilter {
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $Path -eq $ExpectedPath -and $CacheKey -eq $expectedCacheKey
         }
     }
