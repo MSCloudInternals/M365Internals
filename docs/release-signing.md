@@ -73,5 +73,7 @@ publisher subject.
     -ExpectedSubject '<full approved subject>' -ExpectedProfileEku '<approved profile EKU OID>'
 ```
 
-Gallery publication remains deferred under
+Gallery publication remains deferred. The existing build-autoupdate workflows
+are separate manual entry points and are outside this signing procedure.
+Track publication under
 [issue #10](https://github.com/MSCloudInternals/M365Internals/issues/10).
