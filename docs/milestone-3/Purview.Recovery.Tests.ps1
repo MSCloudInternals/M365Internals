@@ -1,4 +1,4 @@
-Describe 'Purview portal replacement qualification' {
+﻿Describe 'Purview portal replacement qualification' {
     It 'preserves identity and token cache on refresh and failure, and clears the cache on switch' {
         InModuleScope PurviewInternals {
             $alice, $bob, $reject = foreach ($account in @('alice', 'bob', 'reject')) {

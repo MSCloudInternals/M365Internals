@@ -1,4 +1,4 @@
-Describe 'XDR portal replacement qualification' {
+﻿Describe 'XDR portal replacement qualification' {
     BeforeAll {
         Import-Module "$PSScriptRoot/../../XDRInternals/XDRInternals.psm1" -Force
     }
