@@ -100,7 +100,24 @@ A clean PowerShell 7.6.6 shell (`-NoProfile`, no discoverable M365Internals modu
 
 Use the two PowerShell executables in [Reproduce](#reproduce) from a clean checkout of the migration. The prerequisites script and test runner require Pester 6.2.0, and the validation matrix invokes both scripts. Use fresh `-NoProfile` processes because PowerShell cannot unload an older Pester assembly from an active session. The MCP stdio tests use the executable set in `MSCI_PWSH`, so the `PATH` override from the historical procedure can be omitted.
 
-The pre-#32 comparison uses `92bf589` as its base. Both shells should report 12,674 passed, 0 failed, and 5 skipped out of 12,679 Pester cases, plus 5 passing MCP cases. Compare the JSON and Markdown summaries with the NUnit XML, and record separate results at the rebased head after #32 merges.
+These offline trials ran on both PowerShell 7.6.6 and 7.7.0 with Pester 6.2.0 and `MSCI_PWSH` set to the selected executable. Counts below are observed per runtime. All maintainer and MCP runs in the table exited 0.
+
+| Trial | Base | Tested revision | Pester passed / failed / skipped / total | MCP passed / failed / skipped / total |
+| --- | --- | --- | --- | --- |
+| Historical pre-#32 migration | `92bf589` | `9eab8a7` | 12,674 / 0 / 5 / 12,679 | 5 / 0 / 0 / 5 |
+| After #32 | `9bb33be` | `b50e014` | 12,679 / 0 / 5 / 12,684 | 5 / 0 / 0 / 5 |
+| After #34 with the StrictMode summary fix | `94b1468` | `7c0710b` | 12,733 / 0 / 5 / 12,738 | 5 / 0 / 0 / 5 |
+
+To reproduce the latest local matrix, start from a checkout that contains the migration commits.
+
+```bash
+git worktree add --detach ../m365-pester-620-repro 7c0710b
+cd ../m365-pester-620-repro
+```
+
+Run the prerequisite installation and Bash matrix commands under [Reproduce](#reproduce). Compare the maintainer JSON and Markdown with the NUnit XML. The #34 validation workflow also runs the Windows signature verifier against an unsigned fixture.
+
+### Historical failure reproduction on `92bf589`
 
 To exercise failure reporting, use the migrated runners with the original tests in a temporary checkout. Run this from the migration checkout in Bash.
 
@@ -118,4 +135,4 @@ failure_exit=$?
 printf 'Exit %s. Results in %s/TestResults\n' "$failure_exit" "$failure"
 ```
 
-Expect exit 1 and a failed Pester step in both summaries under `TestResults/Artifacts`, with 12,611 passed, 63 failed, and 5 skipped out of 12,679 total.
+The observed and expected result is exit 1 and a failed Pester step in both summaries under `TestResults/Artifacts`, with 12,611 passed, 63 failed, and 5 skipped out of 12,679 total.
