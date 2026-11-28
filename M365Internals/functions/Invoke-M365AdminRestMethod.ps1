@@ -144,7 +144,15 @@
         }
 
         $previousMaximumRedirection = $WebSession.MaximumRedirection
+        $isWrite = $Method -ne 'Get'
+        $previousMaximumRetryCount = $WebSession.MaximumRetryCount
         try {
+            if ($isWrite) {
+                # PowerShell applies only positive retry counts to an existing session.
+                $invokeParams.MaximumRetryCount = 0
+                $WebSession.MaximumRetryCount = 0
+            }
+
             $redirectCount = 0
             while ($true) {
                 try {
@@ -163,7 +171,7 @@
                         0
                     }
 
-                    if ($Method -eq 'Get' -and $response -and $statusCode -in @(301, 302, 303, 307, 308)) {
+                    if (-not $isWrite -and $response -and $statusCode -in @(301, 302, 303, 307, 308)) {
                         if ($redirectCount -ge 5) {
                             throw 'The admin read exceeded the maximum of five redirects.'
                         }
@@ -188,7 +196,7 @@
                     }
 
                     $detail = Get-M365SafeFailureDetail -ErrorRecord $_ -HttpStatusCode $statusCode
-                    if ($Method -ne 'Get' -and ($statusCode -lt 400 -or $statusCode -eq 408 -or $statusCode -ge 500)) {
+                    if ($isWrite -and ($statusCode -lt 400 -or $statusCode -eq 408 -or $statusCode -ge 500)) {
                         throw "Failed to invoke M365 REST method ($Method). The write outcome is unconfirmed. $detail"
                     }
                     throw "Failed to invoke M365 REST method ($Method). $detail"
@@ -197,6 +205,9 @@
         }
         finally {
             $WebSession.MaximumRedirection = $previousMaximumRedirection
+            if ($isWrite) {
+                $WebSession.MaximumRetryCount = $previousMaximumRetryCount
+            }
         }
     }
 }
