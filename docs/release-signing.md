@@ -5,19 +5,20 @@ the module from the exact dispatched commit on protected `main` in
 `MSCloudInternals/M365Internals`. It signs the staged files on Windows with
 SHA-256 and Microsoft's RFC 3161 timestamp service. The verification step
 requires every staged PowerShell file to have a valid embedded Authenticode
-signature, the configured full certificate subject, and a timestamp.
+signature, the configured full certificate subject and certificate profile EKU,
+and a timestamp.
 The signature policy covers `.ps1`, `.psm1`, `.psd1`, `.ps1xml`, `.cdxml`,
 and `.xaml`. Documentation and license files travel with the module.
 [PowerShell signing formats](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_signing?view=powershell-7.6)
-and [Microsoft timestamp guidance](https://learn.microsoft.com/en-us/azure/artifact-signing/concept-trusted-signing-cert-management).
+and [Microsoft certificate and timestamp guidance](https://learn.microsoft.com/en-us/azure/artifact-signing/concept-certificate-management).
 
 ## Operator setup
 
 1. Approve an existing Azure Artifact Signing account, regional endpoint, and
    active Public Trust certificate profile for M365Internals. Obtain the exact
    Windows certificate `Subject` from an independently trusted record of the
-   approved publisher. The workflow compares the full subject so certificate
-   renewal can preserve the same publisher identity.
+   approved publisher, along with the profile-specific Extended Key Usage
+   (EKU) OID. Both values persist across leaf certificate renewal.
 2. Configure the GitHub environment `artifact-signing` to allow only the
    branch `main`, with designated required reviewers and prevention of
    self-review. Disable bypass of the environment's protection rules. Set
@@ -31,6 +32,7 @@ and [Microsoft timestamp guidance](https://learn.microsoft.com/en-us/azure/artif
    | `M365_SIGNING_ENDPOINT` | Approved account's regional HTTPS signing endpoint |
    | `M365_SIGNING_ACCOUNT` | Approved signing account name |
    | `M365_SIGNING_PROFILE` | Approved Public Trust certificate profile name |
+   | `M365_SIGNING_PROFILE_EKU` | Approved certificate profile's unique EKU OID |
    | `M365_SIGNING_SUBJECT` | Full approved publisher certificate subject as returned by Windows |
 
 3. Configure federation for the dedicated application's service principal.
@@ -67,7 +69,8 @@ A successful run retains `M365Internals-signed-<commit>-<attempt>` as a
 publisher subject.
 
 ```powershell
-./build/Confirm-M365ReleaseSignature.ps1 -ModulePath ./M365Internals -ExpectedSubject '<full approved subject>'
+./build/Confirm-M365ReleaseSignature.ps1 -ModulePath ./M365Internals `
+    -ExpectedSubject '<full approved subject>' -ExpectedProfileEku '<approved profile EKU OID>'
 ```
 
 Gallery publication remains deferred under

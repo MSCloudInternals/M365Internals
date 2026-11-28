@@ -41,7 +41,8 @@ jobs:
           '@{}' | Set-Content -LiteralPath (Join-Path $module 'M365Internals.psd1')
           '# Unsigned module' | Set-Content -LiteralPath (Join-Path $module 'M365Internals.psm1')
           try {
-              ./build/Confirm-M365ReleaseSignature.ps1 -ModulePath $module -ExpectedSubject 'CN=Unsigned fixture'
+              ./build/Confirm-M365ReleaseSignature.ps1 -ModulePath $module -ExpectedSubject 'CN=Unsigned fixture' `
+                  -ExpectedProfileEku '1.3.6.1.4.1.311.97.1.2.3.4'
           } catch {
               if ($_.Exception.Message -like 'Expected a valid embedded Authenticode signature on *. Status: NotSigned.') {
                   Write-Host 'Windows rejected the unsigned module fixture.'

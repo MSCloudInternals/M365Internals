@@ -6,7 +6,11 @@ param (
 
     [Parameter(Mandatory)]
     [ValidateNotNullOrWhiteSpace()]
-    [string] $ExpectedSubject
+    [string] $ExpectedSubject,
+
+    [Parameter(Mandatory)]
+    [ValidatePattern('^1\.3\.6\.1\.4\.1\.311\.97\.\d+(\.\d+){3,}$')]
+    [string] $ExpectedProfileEku
 )
 
 $ErrorActionPreference = 'Stop'
@@ -30,8 +34,12 @@ foreach ($file in $files) {
     if ($signature.SignerCertificate.Subject -ine $ExpectedSubject) {
         throw "Unexpected Authenticode signer on $($file.FullName)."
     }
+    $eku = $signature.SignerCertificate.Extensions['2.5.29.37']
+    if (-not $eku -or $ExpectedProfileEku -notin $eku.EnhancedKeyUsages.Value) {
+        throw "Unexpected Artifact Signing certificate profile on $($file.FullName)."
+    }
     if (-not $signature.TimeStamperCertificate) {
         throw "Missing Authenticode timestamp on $($file.FullName)."
     }
 }
-Write-Host "Verified $($files.Count) embedded Authenticode signatures with the expected signer and timestamp."
+Write-Host "Verified $($files.Count) embedded Authenticode signatures with the expected signer, profile and timestamp."
