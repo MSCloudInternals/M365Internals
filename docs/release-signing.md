@@ -22,11 +22,12 @@ and [Microsoft certificate and timestamp guidance](https://learn.microsoft.com/e
 2. Configure the GitHub environment `artifact-signing` to allow only the
    branch `main`, with designated required reviewers and prevention of
    self-review. Disable bypass of the environment's protection rules. Set
-   these nonsecret environment variables.
+   these nonsecret environment variables. For the current deployment,
+   `nathanmcnulty` dispatches the workflow and `f-bader` reviews it independently.
 
    | Variable | Value |
    | --- | --- |
-   | `M365_SIGNING_CLIENT_ID` | Dedicated Entra application client ID |
+   | `M365_SIGNING_CLIENT_ID` | Client ID of the dedicated user-assigned managed identity |
    | `M365_SIGNING_TENANT_ID` | Entra tenant ID |
    | `M365_SIGNING_SUBSCRIPTION_ID` | Subscription containing the approved signing account |
    | `M365_SIGNING_ENDPOINT` | Approved account's regional HTTPS signing endpoint |
@@ -35,8 +36,10 @@ and [Microsoft certificate and timestamp guidance](https://learn.microsoft.com/e
    | `M365_SIGNING_PROFILE_EKU` | Approved certificate profile's unique EKU OID |
    | `M365_SIGNING_SUBJECT` | Full approved publisher certificate subject as returned by Windows |
 
-3. Configure federation for the dedicated application's service principal.
-   The repository currently uses GitHub's default name-based OIDC subject.
+3. Use the dedicated user-assigned managed identity `m365-release-signing` in
+   resource group `mvp-automation`. Configure a federated identity credential
+   on that Azure resource. The repository currently uses GitHub's default
+   name-based OIDC subject.
 
    | Claim | Value |
    | --- | --- |
@@ -46,9 +49,9 @@ and [Microsoft certificate and timestamp guidance](https://learn.microsoft.com/e
 
    Read back the repository's OIDC subject configuration before applying
    federation. The environment deployment branch policy restricts the ref
-   because the subject identifies the environment. [Microsoft OIDC setup](https://github.com/Azure/artifact-signing-action/blob/main/docs/OIDC.md).
-4. Grant the dedicated service principal **Artifact Signing Certificate Profile
-   Signer** (`2837e146-70d7-4cfd-ad55-7efa6464f958`) on the approved profile
+   because the subject identifies the environment. [Microsoft GitHub OIDC setup for a managed identity](https://learn.microsoft.com/en-us/azure/developer/github/connect-from-azure-openid-connect).
+4. Use the managed identity’s principal ID to grant its Azure-managed service
+   principal **Artifact Signing Certificate Profile Signer** (`2837e146-70d7-4cfd-ad55-7efa6464f958`) on the approved profile
    resource only. The scope is
    `/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.CodeSigning/codeSigningAccounts/<account>/certificateProfiles/<profile>`.
    Authentication uses the federated Azure CLI session.
