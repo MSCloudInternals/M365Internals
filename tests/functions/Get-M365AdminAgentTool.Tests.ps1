@@ -10,7 +10,7 @@
         }
     }
 
-    It 'uses the observed page size and preserves the registry envelope and opaque continuation' {
+    It 'uses the observed Plugins query and preserves the registry envelope and opaque continuation' {
         Mock -ModuleName M365Internals Get-M365AdminPortalData {
             [pscustomobject]@{ tools = @(); nextLink = 'synthetic-next-page' }
         }
@@ -21,7 +21,8 @@
         $result.tools.Count | Should -Be 0
         $result.nextLink | Should -Be 'synthetic-next-page'
         Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
-            $Path -eq '/admin/api/agentssettings/agenttools/rows?pageSize=500' -and
+            $Path -ceq '/admin/api/agentssettings/agenttools/rows?type=Plugin&pageSize=500' -and
+            $Headers['x-adminapp-request'] -eq '/agents/tools/all/plugins' -and
             $CacheKey -eq 'M365AdminAgentTool:Registry' -and $Force
         }
     }

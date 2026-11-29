@@ -5,10 +5,10 @@
 
     .DESCRIPTION
         Reads the Agents > Tools payloads. The default returns the MCP server inventory.
-        Select Registry for the first registry page, or RegistryCounts for its count payload.
+        Select Registry for the first Plugins registry page, or RegistryCounts for the registry count payload.
 
     .PARAMETER Name
-        The tools payload to retrieve. Registry returns the first page of up to 500 tools
+        The tools payload to retrieve. Registry returns the first page of up to 500 plugin tools
         and preserves the portal response, including its nextLink when present.
 
     .PARAMETER Force
@@ -28,7 +28,7 @@
     .EXAMPLE
         Get-M365AdminAgentTool -Name Registry
 
-        Retrieves the first page of the Agent Tools registry.
+        Retrieves the first page of plugins in the Agent Tools registry.
 
     .OUTPUTS
         Object
@@ -69,7 +69,8 @@
                 return Add-M365TypeName -InputObject $result -TypeName 'M365Admin.AgentTool'
             }
             'Registry' {
-                $result = Get-M365AdminPortalData -Path '/admin/api/agentssettings/agenttools/rows?pageSize=500' -CacheKey 'M365AdminAgentTool:Registry' -Force:$Force
+                $headers = @{ 'x-adminapp-request' = '/agents/tools/all/plugins' }
+                $result = Get-M365AdminPortalData -Path '/admin/api/agentssettings/agenttools/rows?type=Plugin&pageSize=500' -CacheKey 'M365AdminAgentTool:Registry' -Headers $headers -Force:$Force
                 return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
             }
             'RegistryCounts' {
