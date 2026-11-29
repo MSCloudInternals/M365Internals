@@ -4,10 +4,12 @@
         Retrieves Microsoft 365 admin center Agents tools data.
 
     .DESCRIPTION
-        Reads the Agents > Tools payloads, currently covering the MCP server inventory.
+        Reads the Agents > Tools payloads. The default returns the MCP server inventory.
+        Select Registry for the first registry page, or RegistryCounts for its count payload.
 
     .PARAMETER Name
-        The tools payload to retrieve.
+        The tools payload to retrieve. Registry returns the first page of up to 500 tools
+        and preserves the portal response, including its nextLink when present.
 
     .PARAMETER Force
         Bypasses the cache and forces a fresh retrieval.
@@ -23,6 +25,11 @@
 
         Retrieves the Agents tools payloads.
 
+    .EXAMPLE
+        Get-M365AdminAgentTool -Name Registry
+
+        Retrieves the first page of the Agent Tools registry.
+
     .OUTPUTS
         Object
         Returns the selected Agents tools payload.
@@ -30,7 +37,7 @@
     [CmdletBinding()]
     param (
         [Parameter()]
-        [ValidateSet('All', 'McpServers')]
+        [ValidateSet('All', 'McpServers', 'Registry', 'RegistryCounts')]
         [string]$Name = 'All',
 
         [Parameter()]
@@ -60,6 +67,14 @@
                 }
 
                 return Add-M365TypeName -InputObject $result -TypeName 'M365Admin.AgentTool'
+            }
+            'Registry' {
+                $result = Get-M365AdminPortalData -Path '/admin/api/agentssettings/agenttools/rows?pageSize=500' -CacheKey 'M365AdminAgentTool:Registry' -Force:$Force
+                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
+            }
+            'RegistryCounts' {
+                $result = Get-M365AdminPortalData -Path '/admin/api/agentssettings/agenttools/counts' -CacheKey 'M365AdminAgentTool:RegistryCounts' -Force:$Force
+                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
             }
             'McpServers' {
                 $result = Get-M365AdminPortalData -Path '/admin/api/agentssettings/mcpservers' -CacheKey 'M365AdminAgentTool:McpServers' -Force:$Force
