@@ -39,4 +39,23 @@
             $CacheKey -eq 'M365AdminAgentTool:RegistryCounts'
         }
     }
+
+    It 'reads only the selected <Name> counter and preserves zero' -TestCases @(
+        @{ Name = 'PendingRequestCount'; Route = '/admin/api/agentssettings/titles/requests/pending/count' }
+        @{ Name = 'ConnectorCount'; Route = '/admin/api/agentssettings/connectors/count' }
+    ) {
+        param($Name, $Route)
+
+        Mock -ModuleName M365Internals Get-M365AdminPortalData { [pscustomobject]@{ count = 0 } }
+
+        $result = Get-M365AdminAgentTool -Name $Name -Force -RawJson | ConvertFrom-Json
+
+        $result.count | Should -Be 0
+        $expectedCache = "M365AdminAgentTool:$Name"
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
+            $Path -eq $Route -and $CacheKey -eq $expectedCache -and
+            $Headers['x-adminapp-request'] -eq '/agents/tools/all/plugins' -and $Force
+        }
+    }
 }

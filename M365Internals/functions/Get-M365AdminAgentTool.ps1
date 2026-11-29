@@ -6,6 +6,7 @@
     .DESCRIPTION
         Reads the Agents > Tools payloads. The default returns the MCP server inventory.
         Select Registry for the first Plugins registry page, or RegistryCounts for the registry count payload.
+        Use PendingRequestCount or ConnectorCount to read the corresponding Tools counter.
 
     .PARAMETER Name
         The tools payload to retrieve. Registry returns the first page of up to 500 plugin tools
@@ -37,7 +38,7 @@
     [CmdletBinding()]
     param (
         [Parameter()]
-        [ValidateSet('All', 'McpServers', 'Registry', 'RegistryCounts')]
+        [ValidateSet('All', 'ConnectorCount', 'McpServers', 'PendingRequestCount', 'Registry', 'RegistryCounts')]
         [string]$Name = 'All',
 
         [Parameter()]
@@ -75,6 +76,16 @@
             }
             'RegistryCounts' {
                 $result = Get-M365AdminPortalData -Path '/admin/api/agentssettings/agenttools/counts' -CacheKey 'M365AdminAgentTool:RegistryCounts' -Force:$Force
+                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
+            }
+            'PendingRequestCount' {
+                $headers = @{ 'x-adminapp-request' = '/agents/tools/all/plugins' }
+                $result = Get-M365AdminPortalData -Path '/admin/api/agentssettings/titles/requests/pending/count' -CacheKey 'M365AdminAgentTool:PendingRequestCount' -Headers $headers -Force:$Force
+                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
+            }
+            'ConnectorCount' {
+                $headers = @{ 'x-adminapp-request' = '/agents/tools/all/plugins' }
+                $result = Get-M365AdminPortalData -Path '/admin/api/agentssettings/connectors/count' -CacheKey 'M365AdminAgentTool:ConnectorCount' -Headers $headers -Force:$Force
                 return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
             }
             'McpServers' {
