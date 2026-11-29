@@ -82,6 +82,17 @@ InModuleScope M365Internals {
             $result.SuggestedAction | Should -Match 'retry'
         }
 
+        It 'returns no parsed payload for an empty HTTP 204 response' {
+            Mock Invoke-WebRequest {
+                [pscustomobject]@{ StatusCode = 204; Content = [byte[]]::new(0) }
+            }
+
+            $arguments = @{ Uri = 'https://example.invalid/'; SkipConnectionRefresh = $true; SkipAutoHeal = $true }
+
+            @(Invoke-M365PortalRequest @arguments).Count | Should -Be 0
+            (Invoke-M365PortalRequest @arguments -RawResponse).StatusCode | Should -Be 204
+        }
+
         It 'does not rewrite the deliberately requested raw response' {
             Mock Invoke-WebRequest {
                 [pscustomobject]@{ Content = 'synthetic-body-canary'; Headers = @{ 'Content-Type' = 'text/plain' } }

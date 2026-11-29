@@ -35,4 +35,33 @@
         $result.Templates.HttpStatusCode | Should -Be 400
         $result.Templates.SuggestedAction | Should -Match 'license|provision'
     }
+
+    It 'reads only the Agent map eligibility configuration when selected' {
+        Mock -ModuleName M365Internals Get-M365AdminPortalData {
+            [pscustomobject]@{ SyntheticEligibility = $true }
+        } -ParameterFilter { $Path -eq '/admin/api/agents/eligibilityconfig' }
+
+        $result = Get-M365AdminAgentSetting -Name EligibilityConfig -Force -RawJson | ConvertFrom-Json
+
+        $result.SyntheticEligibility | Should -BeTrue
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
+            $Path -eq '/admin/api/agents/eligibilityconfig' -and
+            $CacheKey -eq 'M365AdminAgentSetting:EligibilityConfig' -and $Force
+        }
+    }
+
+    It 'returns no output when the Agent map preferences response has no content' {
+        Mock -ModuleName M365Internals Get-M365AdminPortalData {} -ParameterFilter {
+            $Path -eq '/admin/api/agentmanagement/preferences'
+        }
+
+        Get-M365AdminAgentSetting -Name ManagementPreferences -RawJson | Should -BeNullOrEmpty
+
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
+            $Path -eq '/admin/api/agentmanagement/preferences' -and
+            $CacheKey -eq 'M365AdminAgentSetting:ManagementPreferences' -and $Headers['x-adminapp-request'] -eq '/agents/map'
+        }
+    }
 }
