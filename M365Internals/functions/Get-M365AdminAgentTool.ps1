@@ -4,10 +4,15 @@
         Retrieves Microsoft 365 admin center Agents tools data.
 
     .DESCRIPTION
-        Reads the Agents > Tools payloads, currently covering the MCP server inventory.
+        Reads the Agents > Tools payloads. The default returns the MCP server inventory.
+        Select Registry for the first Plugins registry page, or RegistryCounts for the registry count payload.
+        Select PendingRequests for the first page of pending tool requests. Use PendingRequestCount
+        or ConnectorCount to read the corresponding Tools counter.
 
     .PARAMETER Name
-        The tools payload to retrieve.
+        The tools payload to retrieve. Registry returns the first page of up to 500 plugin tools
+        and preserves the portal response, including its nextLink when present. PendingRequests
+        returns up to 500 pending requests and preserves the nextPageToken when present.
 
     .PARAMETER Force
         Bypasses the cache and forces a fresh retrieval.
@@ -23,6 +28,11 @@
 
         Retrieves the Agents tools payloads.
 
+    .EXAMPLE
+        Get-M365AdminAgentTool -Name Registry
+
+        Retrieves the first page of plugins in the Agent Tools registry.
+
     .OUTPUTS
         Object
         Returns the selected Agents tools payload.
@@ -30,7 +40,7 @@
     [CmdletBinding()]
     param (
         [Parameter()]
-        [ValidateSet('All', 'McpServers')]
+        [ValidateSet('All', 'ConnectorCount', 'McpServers', 'PendingRequestCount', 'PendingRequests', 'Registry', 'RegistryCounts')]
         [string]$Name = 'All',
 
         [Parameter()]
@@ -60,6 +70,31 @@
                 }
 
                 return Add-M365TypeName -InputObject $result -TypeName 'M365Admin.AgentTool'
+            }
+            'Registry' {
+                $headers = @{ 'x-adminapp-request' = '/agents/tools/all/plugins' }
+                $result = Get-M365AdminPortalData -Path '/admin/api/agentssettings/agenttools/rows?type=Plugin&pageSize=500' -CacheKey 'M365AdminAgentTool:Registry' -Headers $headers -Force:$Force
+                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
+            }
+            'RegistryCounts' {
+                $result = Get-M365AdminPortalData -Path '/admin/api/agentssettings/agenttools/counts' -CacheKey 'M365AdminAgentTool:RegistryCounts' -Force:$Force
+                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
+            }
+            'PendingRequests' {
+                $headers = @{ 'x-adminapp-request' = '/agents/tools/requests' }
+                $body = @{ pageSize = 500; searchText = ''; nextPageToken = $null }
+                $result = Get-M365AdminPortalData -Path '/admin/api/agentssettings/titles/requests/pending/list' -Method Post -Body $body -CacheKey 'M365AdminAgentTool:PendingRequests' -Headers $headers -Force:$Force
+                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
+            }
+            'PendingRequestCount' {
+                $headers = @{ 'x-adminapp-request' = '/agents/tools/all/plugins' }
+                $result = Get-M365AdminPortalData -Path '/admin/api/agentssettings/titles/requests/pending/count' -CacheKey 'M365AdminAgentTool:PendingRequestCount' -Headers $headers -Force:$Force
+                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
+            }
+            'ConnectorCount' {
+                $headers = @{ 'x-adminapp-request' = '/agents/tools/all/plugins' }
+                $result = Get-M365AdminPortalData -Path '/admin/api/agentssettings/connectors/count' -CacheKey 'M365AdminAgentTool:ConnectorCount' -Headers $headers -Force:$Force
+                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
             }
             'McpServers' {
                 $result = Get-M365AdminPortalData -Path '/admin/api/agentssettings/mcpservers' -CacheKey 'M365AdminAgentTool:McpServers' -Force:$Force

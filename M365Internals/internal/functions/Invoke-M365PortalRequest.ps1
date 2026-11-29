@@ -245,6 +245,14 @@
             throw "Portal request failed ($Method). $(Get-M365SafeFailureDetail -ErrorRecord $_)"
         }
 
+        $status = $response.PSObject.Properties['StatusCode']
+        if ($status -and $status.Value -eq [System.Net.HttpStatusCode]::NoContent) {
+            if ($RawResponse) {
+                return $response
+            }
+            return
+        }
+
         if ($attempt -lt $maxAttempts -and (Test-M365PortalUnexpectedHtmlShell -Content $response.Content) -and (Invoke-PortalRequestSelfHeal)) {
             Write-Verbose 'The portal request returned the admin HTML shell instead of the expected payload. Retrying once after refreshing the portal session state.'
             continue
