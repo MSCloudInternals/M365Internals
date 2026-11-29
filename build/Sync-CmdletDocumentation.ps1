@@ -1203,6 +1203,11 @@ function Get-GeneratedMappings {
 
     foreach ($cmdlet in $Cmdlets | Where-Object Name -like 'Get-*') {
         $commandInfo = Get-Command -Name $cmdlet.Name -CommandType Function
+        # The browser mappings use the portal session. Keep separately authenticated getters out of the trace.
+        if ($commandInfo.Parameters['AccessToken'].ParameterType -eq [securestring]) {
+            continue
+        }
+
         foreach ($invocationParameters in Get-RepresentativeInvocations -CommandInfo $commandInfo) {
             $script:SyncTraceContext = [pscustomobject]@{
                 Cmdlet     = $commandInfo.Name

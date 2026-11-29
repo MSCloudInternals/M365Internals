@@ -52,6 +52,7 @@
         'Get-M365AdminGroup',
         'Get-M365AdminHomeData',
         'Get-M365AdminIntegratedAppSetting',
+        'Get-M365AdminManagedApp',
         'Get-M365AdminMicrosoft365BackupSetting',
         'Get-M365AdminMicrosoft365GroupSetting',
         'Get-M365AdminMicrosoft365InstallationOption',
