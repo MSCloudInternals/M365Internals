@@ -107,6 +107,7 @@
   "CmdletOperations": [
     { "Cmdlet": "Get-M365AdminAgentTool", "Method": "Get", "PathTemplate": "/admin/api/agentssettings/connectors/count" },
     { "Cmdlet": "Get-M365AdminAgentTool", "Method": "Get", "PathTemplate": "/admin/api/agentssettings/titles/requests/pending/count" },
+    { "Cmdlet": "Get-M365AdminAgentTool", "Method": "Post", "PathTemplate": "/admin/api/agentssettings/titles/requests/pending/list" },
     { "Cmdlet": "Get-M365AdminAgentTool", "Method": "Get", "PathTemplate": "/admin/api/agentssettings/agenttools/counts" },
     { "Cmdlet": "Get-M365AdminAgentTool", "Method": "Get", "PathTemplate": "/admin/api/agentssettings/agenttools/rows" },
     { "Cmdlet": "Get-M365AdminNeptuneConfigurationPlan", "Method": "Get", "PathTemplate": "/admin/api/neptunelicensing/configurationplans" },

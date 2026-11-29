@@ -6,11 +6,13 @@
     .DESCRIPTION
         Reads the Agents > Tools payloads. The default returns the MCP server inventory.
         Select Registry for the first Plugins registry page, or RegistryCounts for the registry count payload.
-        Use PendingRequestCount or ConnectorCount to read the corresponding Tools counter.
+        Select PendingRequests for the first page of pending tool requests. Use PendingRequestCount
+        or ConnectorCount to read the corresponding Tools counter.
 
     .PARAMETER Name
         The tools payload to retrieve. Registry returns the first page of up to 500 plugin tools
-        and preserves the portal response, including its nextLink when present.
+        and preserves the portal response, including its nextLink when present. PendingRequests
+        returns up to 500 pending requests and preserves the nextPageToken when present.
 
     .PARAMETER Force
         Bypasses the cache and forces a fresh retrieval.
@@ -38,7 +40,7 @@
     [CmdletBinding()]
     param (
         [Parameter()]
-        [ValidateSet('All', 'ConnectorCount', 'McpServers', 'PendingRequestCount', 'Registry', 'RegistryCounts')]
+        [ValidateSet('All', 'ConnectorCount', 'McpServers', 'PendingRequestCount', 'PendingRequests', 'Registry', 'RegistryCounts')]
         [string]$Name = 'All',
 
         [Parameter()]
@@ -76,6 +78,12 @@
             }
             'RegistryCounts' {
                 $result = Get-M365AdminPortalData -Path '/admin/api/agentssettings/agenttools/counts' -CacheKey 'M365AdminAgentTool:RegistryCounts' -Force:$Force
+                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
+            }
+            'PendingRequests' {
+                $headers = @{ 'x-adminapp-request' = '/agents/tools/requests' }
+                $body = @{ pageSize = 500; searchText = ''; nextPageToken = $null }
+                $result = Get-M365AdminPortalData -Path '/admin/api/agentssettings/titles/requests/pending/list' -Method Post -Body $body -CacheKey 'M365AdminAgentTool:PendingRequests' -Headers $headers -Force:$Force
                 return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
             }
             'PendingRequestCount' {
