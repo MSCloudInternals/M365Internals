@@ -31,6 +31,23 @@
         }
     }
 
+    It 'reads the first soft-deleted agent page with the native scopes and sort' {
+        $expectedPath = '/fd/addins/api/agents?workloads=SharedAgent&scopes=Shared%2CPublic%2CTenant&limit=50&status=softdeleted&sortBy=LastUpdatedDate&sortOrder=Desc'
+        Mock -ModuleName M365Internals Get-M365AdminPortalData {
+            [pscustomobject]@{ totalCount = 0; value = @() }
+        } -ParameterFilter { $Path -eq $expectedPath }
+
+        $result = Get-M365AdminAgent -Name DeletedAgents -Force -RawJson | ConvertFrom-Json
+
+        $result.totalCount | Should -Be 0
+        $result.value.Count | Should -Be 0
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
+            $Path -eq $expectedPath -and $CacheKey -eq 'M365AdminAgent:DeletedAgents' -and
+            $Headers['x-adminapp-request'] -eq '/agents/deleted-agents' -and $Force
+        }
+    }
+
     It 'returns a friendly registry view by default' {
         $result = Get-M365AdminAgent -Name Registry
 

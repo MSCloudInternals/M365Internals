@@ -37,7 +37,7 @@
     [CmdletBinding()]
     param (
         [Parameter()]
-        [ValidateSet('AgentInsights', 'Agents', 'All', 'Catalog', 'MapFrontier', 'Registry', 'RequestSettings', 'Requests', 'RiskyAgents', 'ShadowAgents', 'SharedSettings')]
+        [ValidateSet('AgentInsights', 'Agents', 'All', 'Catalog', 'DeletedAgents', 'MapFrontier', 'Registry', 'RequestSettings', 'Requests', 'RiskyAgents', 'ShadowAgents', 'SharedSettings')]
         [string]$Name = 'All',
 
         [Parameter()]
@@ -142,6 +142,12 @@
             }
             'RiskyAgents' {
                 $result = Get-M365AdminPortalData -Path '/admin/api/agentusers/metrics/agents/risky?maxCount=0' -CacheKey 'M365AdminAgent:RiskyAgents' -Force:$Force
+                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
+            }
+            'DeletedAgents' {
+                $path = '/fd/addins/api/agents?workloads=SharedAgent&scopes=Shared%2CPublic%2CTenant&limit=50&status=softdeleted&sortBy=LastUpdatedDate&sortOrder=Desc'
+                $headers = @{ 'x-adminapp-request' = '/agents/deleted-agents' }
+                $result = Get-M365AdminPortalData -Path $path -CacheKey 'M365AdminAgent:DeletedAgents' -Headers $headers -Force:$Force
                 return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
             }
             'Agents' {
