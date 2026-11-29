@@ -122,7 +122,8 @@
                 return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
             }
             'ManagementPreferences' {
-                $result = Get-M365AdminPortalData -Path '/admin/api/agentmanagement/preferences' -CacheKey 'M365AdminAgentSetting:ManagementPreferences' -Force:$Force
+                $headers = @{ 'x-adminapp-request' = '/agents/map' }
+                $result = Get-M365AdminPortalData -Path '/admin/api/agentmanagement/preferences' -CacheKey 'M365AdminAgentSetting:ManagementPreferences' -Headers $headers -Force:$Force
                 return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
             }
             'AllowedAgentTypes' {

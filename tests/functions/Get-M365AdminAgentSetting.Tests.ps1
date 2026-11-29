@@ -61,7 +61,7 @@
         Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly
         Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $Path -eq '/admin/api/agentmanagement/preferences' -and
-            $CacheKey -eq 'M365AdminAgentSetting:ManagementPreferences'
+            $CacheKey -eq 'M365AdminAgentSetting:ManagementPreferences' -and $Headers['x-adminapp-request'] -eq '/agents/map'
         }
     }
 }
