@@ -43,6 +43,19 @@
         Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 0 -Exactly
     }
 
+    It 'returns a successful direct Configurations response without requesting inventory' {
+        $result = Get-M365AdminSearchSetting -Name Configurations -Force
+
+        $result.PSObject.TypeNames | Should -Contain 'M365Admin.SearchSetting.Configurations'
+        $result.Path | Should -Be '/admin/api/searchadminapi/configurations'
+        $result.Success | Should -BeTrue
+        $script:lastSearchPortalCall.CacheKey | Should -Be 'M365AdminSearchSetting:Configurations'
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
+            $Path -ceq '/admin/api/searchadminapi/configurations' -and $Method -eq 'Get' -and $Force
+        }
+    }
+
     It 'falls back to the configuration inventory when the direct configurations endpoint is unavailable' {
         Mock -ModuleName M365Internals Get-M365AdminPortalData {
             throw 'Response status code does not indicate success: 503 (Service Unavailable).'
@@ -116,6 +129,78 @@
         $result.DirectConfigurations.Reason | Should -Be 'Transient'
         $result.DirectConfigurations.HttpStatusCode | Should -Be 503
         $result.ConfigurationSettings.Settings[0].SettingName | Should -Be 'SearchAdminConfigurationBingSetting'
+    }
+
+    Context 'when neither Configurations route returns usable data' {
+        BeforeDiscovery {
+            $failureCases = foreach ($output in 'Default', 'Raw', 'RawJson') {
+                foreach ($inventory in 'HTTP failure', 'null body', 'empty settings', 'missing settings', 'malformed settings') {
+                    @{ Output = $output; Inventory = $inventory }
+                }
+            }
+        }
+
+        BeforeEach {
+            Mock -ModuleName M365Internals Get-M365AdminPortalData {
+                throw 'Failed to retrieve M365 admin portal data for the requested endpoint. HTTP 503 (ServiceUnavailable).'
+            } -ParameterFilter {
+                $Path -ceq '/admin/api/searchadminapi/configurations'
+            }
+
+            Mock -ModuleName M365Internals Get-M365AdminPortalData {
+                switch ($Inventory) {
+                    'HTTP failure' { throw 'HTTP 403 (Forbidden). Provider response body must not appear in output.' }
+                    'null body' { return $null }
+                    'empty settings' { [pscustomobject]@{ Settings = @() } }
+                    'missing settings' { [pscustomobject]@{ Success = $true } }
+                    'malformed settings' { [pscustomobject]@{ Settings = @($null, 'invalid', [pscustomobject]@{ SettingName = ' ' }) } }
+                }
+            } -ParameterFilter {
+                $Path -ceq '/admin/api/searchadminapi/ConfigurationSettings'
+            }
+        }
+
+        It 'preserves diagnostics in <Output> output when inventory returns <Inventory>' -ForEach $failureCases {
+            $outputParameters = @{}
+            if ($Output -ne 'Default') {
+                $outputParameters[$Output] = $true
+            }
+
+            $result = Get-M365AdminSearchSetting -Name Configurations -Force -ErrorAction Stop @outputParameters
+            if ($Output -eq 'RawJson') {
+                $result | Should -BeOfType [string]
+                $result = ConvertFrom-Json -InputObject $result
+            }
+
+            $direct = if ($Output -eq 'Default') { $result } else { $result.DirectConfigurations }
+            $direct.Name | Should -Be 'Configurations'
+            $direct.Status | Should -Be 'Unavailable'
+            $direct.Reason | Should -Be 'Transient'
+            $direct.HttpStatusCode | Should -Be 503
+            $direct.Error | Should -Be 'HTTP 503 (ServiceUnavailable).'
+            if ($Output -ne 'RawJson') {
+                $direct.PSObject.TypeNames | Should -Contain 'M365Admin.UnavailableResult'
+            }
+
+            $fallback = $result.ConfigurationSettings
+            $fallback.Name | Should -Be 'ConfigurationSettings'
+            $fallback.Status | Should -Be 'Unavailable'
+            if ($Inventory -eq 'HTTP failure') {
+                $fallback.Reason | Should -Be 'AccessDenied'
+                $fallback.HttpStatusCode | Should -Be 403
+                $fallback.Error | Should -Be 'HTTP 403 (Forbidden).'
+            }
+            else {
+                $fallback.Reason | Should -Be 'InvalidPayload'
+                $fallback.HttpStatusCode | Should -BeNullOrEmpty
+                $fallback.Description | Should -Match 'no usable settings'
+            }
+
+            Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 2 -Exactly
+            Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
+                $Path -ceq '/admin/api/searchadminapi/ConfigurationSettings' -and $Method -eq 'Get' -and $Force
+            }
+        }
     }
 }
 
