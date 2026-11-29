@@ -1,4 +1,4 @@
-﻿function Get-M365AdminCopilotPromptAnalytics {
+﻿function Get-M365AdminCopilotPromptReport {
     <#
     .SYNOPSIS
         Retrieves usage analytics for published Copilot prompts.
@@ -19,7 +19,7 @@
         Returns the portal response envelope as formatted JSON.
 
     .EXAMPLE
-        Get-M365AdminCopilotPromptAnalytics -Days 14
+        Get-M365AdminCopilotPromptReport -Days 14
 
         Retrieves published prompt analytics for the last 14 days.
 
@@ -43,11 +43,11 @@
         $path = "/fd/SubstrateSearchService/api/v1/tenant/promptanalytics?cvid=$cvid&logicalid=$logicalId"
         $body = @{ Window = $Days; Cvid = $cvid; LogicalId = $logicalId }
         $headers = @{ 'x-adminapp-request' = '/copilot/promptcatalog' }
-        $result = Get-M365AdminPortalData -Path $path -Method Post -Body $body -Headers $headers -CacheKey "M365AdminCopilotPromptAnalytics:$Days" -Force:$Force
+        $result = Get-M365AdminPortalData -Path $path -Method Post -Body $body -Headers $headers -CacheKey "M365AdminCopilotPromptReport:$Days" -Force:$Force
         if ($null -eq $result -or $Raw -or $RawJson) {
             return Resolve-M365AdminOutput -RawValue $result -Raw:$Raw -RawJson:$RawJson
         }
 
-        return Add-M365TypeName -InputObject ($result.PSObject.Copy()) -TypeName 'M365Admin.CopilotPromptAnalytics'
+        return Add-M365TypeName -InputObject ($result.PSObject.Copy()) -TypeName 'M365Admin.CopilotPromptReport'
     }
 }
