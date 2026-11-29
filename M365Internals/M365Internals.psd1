@@ -40,6 +40,7 @@
         'Get-M365AdminContentUnderstandingSetting',
         'Get-M365AdminCopilotBillingUsage',
         'Get-M365AdminCopilotConnector',
+        'Get-M365AdminCopilotCreditCost',
         'Get-M365AdminCopilotOverview',
         'Get-M365AdminCopilotPinPolicy',
         'Get-M365AdminCopilotPrompt',

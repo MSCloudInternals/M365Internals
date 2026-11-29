@@ -105,6 +105,7 @@
     }
   ],
   "CmdletOperations": [
+    { "Cmdlet": "Get-M365AdminCopilotCreditCost", "Method": "Post", "PathTemplate": "/admin/api/neptunelicensing/aicost/converttocost" },
     { "Cmdlet": "Get-M365AdminCopilotPromptReport", "Method": "Post", "PathTemplate": "/fd/SubstrateSearchService/api/v1/tenant/promptanalytics" },
     { "Cmdlet": "Get-M365AdminAgentTool", "Method": "Post", "PathTemplate": "/admin/api/agentssettings/titles/requests/pending/list" },
     { "Cmdlet": "Get-M365AdminAgentSetting", "Method": "Get", "PathTemplate": "/admin/api/agents/eligibilityconfig" },
