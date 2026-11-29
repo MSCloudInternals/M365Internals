@@ -200,6 +200,15 @@ Agent inventory, policy, tool, and Copilot management surfaces.
 | Get-M365AdminCopilotPinPolicy | Retrieve the Copilot pin policy payload |
 | Get-M365AdminCopilotSetting | Retrieve Copilot Settings optimize and view-all payloads |
 
+### Billing and licenses
+
+Billing and licensing reads from the Microsoft 365 admin center.
+
+| Cmdlet | Description |
+| --- | --- |
+| Get-M365AdminNeptuneConfigurationPlan | Retrieves Neptune licensing configuration plans. |
+| Get-M365AdminNeptuneCreditRequest | Retrieves Neptune licensing credit requests. |
+
 ### Org Settings & Workloads
 
 Org settings, workload settings, and workload-specific configuration cmdlets.

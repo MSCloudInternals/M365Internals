@@ -37,7 +37,7 @@
     [CmdletBinding()]
     param (
         [Parameter()]
-        [ValidateSet('All', 'Authentication', 'AgentsAndCopilot', 'OrgSettingsAndWorkloads', 'SearchReportsAndInsights', 'TenantUsersAndRelationships', 'PlatformAndUtilities', 'WriteOperations', 'AdvancedAccess')]
+        [ValidateSet('All', 'Authentication', 'AgentsAndCopilot', 'BillingAndLicenses', 'OrgSettingsAndWorkloads', 'SearchReportsAndInsights', 'TenantUsersAndRelationships', 'PlatformAndUtilities', 'WriteOperations', 'AdvancedAccess')]
         [string]$Group = 'All',
 
         [Parameter()]

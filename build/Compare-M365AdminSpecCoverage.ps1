@@ -203,6 +203,19 @@ function Get-M365AdminSpecCoverageRegistryOperations {
 
     $operations = [System.Collections.Generic.List[object]]::new()
 
+    if ($registry.PSObject.Properties.Name -contains 'CmdletOperations') {
+        foreach ($operation in @($registry.CmdletOperations)) {
+            $operations.Add([pscustomobject]@{
+                Source = 'CmdletOperation'
+                PlanId = ''
+                GroupName = 'CmdletOperations'
+                RequestName = [string]$operation.Cmdlet
+                Method = [string]$operation.Method
+                PathTemplate = [string]$operation.PathTemplate
+            }) | Out-Null
+        }
+    }
+
     foreach ($plan in @($registry.PlaywrightPlans)) {
         foreach ($group in @($plan.Groups)) {
             foreach ($request in @($group.Requests)) {
