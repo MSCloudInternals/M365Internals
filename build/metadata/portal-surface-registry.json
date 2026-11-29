@@ -105,6 +105,8 @@
     }
   ],
   "CmdletOperations": [
+    { "Cmdlet": "Get-M365AdminAgentSetting", "Method": "Get", "PathTemplate": "/admin/api/agents/eligibilityconfig" },
+    { "Cmdlet": "Get-M365AdminAgentSetting", "Method": "Get", "PathTemplate": "/admin/api/agentmanagement/preferences" },
     { "Cmdlet": "Get-M365AdminNeptuneConfigurationPlan", "Method": "Get", "PathTemplate": "/admin/api/neptunelicensing/configurationplans" },
     { "Cmdlet": "Get-M365AdminNeptuneCreditRequest", "Method": "Get", "PathTemplate": "/admin/api/neptunelicensing/creditrequests" },
     { "Cmdlet": "Set-M365AdminAgentFrontierAccess", "Method": "Post", "PathTemplate": "/admin/api/settings/company/frontier/access" },

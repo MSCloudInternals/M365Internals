@@ -5,10 +5,12 @@
 
     .DESCRIPTION
         Reads the Agents > Settings payloads, including allowed agent types, sharing, templates,
-        and user access configuration.
+        and user access configuration. Select EligibilityConfig or ManagementPreferences to read
+        the corresponding configuration used by the Agent map.
 
     .PARAMETER Name
-        The settings payload or group to retrieve.
+        The settings payload or group to retrieve. ManagementPreferences returns no output when
+        the service returns no content.
 
     .PARAMETER Force
         Bypasses the cache and forces a fresh retrieval.
@@ -38,7 +40,7 @@
     [CmdletBinding()]
     param (
         [Parameter()]
-        [ValidateSet('All', 'AllowedAgentTypes', 'Sharing', 'Templates', 'UserAccess')]
+        [ValidateSet('All', 'AllowedAgentTypes', 'EligibilityConfig', 'ManagementPreferences', 'Sharing', 'Templates', 'UserAccess')]
         [string]$Name = 'All',
 
         [Parameter()]
@@ -114,6 +116,14 @@
                 }
 
                 return Add-M365TypeName -InputObject $result -TypeName 'M365Admin.AgentSetting'
+            }
+            'EligibilityConfig' {
+                $result = Get-M365AdminPortalData -Path '/admin/api/agents/eligibilityconfig' -CacheKey 'M365AdminAgentSetting:EligibilityConfig' -Force:$Force
+                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
+            }
+            'ManagementPreferences' {
+                $result = Get-M365AdminPortalData -Path '/admin/api/agentmanagement/preferences' -CacheKey 'M365AdminAgentSetting:ManagementPreferences' -Force:$Force
+                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
             }
             'AllowedAgentTypes' {
                 $settings = Get-AgentSettingsData
