@@ -5,10 +5,11 @@
 
     .DESCRIPTION
         Reads the Copilot > Billing & usage payloads used by the billing policies,
-        pay-as-you-go services, and high-usage users tabs.
+        pay-as-you-go services, and high-usage users tabs. The Personas, ModelPolicies,
+        and ConsumptionSummary selections read individual Cost management payloads.
 
     .PARAMETER Name
-        The Billing & usage payload or tab to retrieve.
+        The Billing & usage payload or Cost management read to retrieve.
 
     .PARAMETER Force
         Bypasses the cache and forces a fresh retrieval.
@@ -31,6 +32,11 @@
         Retrieves the underlying Billing & usage leaf payload bundle instead of the default
         grouped page view.
 
+    .EXAMPLE
+        Get-M365AdminCopilotBillingUsage -Name ModelPolicies
+
+        Retrieves the Cost management model policy collection.
+
     .OUTPUTS
         Object
         Returns the selected Copilot Billing & usage payload.
@@ -38,7 +44,7 @@
     [CmdletBinding()]
     param (
         [Parameter()]
-        [ValidateSet('All', 'AzureSubscriptions', 'BillingAccounts', 'BillingPolicies', 'BillingPolicyBudgets', 'HighUsageUsers', 'PayAsYouGoServices')]
+        [ValidateSet('All', 'AzureSubscriptions', 'BillingAccounts', 'BillingPolicies', 'BillingPolicyBudgets', 'ConsumptionSummary', 'HighUsageUsers', 'ModelPolicies', 'PayAsYouGoServices', 'Personas')]
         [string]$Name = 'All',
 
         [Parameter()]
@@ -80,6 +86,18 @@
                 }
 
                 return Add-M365TypeName -InputObject $result -TypeName 'M365Admin.CopilotBillingUsage'
+            }
+            'Personas' {
+                $result = Get-M365AdminPortalData -Path '/admin/api/neptunelicensing/personas' -CacheKey 'M365AdminCopilotBillingUsage:Personas' -Force:$Force
+                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
+            }
+            'ModelPolicies' {
+                $result = Get-M365AdminPortalData -Path '/admin/api/neptunelicensing/modelpolicies' -CacheKey 'M365AdminCopilotBillingUsage:ModelPolicies' -Force:$Force
+                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
+            }
+            'ConsumptionSummary' {
+                $result = Get-M365AdminPortalData -Path '/admin/api/neptunelicensing/consumption/summary' -CacheKey 'M365AdminCopilotBillingUsage:ConsumptionSummary' -Force:$Force
+                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
             }
             'BillingPolicies' {
                 $result = [pscustomobject]@{
