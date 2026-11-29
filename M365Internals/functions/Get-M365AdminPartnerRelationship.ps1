@@ -51,7 +51,11 @@
             }
 
             $result = Add-M365TypeName -InputObject $result -TypeName 'M365Admin.PartnerRelationship'
-            return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
+            $rawResult = [pscustomobject]@{
+                DAP  = $result.DAP.RawData
+                GDAP = $result.GDAP.RawData
+            }
+            return Resolve-M365AdminOutput -DefaultValue $result -RawValue $rawResult -Raw:$Raw -RawJson:$RawJson
         }
 
         $result = Get-M365AdminPartnerClient -PartnerType $Name -Force:$Force -Raw:$Raw -RawJson:$RawJson
