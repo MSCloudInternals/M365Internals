@@ -55,6 +55,8 @@
         'Get-M365AdminMicrosoft365InstallationOption',
         'Get-M365AdminMicrosoftEdgeSetting',
         'Get-M365AdminNavigation',
+        'Get-M365AdminNeptuneConfigurationPlan',
+        'Get-M365AdminNeptuneCreditRequest',
         'Get-M365AdminPartnerClient',
         'Get-M365AdminPartnerRelationship',
         'Get-M365AdminPayAsYouGoService',
