@@ -176,7 +176,11 @@ test('worker cancellation terminates a spawned process in its group', { skip: pr
   for (let i = 0; i < 50; i++) {
     let state;
     try { state = (await readFile('/proc/' + pid + '/stat', 'utf8')).split(') ')[1][0]; }
-    catch (error) { if (error.code === 'ENOENT') return; throw error; }
+    catch (error) {
+      // A process can exit after its procfs file was opened but before it is read.
+      if (error.code === 'ENOENT' || error.code === 'ESRCH') return;
+      throw error;
+    }
     if (state === 'Z') return;
     await delay(50);
   }
