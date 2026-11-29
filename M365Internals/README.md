@@ -132,7 +132,7 @@ Org settings, workload settings, and workload-specific configuration cmdlets.
 | Get-M365AdminCompanySetting | Retrieve company settings such as profile, help desk, release track, and theme |
 | Get-M365AdminContentUnderstandingSetting | Retrieve Content Understanding settings and related admin payloads |
 | Get-M365AdminIntegratedAppSetting | Retrieve the Settings > Integrated apps landing-page payloads |
-| Get-M365AdminManagedApp | Retrieves managed and App Builder apps from Power Platform inventory. |
+| Get-M365AdminManagedApp | Retrieves Microsoft 365 managed apps from Power Platform inventory. |
 | Get-M365AdminMicrosoft365BackupSetting | Retrieve the Settings > Microsoft 365 Backup landing-page payloads |
 | Get-M365AdminMicrosoft365GroupSetting | Retrieve Microsoft 365 Groups guest access and ownerless group policy data |
 | Get-M365AdminMicrosoft365InstallationOption | Retrieve Microsoft 365 installation options and release-management data |

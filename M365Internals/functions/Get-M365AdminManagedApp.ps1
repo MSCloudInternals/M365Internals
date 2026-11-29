@@ -5,7 +5,7 @@
 
     .DESCRIPTION
         Queries the Microsoft app subtype used by Apps > All apps > Managed apps. Supply a
-        delegated Power Platform token for the intended tenant.
+        delegated Power Platform token for the intended tenant. Results are ordered by resource ID.
 
     .PARAMETER AccessToken
         The delegated Power Platform API access token as a SecureString.
@@ -68,6 +68,10 @@
                     FieldName = 'properties.subType'
                     Operator = '=='
                     Values = @("'microsoftApp'")
+                }
+                @{
+                    '$type' = 'orderby'
+                    FieldNamesAscDesc = @{ id = 'asc' }
                 }
             )
             Options = $options
