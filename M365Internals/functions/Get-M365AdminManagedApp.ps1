@@ -57,21 +57,21 @@
         $query = @{
             TableName = 'PowerPlatformResources'
             Clauses = @(
-                @{
+                [ordered]@{
                     '$type' = 'where'
                     FieldName = 'type'
                     Operator = 'in~'
                     Values = @("'microsoft.powerapps/apps'")
                 }
-                @{
+                [ordered]@{
                     '$type' = 'where'
                     FieldName = 'properties.subType'
                     Operator = '=='
                     Values = @("'microsoftApp'")
                 }
-                @{
+                [ordered]@{
                     '$type' = 'orderby'
-                    FieldNamesAscDesc = @{ id = 'asc' }
+                    FieldNamesAscDesc = @{ name = 'asc' }
                 }
             )
             Options = $options

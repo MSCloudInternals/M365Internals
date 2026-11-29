@@ -24,7 +24,7 @@
             $query.Clauses[0].Operator -eq 'in~' -and $query.Clauses[0].Values[0] -ceq "'microsoft.powerapps/apps'" -and
             $query.Clauses[1]['$type'] -eq 'where' -and $query.Clauses[1].FieldName -eq 'properties.subType' -and
             $query.Clauses[1].Operator -eq '==' -and $query.Clauses[1].Values[0] -ceq "'microsoftApp'" -and
-            $query.Clauses[2]['$type'] -eq 'orderby' -and $query.Clauses[2].FieldNamesAscDesc.id -eq 'asc' -and
+            $query.Clauses[2]['$type'] -eq 'orderby' -and $query.Clauses[2].FieldNamesAscDesc.name -eq 'asc' -and
             $query.Options.Top -eq 100 -and -not $query.Options.ContainsKey('SkipToken')
         }
     }
@@ -36,7 +36,7 @@
         $result.data | Should -BeNullOrEmpty
         Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $query = ConvertFrom-Json -InputObject $Body -AsHashtable
-            $query.Clauses[2]['$type'] -eq 'orderby' -and $query.Clauses[2].FieldNamesAscDesc.id -eq 'asc' -and
+            $query.Clauses[2]['$type'] -eq 'orderby' -and $query.Clauses[2].FieldNamesAscDesc.name -eq 'asc' -and
             $query.Options.Top -eq 25 -and $query.Options.SkipToken -ceq 'synthetic-token'
         }
     }
