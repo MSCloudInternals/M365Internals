@@ -11,7 +11,9 @@
 	
 	$Exclude = "",
 
-	[switch]$PassThru
+	[switch]$PassThru,
+
+	[ref]$LoadedPesterVersion
 )
 
 Write-Host "Starting Tests"
@@ -35,8 +37,14 @@ if (Get-Module Pester | Where-Object Version -ne $pesterVersion)
 {
 	throw "Pester $pesterVersion requires a fresh PowerShell session when another Pester version is loaded."
 }
-Import-Module Pester -RequiredVersion $pesterVersion -ErrorAction Stop
-Write-Host "Using Pester $pesterVersion"
+$pesterModule = Import-Module Pester -RequiredVersion $pesterVersion -ErrorAction Stop -PassThru
+$actualPesterVersion = $pesterModule.Version.ToString()
+# Report the import before test setup or execution can fail.
+if ($null -ne $LoadedPesterVersion)
+{
+	$LoadedPesterVersion.Value = $actualPesterVersion
+}
+Write-Host "Using Pester $actualPesterVersion"
 
 Write-Host  "Creating test result folder"
 $null = New-Item -Path $testResultsPath -ItemType Directory -Force
