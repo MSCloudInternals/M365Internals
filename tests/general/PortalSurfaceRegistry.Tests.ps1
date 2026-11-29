@@ -71,6 +71,34 @@ Describe 'Portal surface registry' {
         @($searchRoute.Interactions.Action) | Should -Contain 'ClickText'
     }
 
+    It 'includes observed admin routes in the agent and Copilot plan without click actions' {
+        $plan = New-PortalSurfaceDiscoveryPlan -RepositoryRoot $repoRoot -PlanIds 'agent-copilot-browser'
+        $expected = [ordered]@{
+            CopilotCode = '#/copilot/code'
+            CopilotPrompts = '#/copilot/promptcatalog'
+            CopilotCostManagement = '#/copilot/costmanagement/overview'
+            AgentsMap = '#/agents/map'
+            AgentsDeleted = '#/agents/deleted-agents'
+            AgentsShadowAI = '#/agents/shadow'
+            AgentsToolsRegistry = '#/agents/tools/all/plugins'
+            AppsOverview = '#/apps/overview'
+            AppsAll = '#/apps/all'
+            AppsMonitor = '#/apps/monitor'
+            AppsSettings = '#/apps/settings'
+            AppsEnvironmentGroups = '#/apps/settings/environment-groups'
+        }
+
+        foreach ($name in $expected.Keys) {
+            $entry = $plan.Routes | Where-Object Name -eq $name
+            $entry.Route | Should -BeExactly $expected[$name]
+            @($entry.Interactions).Count | Should -Be 0
+        }
+
+        @($plan.Routes.Route) | Should -Contain '#/copilot/managecost'
+        @($plan.Routes.Route) | Should -Contain '#/agents/all/map'
+        @($plan.Routes.Route) | Should -Contain '#/agents/tools'
+    }
+
     It 'generates write probe plans with resolved placeholders' {
         $tenantId = '11111111-1111-1111-1111-111111111111'
         $plan = New-PortalSurfaceWriteProbePlan -RepositoryRoot $repoRoot -PlanIds @('settings-write-probes', 'agent-copilot-write-probes') -TenantId $tenantId
