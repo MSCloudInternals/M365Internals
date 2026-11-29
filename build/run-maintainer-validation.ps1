@@ -25,6 +25,7 @@ $null = New-Item -Path $artifactPath -ItemType Directory -Force
 
 $stepResults = New-Object System.Collections.Generic.List[object]
 $failureMessages = New-Object System.Collections.Generic.List[string]
+$loadedPesterVersion = $null
 
 function Resolve-LiveScriptPath {
     param (
@@ -42,7 +43,7 @@ function Resolve-LiveScriptPath {
 if (-not $SkipPester) {
     $pesterStopwatch = [System.Diagnostics.Stopwatch]::StartNew()
     try {
-        $pesterSummary = & $testScriptPath -Output $PesterOutput -PassThru
+        $pesterSummary = & $testScriptPath -Output $PesterOutput -PassThru -LoadedPesterVersion ([ref]$loadedPesterVersion)
         $pesterStopwatch.Stop()
 
         $stepResults.Add([pscustomobject]@{
@@ -128,17 +129,22 @@ $summary = [pscustomobject]@{
     RepositoryRoot = $repositoryRoot
     ArtifactPath = $artifactPath
     Success = ($failureMessages.Count -eq 0)
+    PowerShellVersion = $PSVersionTable.PSVersion.ToString()
+    PesterVersion = $loadedPesterVersion
     Steps = [object[]]$stepResults.ToArray()
 }
 
 $summary | ConvertTo-Json -Depth 10 | Set-Content -Path $summaryJsonPath -Encoding utf8
 
+$pesterVersionDisplay = if ($SkipPester) { 'Skipped' } elseif ($null -eq $loadedPesterVersion) { 'Unknown' } else { $loadedPesterVersion }
 $markdownLines = @(
     '# Maintainer Validation Summary'
     ''
     "- Started: $startedAt"
     "- Completed: $completedAt"
     "- Success: $($summary.Success)"
+    "- PowerShell version: $($summary.PowerShellVersion)"
+    "- Pester version: $pesterVersionDisplay"
     "- Artifacts: $artifactPath"
     ''
     '| Step | Kind | Success | DurationSeconds | Details |'

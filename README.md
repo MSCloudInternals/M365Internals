@@ -109,6 +109,7 @@ The current publish-readiness pass included authenticated live validation agains
 - Validation confirmed the current request shapes for mixed GET and POST cmdlets such as `Get-M365AdminUserSetting`.
 - Software passkey-backed validation is currently more reliable than saved-cookie reuse for broad live testing.
 - Maintainers can now run `./build/run-maintainer-validation.ps1` for the standard Pester pass and optionally append one or more live scripts with `-LiveScript`.
+- The JSON and Markdown summaries under `TestResults/Artifacts` record the running PowerShell version and the Pester version loaded by the runner, including on failed runs. If Pester is skipped or fails to load, the JSON version is `null` and Markdown reports `Skipped` or `Unknown`.
 
 Known tenant-specific or optional sections should still be expected to return structured informational results instead of hard failures when the live portal behaves the same way.
 
