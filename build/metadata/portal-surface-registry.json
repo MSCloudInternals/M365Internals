@@ -105,6 +105,7 @@
     }
   ],
   "CmdletOperations": [
+    { "Cmdlet": "Get-M365AdminAgent", "Method": "Get", "PathTemplate": "/admin/api/agenticapps/getShadowAgents" },
     { "Cmdlet": "Get-M365AdminCopilotPinPolicy", "Method": "Get", "PathTemplate": "/admin/api/settings/company/copilotpolicy/pinApp" },
     { "Cmdlet": "Get-M365AdminCopilotSetting", "Method": "Get", "PathTemplate": "/admin/api/copilot/getPreferences" },
     { "Cmdlet": "Get-M365AdminCopilotPrompt", "Method": "Get", "PathTemplate": "/fd/SubstrateSearchService/api/v1/tenant/adminprompts" },
