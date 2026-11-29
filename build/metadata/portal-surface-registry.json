@@ -107,6 +107,7 @@
   "CmdletOperations": [
     { "Cmdlet": "Get-M365AdminCopilotPinPolicy", "Method": "Get", "PathTemplate": "/admin/api/settings/company/copilotpolicy/pinApp" },
     { "Cmdlet": "Get-M365AdminCopilotSetting", "Method": "Get", "PathTemplate": "/admin/api/copilot/getPreferences" },
+    { "Cmdlet": "Get-M365AdminCopilotPrompt", "Method": "Get", "PathTemplate": "/fd/SubstrateSearchService/api/v1/tenant/adminprompts" },
     { "Cmdlet": "Get-M365AdminNeptuneConfigurationPlan", "Method": "Get", "PathTemplate": "/admin/api/neptunelicensing/configurationplans" },
     { "Cmdlet": "Get-M365AdminNeptuneCreditRequest", "Method": "Get", "PathTemplate": "/admin/api/neptunelicensing/creditrequests" },
     { "Cmdlet": "Set-M365AdminAgentFrontierAccess", "Method": "Post", "PathTemplate": "/admin/api/settings/company/frontier/access" },
