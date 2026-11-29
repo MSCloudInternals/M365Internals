@@ -108,6 +108,7 @@ Agent inventory, policy, tool, and Copilot management surfaces.
 | Get-M365AdminCopilotConnector | Retrieve Copilot Connectors gallery and connection inventory payloads |
 | Get-M365AdminCopilotOverview | Retrieve Copilot Overview, Security, Usage, and About payloads |
 | Get-M365AdminCopilotPinPolicy | Retrieve the Copilot pin policy payload |
+| Get-M365AdminCopilotPrompt | Retrieves the organization's published Copilot prompts. |
 | Get-M365AdminCopilotSetting | Retrieve Copilot Settings optimize and view-all payloads |
 
 ### Billing and licenses
@@ -125,12 +126,14 @@ Org settings, workload settings, and workload-specific configuration cmdlets.
 
 | Cmdlet | Description |
 | --- | --- |
+| Get-M365AdminAppEnvironmentGroup | Retrieves environment groups used for Microsoft 365 app governance. |
 | Get-M365AdminAppSetting | Retrieve app settings such as Bookings, Mail, Office Online, Office Scripts, Project, Store, and Whiteboard |
 | Get-M365AdminBookingsSetting | Retrieve the Bookings org settings flyout with friendly property names |
 | Get-M365AdminBrandCenterSetting | Retrieve Brand center configuration and BrandGuide site URL data |
 | Get-M365AdminCompanySetting | Retrieve company settings such as profile, help desk, release track, and theme |
 | Get-M365AdminContentUnderstandingSetting | Retrieve Content Understanding settings and related admin payloads |
 | Get-M365AdminIntegratedAppSetting | Retrieve the Settings > Integrated apps landing-page payloads |
+| Get-M365AdminManagedApp | Retrieves Microsoft 365 managed apps from Power Platform inventory. |
 | Get-M365AdminMicrosoft365BackupSetting | Retrieve the Settings > Microsoft 365 Backup landing-page payloads |
 | Get-M365AdminMicrosoft365GroupSetting | Retrieve Microsoft 365 Groups guest access and ownerless group policy data |
 | Get-M365AdminMicrosoft365InstallationOption | Retrieve Microsoft 365 installation options and release-management data |
