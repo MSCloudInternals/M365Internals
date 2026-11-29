@@ -105,6 +105,7 @@
     }
   ],
   "CmdletOperations": [
+    { "Cmdlet": "Get-M365AdminCopilotCreditCost", "Method": "Post", "PathTemplate": "/admin/api/neptunelicensing/aicost/converttocost" },
     { "Cmdlet": "Get-M365AdminCopilotBillingUsage", "Method": "Get", "PathTemplate": "/admin/api/neptunelicensing/personas" },
     { "Cmdlet": "Get-M365AdminCopilotBillingUsage", "Method": "Get", "PathTemplate": "/admin/api/neptunelicensing/modelpolicies" },
     { "Cmdlet": "Get-M365AdminCopilotBillingUsage", "Method": "Get", "PathTemplate": "/admin/api/neptunelicensing/consumption/summary" },

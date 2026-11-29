@@ -106,6 +106,7 @@ Agent inventory, policy, tool, and Copilot management surfaces.
 | Get-M365AdminAgentTool | Retrieve Agents tools payloads such as the MCP server inventory |
 | Get-M365AdminCopilotBillingUsage | Retrieve Copilot Billing & usage tab payloads and billing policy data |
 | Get-M365AdminCopilotConnector | Retrieve Copilot Connectors gallery and connection inventory payloads |
+| Get-M365AdminCopilotCreditCost | Estimates the cost of a quantity of Copilot AI credits. |
 | Get-M365AdminCopilotOverview | Retrieve Copilot Overview, Security, Usage, and About payloads |
 | Get-M365AdminCopilotPinPolicy | Retrieve the Copilot pin policy payload |
 | Get-M365AdminCopilotSetting | Retrieve Copilot Settings optimize and view-all payloads |
