@@ -214,26 +214,32 @@ InModuleScope M365Internals {
             try {
                 $listener.Start()
                 $loopbackUri = "http://127.0.0.1:$($listener.LocalEndpoint.Port)/admin/api/test"
-                $server = Start-ThreadJob -ArgumentList $listener, $requests -ScriptBlock {
-                    param($Listener, $Requests)
+                $server = Start-ThreadJob -ArgumentList $listener, $requests, $ExpectedAttempts -ScriptBlock {
+                    param($Listener, $Requests, $ExpectedAttempts)
 
-                    $response = [System.Text.Encoding]::ASCII.GetBytes(
-                        "HTTP/1.1 503 Service Unavailable`r`nContent-Length: 0`r`nConnection: close`r`n`r`n"
-                    )
-                    while ($true) {
-                        $client = $Listener.AcceptTcpClient()
-                        try {
-                            $client.ReceiveTimeout = 5000
-                            $stream = $client.GetStream()
-                            $reader = [System.IO.StreamReader]::new($stream)
-                            $requestLine = $reader.ReadLine()
-                            while ($reader.ReadLine()) { }
-                            $Requests.Enqueue($requestLine)
-                            $stream.Write($response, 0, $response.Length)
+                    try {
+                        $response = [System.Text.Encoding]::ASCII.GetBytes(
+                            "HTTP/1.1 503 Service Unavailable`r`nContent-Length: 0`r`nConnection: close`r`n`r`n"
+                        )
+                        for ($attempt = 0; $attempt -lt $ExpectedAttempts; $attempt++) {
+                            $pendingClient = $Listener.AcceptTcpClientAsync()
+                            $client = $pendingClient.WaitAsync([TimeSpan]::FromSeconds(20)).GetAwaiter().GetResult()
+                            try {
+                                $client.ReceiveTimeout = 5000
+                                $stream = $client.GetStream()
+                                $reader = [System.IO.StreamReader]::new($stream)
+                                $requestLine = $reader.ReadLine()
+                                while ($reader.ReadLine()) { }
+                                $Requests.Enqueue($requestLine)
+                                $stream.Write($response, 0, $response.Length)
+                            }
+                            finally {
+                                $client.Dispose()
+                            }
                         }
-                        finally {
-                            $client.Dispose()
-                        }
+                    }
+                    finally {
+                        $Listener.Stop()
                     }
                 }
 
