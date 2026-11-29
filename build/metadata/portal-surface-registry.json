@@ -105,6 +105,8 @@
     }
   ],
   "CmdletOperations": [
+    { "Cmdlet": "Get-M365AdminAgentTool", "Method": "Get", "PathTemplate": "/admin/api/agentssettings/connectors/count" },
+    { "Cmdlet": "Get-M365AdminAgentTool", "Method": "Get", "PathTemplate": "/admin/api/agentssettings/titles/requests/pending/count" },
     { "Cmdlet": "Get-M365AdminCopilotBillingUsage", "Method": "Get", "PathTemplate": "/admin/api/neptunelicensing/personas" },
     { "Cmdlet": "Get-M365AdminCopilotBillingUsage", "Method": "Get", "PathTemplate": "/admin/api/neptunelicensing/modelpolicies" },
     { "Cmdlet": "Get-M365AdminCopilotBillingUsage", "Method": "Get", "PathTemplate": "/admin/api/neptunelicensing/consumption/summary" },
