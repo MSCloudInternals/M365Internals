@@ -105,6 +105,7 @@
     }
   ],
   "CmdletOperations": [
+    { "Cmdlet": "Get-M365AdminAgentTool", "Method": "Post", "PathTemplate": "/admin/api/agentssettings/titles/requests/pending/list" },
     { "Cmdlet": "Get-M365AdminAgentSetting", "Method": "Get", "PathTemplate": "/admin/api/agents/eligibilityconfig" },
     { "Cmdlet": "Get-M365AdminAgentSetting", "Method": "Get", "PathTemplate": "/admin/api/agentmanagement/preferences" },
     { "Cmdlet": "Get-M365AdminAgentTool", "Method": "Get", "PathTemplate": "/admin/api/agentssettings/connectors/count" },

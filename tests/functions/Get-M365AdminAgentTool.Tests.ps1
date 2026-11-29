@@ -40,6 +40,26 @@
         }
     }
 
+    It 'reads only the first pending requests page with the native request body' {
+        Mock -ModuleName M365Internals Get-M365AdminPortalData {
+            [pscustomobject]@{ titles = @(); nextPageToken = $null }
+        }
+
+        $result = Get-M365AdminAgentTool -Name PendingRequests -Force -RawJson | ConvertFrom-Json
+
+        $result.titles.Count | Should -Be 0
+        $result.PSObject.Properties.Name | Should -Contain 'nextPageToken'
+        $result.nextPageToken | Should -BeNullOrEmpty
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
+            $Path -eq '/admin/api/agentssettings/titles/requests/pending/list' -and
+            $Method -eq 'Post' -and $CacheKey -eq 'M365AdminAgentTool:PendingRequests' -and
+            $Headers['x-adminapp-request'] -eq '/agents/tools/requests' -and $Force -and
+            $Body.Count -eq 3 -and $Body.pageSize -eq 500 -and $Body.searchText -ceq '' -and
+            $Body.ContainsKey('nextPageToken') -and $null -eq $Body.nextPageToken
+        }
+    }
+
     It 'reads only the selected <Name> counter and preserves zero' -TestCases @(
         @{ Name = 'PendingRequestCount'; Route = '/admin/api/agentssettings/titles/requests/pending/count' }
         @{ Name = 'ConnectorCount'; Route = '/admin/api/agentssettings/connectors/count' }
