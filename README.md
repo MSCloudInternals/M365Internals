@@ -198,6 +198,7 @@ Agent inventory, policy, tool, and Copilot management surfaces.
 | Get-M365AdminCopilotConnector | Retrieve Copilot Connectors gallery and connection inventory payloads |
 | Get-M365AdminCopilotOverview | Retrieve Copilot Overview, Security, Usage, and About payloads |
 | Get-M365AdminCopilotPinPolicy | Retrieve the Copilot pin policy payload |
+| Get-M365AdminCopilotPrompt | Retrieves the organization's published Copilot prompts. |
 | Get-M365AdminCopilotSetting | Retrieve Copilot Settings optimize and view-all payloads |
 
 ### Billing and licenses
