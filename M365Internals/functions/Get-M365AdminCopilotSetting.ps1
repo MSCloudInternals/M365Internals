@@ -5,7 +5,8 @@
 
     .DESCRIPTION
         Reads the Copilot > Settings optimize and view-all payloads used by the deployment and
-        settings management experience.
+        settings management experience. Select PanelPreferences to retrieve the signed-in
+        administrator's Copilot panel preferences.
 
     .PARAMETER Name
         The settings payload or tab to retrieve.
@@ -38,7 +39,7 @@
     [CmdletBinding()]
     param (
         [Parameter()]
-        [ValidateSet('AIBaselineSummary', 'All', 'AuditEnabled', 'AzureSubscriptions', 'CopilotChatBillingPolicy', 'DefaultDlpPolicy', 'Dismissed', 'Optimize', 'PurviewForAISetting', 'Recommendations', 'SecurityCopilotAuth', 'ViewAll')]
+        [ValidateSet('AIBaselineSummary', 'All', 'AuditEnabled', 'AzureSubscriptions', 'CopilotChatBillingPolicy', 'DefaultDlpPolicy', 'Dismissed', 'Optimize', 'PanelPreferences', 'PurviewForAISetting', 'Recommendations', 'SecurityCopilotAuth', 'ViewAll')]
         [string]$Name = 'All',
 
         [Parameter()]
@@ -52,6 +53,11 @@
     )
 
     process {
+        if ($Name -eq 'PanelPreferences') {
+            $result = Get-M365AdminPortalData -Path '/admin/api/copilot/getPreferences' -CacheKey 'M365AdminCopilotSetting:PanelPreferences' -Force:$Force
+            return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
+        }
+
         function Get-CopilotResult {
             param (
                 [Parameter(Mandatory)]

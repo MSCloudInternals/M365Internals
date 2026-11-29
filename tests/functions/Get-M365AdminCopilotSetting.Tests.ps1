@@ -15,4 +15,19 @@
         $result.HttpStatusCode | Should -Be 404
         $result.SuggestedAction | Should -Match 'license|provision'
     }
+
+    It 'retrieves only the signed-in administrator panel preferences when explicitly selected' {
+        Mock -ModuleName M365Internals Get-M365AdminPortalData {
+            [pscustomobject]@{ LastPanelOpenTime = 1700000000000L }
+        } -ParameterFilter { $Path -eq '/admin/api/copilot/getPreferences' }
+
+        $result = Get-M365AdminCopilotSetting -Name PanelPreferences -Force -Raw
+
+        $result.LastPanelOpenTime | Should -Be 1700000000000L
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
+            $Path -eq '/admin/api/copilot/getPreferences' -and
+            $CacheKey -eq 'M365AdminCopilotSetting:PanelPreferences' -and $Force
+        }
+        Should -Invoke Get-M365PortalTenantId -ModuleName M365Internals -Times 0 -Exactly
+    }
 }
