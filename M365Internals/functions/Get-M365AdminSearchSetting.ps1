@@ -5,6 +5,10 @@
 
     .DESCRIPTION
         Reads search administration payloads exposed by the searchadminapi endpoints.
+        If Configurations fails, the cmdlet tries the ConfigurationSettings inventory.
+        When neither route returns usable data, the default unavailable result describes
+        the direct failure and its ConfigurationSettings property describes the fallback
+        failure. Raw and RawJson expose both results under their respective route names.
 
     .PARAMETER Name
         The search settings payload to retrieve.
@@ -107,7 +111,9 @@
 
         function Get-ConfigurationSettingsResult {
             $result = Get-SearchPortalData -Path '/admin/api/searchadminapi/ConfigurationSettings' -CacheKey 'M365AdminSearchSetting:ConfigurationSettings' -Force:$Force
-            return Add-SearchSettingTypeName -InputObject $result -SectionName 'ConfigurationSettings'
+            if ($null -ne $result) {
+                return Add-SearchSettingTypeName -InputObject $result -SectionName 'ConfigurationSettings'
+            }
         }
 
         if ($Name -eq 'AccountLinking') {
@@ -121,45 +127,63 @@
         }
 
         if ($Name -eq 'Configurations') {
+            $directResult = $null
             try {
                 $result = Get-SearchPortalData -Path '/admin/api/searchadminapi/configurations' -CacheKey 'M365AdminSearchSetting:Configurations' -Force:$Force
+                if ($null -eq $result) {
+                    $directResult = New-M365AdminUnavailableResult -Name 'Configurations' -Reason 'Transient' -Description 'The direct Search configurations endpoint returned no payload.'
+                }
+            }
+            catch {
+                $directResult = New-M365AdminUnavailableResultFromError -Name 'Configurations' -Area 'Search configurations' -ErrorMessage $_.Exception.Message -DefaultDescription 'The direct Search configurations request failed.' -DefaultReason 'Transient'
+            }
+
+            if ($null -eq $directResult) {
                 $result = Add-SearchSettingTypeName -InputObject $result -SectionName $Name
                 return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
             }
+
+            $configurationSettings = $null
+            $fallbackFailure = $null
+            try {
+                $configurationSettings = Get-ConfigurationSettingsResult
+            }
             catch {
-                $directResult = New-M365AdminUnavailableResultFromError -Name 'Configurations' -Area 'Search configurations' -ErrorMessage $_.Exception.Message -DefaultDescription 'The Search configurations endpoint is currently unavailable in this tenant and returns the same error state seen in the live portal.' -DefaultReason 'Transient'
+                $fallbackFailure = New-M365AdminUnavailableResultFromError -Name 'ConfigurationSettings' -Area 'Search configuration inventory' -ErrorMessage $_.Exception.Message -DefaultDescription 'The fallback Search configuration inventory request failed.' -DefaultReason 'Transient'
+            }
 
-                try {
-                    $configurationSettings = Get-ConfigurationSettingsResult
-                    $friendlyResult = [pscustomobject]@{
-                        Status                = 'Fallback'
-                        Description           = 'The direct Search configurations endpoint is returning the same service error seen in the live portal. Returning the stable configuration inventory from ConfigurationSettings instead.'
-                        DirectConfigurations  = $directResult
-                        ConfigurationCount    = @($configurationSettings.Settings).Count
-                        ConfigurationSettings = @($configurationSettings.Settings)
-                        RawSettings           = $configurationSettings
-                    }
-
-                    $friendlyResult = Add-M365TypeName -InputObject $friendlyResult -TypeName 'M365Admin.SearchSetting.Configurations'
-                    $rawResult = [pscustomobject]@{
-                        DirectConfigurations = $directResult
-                        ConfigurationSettings = $configurationSettings
-                    }
-
-                    $rawResult = Add-M365TypeName -InputObject $rawResult -TypeName 'M365Admin.SearchSetting.Configurations.Raw'
-                    return Resolve-M365AdminOutput -DefaultValue $friendlyResult -RawValue $rawResult -Raw:$Raw -RawJson:$RawJson
-                }
-                catch {
-                    $fallbackResult = New-M365AdminUnavailableResultFromError -Name 'ConfigurationSettings' -Area 'Search configuration inventory' -ErrorMessage $_.Exception.Message -DefaultDescription 'The fallback Search configuration inventory also did not return a usable payload.' -DefaultReason 'Transient'
-                    $rawResult = [pscustomobject]@{
-                        DirectConfigurations = $directResult
-                        ConfigurationSettings = $fallbackResult
-                    }
-
-                    $rawResult = Add-M365TypeName -InputObject $rawResult -TypeName 'M365Admin.SearchSetting.Configurations.Raw'
-                    return Resolve-M365AdminOutput -DefaultValue $directResult -RawValue $rawResult -Raw:$Raw -RawJson:$RawJson
+            if ($null -eq $fallbackFailure) {
+                $settings = @($configurationSettings.Settings | Where-Object {
+                    $_.SettingName -is [string] -and -not [string]::IsNullOrWhiteSpace($_.SettingName)
+                })
+                if ($settings.Count -eq 0) {
+                    $fallbackFailure = New-M365AdminUnavailableResult -Name 'ConfigurationSettings' -Reason 'InvalidPayload' -Description 'The fallback Search configuration inventory returned no usable settings.'
                 }
             }
+
+            if ($null -ne $fallbackFailure) {
+                $defaultResult = $directResult.PSObject.Copy()
+                Add-Member -InputObject $defaultResult -NotePropertyName ConfigurationSettings -NotePropertyValue $fallbackFailure
+                $configurationSettings = $fallbackFailure
+            }
+            else {
+                $defaultResult = [pscustomobject]@{
+                    Status                = 'Fallback'
+                    Description           = 'The direct Search configurations request failed. Returning the available inventory from ConfigurationSettings.'
+                    DirectConfigurations  = $directResult
+                    ConfigurationCount    = $settings.Count
+                    ConfigurationSettings = $settings
+                    RawSettings           = $configurationSettings
+                }
+                $defaultResult = Add-M365TypeName -InputObject $defaultResult -TypeName 'M365Admin.SearchSetting.Configurations'
+            }
+
+            $rawResult = [pscustomobject]@{
+                DirectConfigurations  = $directResult
+                ConfigurationSettings = $configurationSettings
+            }
+            $rawResult = Add-M365TypeName -InputObject $rawResult -TypeName 'M365Admin.SearchSetting.Configurations.Raw'
+            return Resolve-M365AdminOutput -DefaultValue $defaultResult -RawValue $rawResult -Raw:$Raw -RawJson:$RawJson
         }
 
         if ($Name -eq 'ConfigurationSettings') {
