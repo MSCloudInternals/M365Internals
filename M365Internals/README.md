@@ -126,6 +126,7 @@ Org settings, workload settings, and workload-specific configuration cmdlets.
 
 | Cmdlet | Description |
 | --- | --- |
+| Get-M365AdminAppEnvironmentGroup | Retrieves environment groups used for Microsoft 365 app governance. |
 | Get-M365AdminAppSetting | Retrieve app settings such as Bookings, Mail, Office Online, Office Scripts, Project, Store, and Whiteboard |
 | Get-M365AdminBookingsSetting | Retrieve the Bookings org settings flyout with friendly property names |
 | Get-M365AdminBrandCenterSetting | Retrieve Brand center configuration and BrandGuide site URL data |
