@@ -21,15 +21,15 @@ Terra visited the 14 Copilot, Agents, and Apps navigation entries in the Share M
 
 ## Coverage implications
 
-- Add route candidates for Code, Prompts, Deleted agents, Shadow AI, and Apps Overview. Verify the operations behind each page before mapping them to cmdlets.
-- Check whether the observed Cost management, Agent map, and Tools routes coexist with the routes in the current module registry. The navigation observations establish the current sidebar targets in this tenant.
+- The browser discovery registry includes the observed Code, Prompts, Deleted agents, Shadow AI, and Apps routes. The Apps entries include the pages seen after governance setup.
+- Cost management, Agent map, and the Tools registry have their own observed route entries. The existing Billing and usage, Map Frontier, and Tools paths are still in the registry.
 - Integrated Apps and Copilot Managed Runtime are separate admin experiences. Treat Copilot Managed Runtime as a discovery area for module and nodoc coverage.
 
 ## Cmdlet backlog
 
 Operations with observed endpoints list the method and path. The other rows identify the UI interaction to capture and the evidence needed before implementation.
 
-The software-passkey lab runs verified the portal account and resource tenant using `Test-M365PortalIdentity` and a private current-user check. Feature PRs #40, #41, #42, #44 through #51, #53, and #54 are ready for review after live and hosted verification. PRs #40, #41, #44, and #45 use the test-fixture PR #43 as their base. The fixture is outside each feature diff. Some follow-up PRs are stacked on the related feature branch. The published-prompts PR #42 targets `main` directly.
+The software-passkey lab runs verified the portal account and resource tenant using `Test-M365PortalIdentity` and a private current-user check. Feature PRs #40, #41, #42, #44 through #51, #53, and #54 were merged after live and hosted verification. PR #43 landed the associated test fixture fix.
 
 | PR area | Operation | Evidence and next validation |
 | --- | --- | --- |
