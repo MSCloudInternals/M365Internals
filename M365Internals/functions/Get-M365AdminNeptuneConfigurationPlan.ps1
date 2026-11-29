@@ -5,7 +5,7 @@
 
     .DESCRIPTION
         Reads the configuration-plan collection from the Microsoft 365 admin center Billing and licenses API.
-        The exact Copilot page association is unverified.
+        The Copilot Code and Cost management pages both read this collection.
 
     .PARAMETER Force
         Bypasses the cache and forces a fresh retrieval.
