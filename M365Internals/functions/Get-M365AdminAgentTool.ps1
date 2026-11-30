@@ -6,7 +6,7 @@
     .DESCRIPTION
         Reads the Agents > Tools payloads. The default returns the MCP server inventory.
         Select Registry to read the Plugins registry one page at a time, or RegistryCounts for the registry count payload.
-        Select PendingRequests for the first page of pending tool requests. Use PendingRequestCount
+        Select PendingRequests to read pending tool requests one page at a time. Use PendingRequestCount
         or ConnectorCount to read the corresponding Tools counter.
 
     .PARAMETER Name
@@ -24,7 +24,9 @@
         Returns the raw Agents tools payload serialized as formatted JSON.
 
     .PARAMETER ContinuationToken
-        The opaque nextLink value from the previous Registry response. Omit it for the first page.
+        An opaque nextLink from the previous Registry response or nextPageToken from the previous
+        PendingRequests response. Omit it for the first page. PendingRequests continuation in the
+        POST body is inferred from the native first page and verified with mocks only.
 
     .EXAMPLE
         Get-M365AdminAgentTool
@@ -69,8 +71,15 @@
     )
 
     begin {
-        if ($PSBoundParameters.ContainsKey('ContinuationToken') -and $Name -ne 'Registry') {
-            throw 'ContinuationToken is supported only for the Registry view.'
+        $pageSuffix = ''
+        if ($PSBoundParameters.ContainsKey('ContinuationToken')) {
+            if ($Name -notin @('Registry', 'PendingRequests')) {
+                throw 'ContinuationToken is supported only for the Registry and PendingRequests views.'
+            }
+
+            $tokenBytes = [Text.Encoding]::UTF8.GetBytes($ContinuationToken)
+            $tokenHash = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($tokenBytes))
+            $pageSuffix = ':Page:' + $tokenHash
         }
     }
 
@@ -95,12 +104,9 @@
             'Registry' {
                 $headers = @{ 'x-adminapp-request' = '/agents/tools/all/plugins' }
                 $path = '/admin/api/agentssettings/agenttools/rows?type=Plugin&pageSize=500'
-                $cacheKey = 'M365AdminAgentTool:Registry'
-                if ($PSBoundParameters.ContainsKey('ContinuationToken')) {
+                $cacheKey = 'M365AdminAgentTool:Registry' + $pageSuffix
+                if ($pageSuffix) {
                     $path += '&continuationToken=' + [uri]::EscapeDataString($ContinuationToken)
-                    $tokenBytes = [Text.Encoding]::UTF8.GetBytes($ContinuationToken)
-                    $tokenHash = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($tokenBytes))
-                    $cacheKey += ':Page:' + $tokenHash
                 }
 
                 $result = Get-M365AdminPortalData -Path $path -CacheKey $cacheKey -Headers $headers -Force:$Force
@@ -113,7 +119,12 @@
             'PendingRequests' {
                 $headers = @{ 'x-adminapp-request' = '/agents/tools/requests' }
                 $body = @{ pageSize = 500; searchText = ''; nextPageToken = $null }
-                $result = Get-M365AdminPortalData -Path '/admin/api/agentssettings/titles/requests/pending/list' -Method Post -Body $body -CacheKey 'M365AdminAgentTool:PendingRequests' -Headers $headers -Force:$Force
+                if ($pageSuffix) {
+                    $body.nextPageToken = $ContinuationToken
+                }
+
+                $cacheKey = 'M365AdminAgentTool:PendingRequests' + $pageSuffix
+                $result = Get-M365AdminPortalData -Path '/admin/api/agentssettings/titles/requests/pending/list' -Method Post -Body $body -CacheKey $cacheKey -Headers $headers -Force:$Force
                 return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
             }
             'PendingRequestCount' {

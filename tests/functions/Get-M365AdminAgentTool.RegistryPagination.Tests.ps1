@@ -85,10 +85,9 @@ InModuleScope M365Internals {
 
         It 'rejects tokens for <View> without opening a connection' -ForEach @(
             @{ View = 'All' }
-            @{ View = 'PendingRequests' }
             @{ View = 'RegistryCounts' }
         ) {
-            { Get-M365AdminAgentTool -Name $View -ContinuationToken 'synthetic' } | Should -Throw '*only for the Registry view*'
+            { Get-M365AdminAgentTool -Name $View -ContinuationToken 'synthetic' } | Should -Throw '*only for the Registry and PendingRequests views*'
             Should -Invoke Update-M365PortalConnectionSettings -Times 0 -Exactly
             Should -Invoke Invoke-M365PortalRequest -Times 0 -Exactly
         }
