@@ -94,6 +94,14 @@ The software-passkey lab runs verified the portal account and resource tenant us
 
 For each operation, record the UI action, service, method, route template, required inputs when established, result shape, pagination, and a sanitized live receipt. Use the module to verify the connection and exercise the read against the authorized lab. Keep any future lifecycle or tenant-changing operation tied to an approved test action and a known starting state. The one-time Apps setup already ran in this tenant.
 
+### Pending tool requests fixture
+
+The native Tools Requests view used a page size of 500 and returned no pending rows in the authorized lab. With the same page size, plan for at least 501 distinct pending rows visible to the test admin. The acceptance condition is a non-null cursor on the first native page and a populated second page. The service may group or deduplicate submissions, so the count of submissions alone does not establish a fixture.
+
+Microsoft documents two supported ways to create pending tool requests. Eligible users can request access to a restricted plugin that is already discoverable in Copilot. In a preview-enabled tenant with the Agent 365 service principal already provisioned, a developer can also register a publicly reachable MCP server for review. An owner could use a disposable server with one tool that returns fixed test data and has no backing tenant access. Verify that one submission creates a visible pending row before planning a larger fixture. Microsoft does not document a bulk test seeder or how these requests translate into page rows. [Plugin requests](https://learn.microsoft.com/en-us/microsoft-agent-365/admin/manage-plugins-skills-mcp-servers#review-plugin-access-requests) · [Remote MCP registration](https://learn.microsoft.com/en-us/microsoft-agent-365/admin/manage-byo-mcp-server#register-a-remote-mcp-server)
+
+Ask the lab owner to identify an already-populated authorized lab or designate a disposable lab and explicitly authorize pending-only test submissions and their cleanup. Leave requests pending during capture. Approval, consent, deployment, and access policy changes are outside the fixture. Collect only HTTP status, method, sanitized route, cursor placement, and field names and types from both native pages. Validate standalone behavior against those receipts on the exact candidate commit.
+
 ### Public references and offline coverage
 
 Microsoft documents the Agent Tools Registry and Requests tabs and their filters. The public page describes the UI. The Registry continuation above was observed in the lab. Offline Agent Tools fixtures verify that existing first-page reads preserve populated arrays, opaque values, and Registry expiration metadata without requesting a second page. The populated Requests response is synthetic. [Agent Tools overview](https://learn.microsoft.com/en-us/microsoft-365/admin/manage/manage-tools-for-agent?view=o365-worldwide)
