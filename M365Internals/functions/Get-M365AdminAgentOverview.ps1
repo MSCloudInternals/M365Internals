@@ -80,9 +80,13 @@
         }
 
         function Get-AgentSummary {
-            $insights = Get-M365AdminAgentOverview -Name AgentInsights -Force:$Force
-            $riskyAgents = Get-M365AdminAgentOverview -Name RiskyAgents -Force:$Force
-            $counts = $insights.data.titlesInsight.Counts
+            param (
+                [Parameter(Mandatory)]
+                [pscustomobject]$Payload
+            )
+
+            $riskyAgents = $Payload.RiskyAgents
+            $counts = $Payload.AgentInsights.data.titlesInsight.Counts
             $metrics = $counts.AgentAggregatedMetricsResponse
 
             $result = [pscustomobject]@{
@@ -105,8 +109,9 @@
                     return Resolve-M365AdminOutput -RawValue (Get-AgentOverviewRawPayload -ViewName All) -Raw:$Raw -RawJson:$RawJson
                 }
 
+                $summaryPayload = Get-AgentOverviewRawPayload -ViewName Summary
                 $result = [pscustomobject]@{
-                    Summary = Get-M365AdminAgentOverview -Name Summary -Force:$Force
+                    Summary = Get-AgentSummary -Payload $summaryPayload
                     Products = Get-M365AdminAgentOverview -Name Products -Force:$Force
                     OfferRecommendations = Get-M365AdminAgentOverview -Name OfferRecommendations -Force:$Force
                     UsageMetrics = Get-M365AdminAgentOverview -Name UsageMetrics -Force:$Force
@@ -115,9 +120,9 @@
                     TopAgentsByDailyActiveUsers = Get-M365AdminAgentOverview -Name TopAgentsByDailyActiveUsers -Force:$Force
                     Agents = Get-M365AdminAgentOverview -Name Agents -Force:$Force
                     ActionableApps = Get-M365AdminAgentOverview -Name ActionableApps -Force:$Force
-                    AgentInsights = Get-M365AdminAgentOverview -Name AgentInsights -Force:$Force
+                    AgentInsights = $summaryPayload.AgentInsights
                     FrontierAccess = Get-M365AdminAgentOverview -Name FrontierAccess -Force:$Force
-                    RiskyAgents = Get-M365AdminAgentOverview -Name RiskyAgents -Force:$Force
+                    RiskyAgents = $summaryPayload.RiskyAgents
                 }
 
                 return Add-M365TypeName -InputObject $result -TypeName 'M365Admin.AgentOverview'
@@ -127,8 +132,12 @@
                 return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
             }
             'Summary' {
-                $result = Get-AgentSummary
-                return Resolve-M365AdminOutput -DefaultValue $result -RawValue (Get-AgentOverviewRawPayload -ViewName Summary) -Raw:$Raw -RawJson:$RawJson
+                $payload = Get-AgentOverviewRawPayload -ViewName Summary
+                if ($Raw -or $RawJson) {
+                    return Resolve-M365AdminOutput -RawValue $payload -Raw:$Raw -RawJson:$RawJson
+                }
+
+                return Get-AgentSummary -Payload $payload
             }
             'OfferRecommendations' {
                 $result = [pscustomobject]@{
