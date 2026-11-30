@@ -70,10 +70,11 @@
                 [string]$ResultName,
 
                 [Parameter(Mandatory)]
+                [AllowNull()]
                 $ResultValue
             )
 
-            if ($ResultValue.PSObject.TypeNames -contains 'M365Admin.UnavailableResult') {
+            if ($null -eq $ResultValue -or $ResultValue.PSObject.TypeNames -contains 'M365Admin.UnavailableResult') {
                 return $ResultValue
             }
 

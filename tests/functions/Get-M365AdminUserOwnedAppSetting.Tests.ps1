@@ -68,6 +68,32 @@
         }
     }
 
+    Context 'when StoreAccess returns no payload' {
+        BeforeEach {
+            Mock -ModuleName M365Internals Get-M365AdminPortalData { $null } -ParameterFilter {
+                $Path -eq '/admin/api/settings/apps/store'
+            }
+        }
+
+        It 'preserves the missing leaf in <OutputMode> output' -ForEach @(
+            @{ OutputMode = 'default'; OutputArguments = @{} }
+            @{ OutputMode = 'raw'; OutputArguments = @{ Raw = $true } }
+            @{ OutputMode = 'raw JSON'; OutputArguments = @{ RawJson = $true } }
+        ) {
+            $result = Get-M365AdminUserOwnedAppSetting -Name StoreAccess @OutputArguments
+            ($null -eq $result) | Should -BeTrue
+        }
+
+        It 'retains the other settings in the typed group' {
+            $result = Get-M365AdminUserOwnedAppSetting
+
+            $result.PSObject.TypeNames | Should -Contain 'M365Admin.UserOwnedAppSetting'
+            ($null -eq $result.StoreAccess) | Should -BeTrue
+            $result.InAppPurchasesAllowed | Should -BeTrue
+            $result.AutoClaimPolicy.tenantPolicyValue | Should -Be 'Enabled'
+        }
+    }
+
     It 'wraps unavailable grouped leaf results in standardized objects' {
         Mock -ModuleName M365Internals Get-M365AdminPortalData {
             throw 'Response status code does not indicate success: 400 (Bad Request).'
