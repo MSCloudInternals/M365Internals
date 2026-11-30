@@ -36,51 +36,56 @@ if (-not $WorkingDirectory) {
 if (-not $WorkingDirectory) { $WorkingDirectory = Split-Path $PSScriptRoot }
 #endregion Handle Working Directory Defaults
 
-# Prepare publish folder
-Write-Host "Creating and populating publishing directory $($publishDir.FullName)"
-$publishDir = New-Item -Path $WorkingDirectory -Name publish -ItemType Directory -Force
-Copy-Item -Path "$($WorkingDirectory)\M365Internals" -Destination $publishDir.FullName -Recurse -Force
-#endregion Update the psm1 file & Cleanup
+# Each invocation owns its staging directory, even on a reused workspace.
+$publishDir = [IO.Directory]::CreateTempSubdirectory('m365-build-')
+try {
+	Write-Host "Creating and populating publishing directory $($publishDir.FullName)"
+	$modulePath = Join-Path $publishDir.FullName 'M365Internals'
+	Copy-Item -LiteralPath (Join-Path $WorkingDirectory 'M365Internals') -Destination $modulePath -Recurse -ErrorAction Stop
 
-#region Updating the Module Version
-if ($AutoVersion -or $AutoMinorVersion -or $AutoMajorVersion) {
-	Write-Host  "Updating module version numbers."
-	try { [version]$remoteVersion = (Find-Module 'M365Internals' -Repository $Repository -ErrorAction Stop).Version }
-	catch {
-		throw "Failed to access $($Repository) : $_"
+	#region Updating the Module Version
+	if ($AutoVersion -or $AutoMinorVersion -or $AutoMajorVersion) {
+		Write-Host  "Updating module version numbers."
+		try { [version]$remoteVersion = (Find-Module 'M365Internals' -Repository $Repository -ErrorAction Stop).Version }
+		catch {
+			throw "Failed to access $($Repository) : $_"
+		}
+		if (-not $remoteVersion) {
+			throw "Couldn't find M365Internals on repository $($Repository) : $_"
+		}
+		if ($AutoMajorVersion) {
+			$newMajorNumber = $remoteVersion.Major + 1
+			$newMinorNumber = 0
+			$newBuildNumber = 0
+		} elseif ($AutoMinorVersion) {
+			$newMajorNumber = $remoteVersion.Major
+			$newMinorNumber = $remoteVersion.Minor + 1
+			$newBuildNumber = 0
+		} else {
+			$newMajorNumber = $remoteVersion.Major
+			$newMinorNumber = $remoteVersion.Minor
+			$newBuildNumber = $remoteVersion.Build + 1
+		}
+
+		Update-ModuleManifest -ErrorAction Stop -Path (Join-Path $modulePath M365Internals.psd1) -ModuleVersion "$($newMajorNumber).$($newMinorNumber).$($newBuildNumber)"
 	}
-	if (-not $remoteVersion) {
-		throw "Couldn't find M365Internals on repository $($Repository) : $_"
-	}
-	if ($AutoMajorVersion) {
-		$newMajorNumber = $remoteVersion.Major + 1
-		$newMinorNumber = 0
-		$newBuildNumber = 0
-	} elseif ($AutoMinorVersion) {
-		$newMajorNumber = $remoteVersion.Major
-		$newMinorNumber = $remoteVersion.Minor + 1
-		$newBuildNumber = 0
+	#endregion Updating the Module Version
+
+	#region Publish
+	if ($SkipPublish) { return }
+	if ($LocalRepo) {
+		# Dependencies must go first
+		Write-Host  "Creating Nuget Package for module: PSFramework"
+		New-PSMDModuleNugetPackage -ModulePath (Get-Module -Name PSFramework).ModuleBase -PackagePath .
+		Write-Host  "Creating Nuget Package for module: M365Internals"
+		New-PSMDModuleNugetPackage -ModulePath $modulePath -PackagePath .
 	} else {
-		$newMajorNumber = $remoteVersion.Major
-		$newMinorNumber = $remoteVersion.Minor
-		$newBuildNumber = $remoteVersion.Build + 1
+		# Publish to Gallery
+		Write-Host  "Publishing the M365Internals module to $($Repository)"
+		Publish-Module -Path $modulePath -NuGetApiKey $ApiKey -Force -Repository $Repository
 	}
-
-	Update-ModuleManifest -Path "$($publishDir.FullName)\M365Internals\M365Internals.psd1" -ModuleVersion "$($newMajorNumber).$($newMinorNumber).$($newBuildNumber)"
+	#endregion Publish
 }
-#endregion Updating the Module Version
-
-#region Publish
-if ($SkipPublish) { return }
-if ($LocalRepo) {
-	# Dependencies must go first
-	Write-Host  "Creating Nuget Package for module: PSFramework"
-	New-PSMDModuleNugetPackage -ModulePath (Get-Module -Name PSFramework).ModuleBase -PackagePath .
-	Write-Host  "Creating Nuget Package for module: M365Internals"
-	New-PSMDModuleNugetPackage -ModulePath "$($publishDir.FullName)\M365Internals" -PackagePath .
-} else {
-	# Publish to Gallery
-	Write-Host  "Publishing the M365Internals module to $($Repository)"
-	Publish-Module -Path "$($publishDir.FullName)\M365Internals" -NuGetApiKey $ApiKey -Force -Repository $Repository
+finally {
+	Remove-Item -LiteralPath $publishDir.FullName -Recurse -Force
 }
-#endregion Publish

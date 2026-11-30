@@ -15,7 +15,5 @@ jobs:
         run: ./build/vsts-validate.ps1
         shell: pwsh
       - name: Build
-        run: ./build/vsts-build.ps1 -ApiKey $env:APIKEY -AutoMinorVersion
+        run: ./build/vsts-build.ps1 -SkipPublish -AutoMinorVersion
         shell: pwsh
-        env:
-          APIKEY: ${{ secrets.APIKEY }}
