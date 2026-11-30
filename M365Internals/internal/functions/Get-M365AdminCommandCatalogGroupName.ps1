@@ -27,8 +27,9 @@
             '^Connect-M365Portal' { return 'Authentication' }
             '^Set-M365Admin' { return 'WriteOperations' }
             '^Invoke-M365AdminRestMethod$' { return 'AdvancedAccess' }
+            '^Get-M365AdminNeptune' { return 'BillingAndLicenses' }
             'Agent|Copilot' { return 'AgentsAndCopilot' }
-            'AppSetting|Bookings|BrandCenter|CompanySetting|ContentUnderstandingSetting|IntegratedAppSetting|Microsoft365BackupSetting|Microsoft365GroupSetting|Microsoft365InstallationOption|MicrosoftEdgeSetting|PayAsYouGoService|PeopleSetting|SecuritySetting|SelfServicePurchaseSetting|Service|UserOwnedAppSetting|VivaSetting' {
+            'AppEnvironmentGroup|AppSetting|Bookings|BrandCenter|CompanySetting|ContentUnderstandingSetting|IntegratedAppSetting|ManagedApp|Microsoft365BackupSetting|Microsoft365GroupSetting|Microsoft365InstallationOption|MicrosoftEdgeSetting|PayAsYouGoService|PeopleSetting|SecuritySetting|SelfServicePurchaseSetting|Service|UserOwnedAppSetting|VivaSetting' {
                 return 'OrgSettingsAndWorkloads'
             }
             'SearchAndIntelligenceSetting|SearchSetting|ReportSetting|Recommendation|EnhancedRestoreStatus' {

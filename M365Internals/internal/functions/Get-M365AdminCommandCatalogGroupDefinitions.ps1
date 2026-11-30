@@ -32,6 +32,12 @@
                 Order = 20
             }
             [pscustomobject]@{
+                Name = 'BillingAndLicenses'
+                Title = 'Billing and licenses'
+                Description = 'Billing and licensing reads from the Microsoft 365 admin center.'
+                Order = 25
+            }
+            [pscustomobject]@{
                 Name = 'OrgSettingsAndWorkloads'
                 Title = 'Org Settings & Workloads'
                 Description = 'Org settings, workload settings, and workload-specific configuration cmdlets.'

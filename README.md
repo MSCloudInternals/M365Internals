@@ -109,6 +109,7 @@ The current publish-readiness pass included authenticated live validation agains
 - Validation confirmed the current request shapes for mixed GET and POST cmdlets such as `Get-M365AdminUserSetting`.
 - Software passkey-backed validation is currently more reliable than saved-cookie reuse for broad live testing.
 - Maintainers can now run `./build/run-maintainer-validation.ps1` for the standard Pester pass and optionally append one or more live scripts with `-LiveScript`.
+- The JSON and Markdown summaries under `TestResults/Artifacts` record the running PowerShell version and the Pester version loaded by the runner, including on failed runs. If Pester is skipped or fails to load, the JSON version is `null` and Markdown reports `Skipped` or `Unknown`.
 
 Known tenant-specific or optional sections should still be expected to return structured informational results instead of hard failures when the live portal behaves the same way.
 
@@ -196,9 +197,21 @@ Agent inventory, policy, tool, and Copilot management surfaces.
 | Get-M365AdminAgentTool | Retrieve Agents tools payloads such as the MCP server inventory |
 | Get-M365AdminCopilotBillingUsage | Retrieve Copilot Billing & usage tab payloads and billing policy data |
 | Get-M365AdminCopilotConnector | Retrieve Copilot Connectors gallery and connection inventory payloads |
+| Get-M365AdminCopilotCreditCost | Estimates the cost of a quantity of Copilot AI credits. |
 | Get-M365AdminCopilotOverview | Retrieve Copilot Overview, Security, Usage, and About payloads |
 | Get-M365AdminCopilotPinPolicy | Retrieve the Copilot pin policy payload |
+| Get-M365AdminCopilotPrompt | Retrieves the organization's published Copilot prompts. |
+| Get-M365AdminCopilotPromptReport | Retrieves usage analytics for published Copilot prompts. |
 | Get-M365AdminCopilotSetting | Retrieve Copilot Settings optimize and view-all payloads |
+
+### Billing and licenses
+
+Billing and licensing reads from the Microsoft 365 admin center.
+
+| Cmdlet | Description |
+| --- | --- |
+| Get-M365AdminNeptuneConfigurationPlan | Retrieves Neptune licensing configuration plans. |
+| Get-M365AdminNeptuneCreditRequest | Retrieves Neptune licensing credit requests. |
 
 ### Org Settings & Workloads
 
@@ -206,12 +219,14 @@ Org settings, workload settings, and workload-specific configuration cmdlets.
 
 | Cmdlet | Description |
 | --- | --- |
+| Get-M365AdminAppEnvironmentGroup | Retrieves environment groups used for Microsoft 365 app governance. |
 | Get-M365AdminAppSetting | Retrieve app settings such as Bookings, Mail, Office Online, Office Scripts, Project, Store, and Whiteboard |
 | Get-M365AdminBookingsSetting | Retrieve the Bookings org settings flyout with friendly property names |
 | Get-M365AdminBrandCenterSetting | Retrieve Brand center configuration and BrandGuide site URL data |
 | Get-M365AdminCompanySetting | Retrieve company settings such as profile, help desk, release track, and theme |
 | Get-M365AdminContentUnderstandingSetting | Retrieve Content Understanding settings and related admin payloads |
 | Get-M365AdminIntegratedAppSetting | Retrieve the Settings > Integrated apps landing-page payloads |
+| Get-M365AdminManagedApp | Retrieves Microsoft 365 managed apps from Power Platform inventory. |
 | Get-M365AdminMicrosoft365BackupSetting | Retrieve the Settings > Microsoft 365 Backup landing-page payloads |
 | Get-M365AdminMicrosoft365GroupSetting | Retrieve Microsoft 365 Groups guest access and ownerless group policy data |
 | Get-M365AdminMicrosoft365InstallationOption | Retrieve Microsoft 365 installation options and release-management data |

@@ -47,6 +47,16 @@
         $comparison.HighConfidenceMissing.OperationId | Should -Contain 'Billing.GetBillingModel'
     }
 
+    It 'records existing policy POST operations outside executable plans' {
+        $operations = @(Get-M365AdminSpecCoverageRegistryOperations -RepositoryRoot $repoRoot)
+        foreach ($path in @('/admin/api/settings/company/frontier/access', '/admin/api/settings/company/copilotpolicy/pin')) {
+            $writes = @($operations | Where-Object { $_.PathTemplate -eq $path -and $_.Method -eq 'Post' })
+            $writes | Should -HaveCount 1
+            $writes[0].Source | Should -Be 'CmdletOperation'
+            $writes[0].RequestName | Should -BeLike 'Set-M365Admin*'
+        }
+    }
+
     It 'writes JSON artifacts for the coverage report' {
         Test-Path -LiteralPath (Join-Path $artifactRoot 'm365-admin-spec-coverage-summary.json') | Should -BeTrue
         Test-Path -LiteralPath (Join-Path $artifactRoot 'm365-admin-spec-coverage-details.json') | Should -BeTrue

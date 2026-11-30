@@ -5,10 +5,11 @@
 
     .DESCRIPTION
         Reads the Agents > All agents route family, including the Registry, Map Frontier,
-        Requests, and Catalog views and their shared payloads.
+        Requests, and Catalog views and their shared payloads. Use ShadowAgents to read
+        the detected agent inventory from Agents > Shadow AI.
 
     .PARAMETER Name
-        The All agents tab or payload group to retrieve.
+        The Agents tab or payload group to retrieve.
 
     .PARAMETER Force
         Bypasses the cache and forces a fresh retrieval.
@@ -24,14 +25,19 @@
 
         Retrieves the primary All agents payload set.
 
+    .EXAMPLE
+        Get-M365AdminAgent -Name ShadowAgents
+
+        Lists the agents detected in the Shadow AI inventory.
+
     .OUTPUTS
         Object
-        Returns the selected All agents payload.
+        Returns the selected Agents payload.
     #>
     [CmdletBinding()]
     param (
         [Parameter()]
-        [ValidateSet('AgentInsights', 'Agents', 'All', 'Catalog', 'MapFrontier', 'Registry', 'RequestSettings', 'Requests', 'RiskyAgents', 'SharedSettings')]
+        [ValidateSet('AgentInsights', 'Agents', 'All', 'Catalog', 'DeletedAgents', 'MapFrontier', 'Registry', 'RequestSettings', 'Requests', 'RiskyAgents', 'ShadowAgents', 'SharedSettings')]
         [string]$Name = 'All',
 
         [Parameter()]
@@ -122,12 +128,26 @@
                 $result = Get-M365AdminPortalData -Path '/fd/addins/api/v2/settings?keys=MetaOSCopilotExtensibilitySettings,AreFirstPartyAppsAllowed,AreThirdPartyAppsAllowed,AreLOBAppsAllowed,AdminRoles,AllowOrgWideSharing' -CacheKey 'M365AdminAgent:RequestSettings' -Force:$Force
                 return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
             }
+            'ShadowAgents' {
+                $agents = @(Get-M365AdminPortalData -Path '/admin/api/agenticapps/getShadowAgents' -CacheKey 'M365AdminAgent:ShadowAgents' -Force:$Force)
+                if ($RawJson) {
+                    return ConvertTo-Json -InputObject $agents -Depth 30
+                }
+
+                return Resolve-M365AdminOutput -DefaultValue $agents -Raw:$Raw
+            }
             'AgentInsights' {
                 $result = Get-M365AdminPortalData -Path '/fd/addins/api/apps/insight?workload=SharedAgent&entraScopes=EntraAgentBlueprintSP,EntraAgentPVA,EntraAgentIdentity' -CacheKey 'M365AdminAgent:AgentInsights' -Force:$Force
                 return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
             }
             'RiskyAgents' {
                 $result = Get-M365AdminPortalData -Path '/admin/api/agentusers/metrics/agents/risky?maxCount=0' -CacheKey 'M365AdminAgent:RiskyAgents' -Force:$Force
+                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
+            }
+            'DeletedAgents' {
+                $path = '/fd/addins/api/agents?workloads=SharedAgent&scopes=Shared%2CPublic%2CTenant&limit=50&status=softdeleted&sortBy=LastUpdatedDate&sortOrder=Desc'
+                $headers = @{ 'x-adminapp-request' = '/agents/deleted-agents' }
+                $result = Get-M365AdminPortalData -Path $path -CacheKey 'M365AdminAgent:DeletedAgents' -Headers $headers -Force:$Force
                 return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
             }
             'Agents' {
