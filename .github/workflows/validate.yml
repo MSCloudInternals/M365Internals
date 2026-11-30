@@ -24,33 +24,32 @@ jobs:
 
   windows-signature-check:
     runs-on: windows-2025
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Reject a module fixture without Authenticode signatures
+      - name: Run release staging and signature tests
         shell: pwsh
         run: |
-          #Requires -Version 7.6
           $ErrorActionPreference = 'Stop'
-          $module = Join-Path $env:RUNNER_TEMP 'unsigned-module'
-          New-Item -ItemType Directory -Path $module | Out-Null
-          '@{}' | Set-Content -LiteralPath (Join-Path $module 'M365Internals.psd1')
-          '# Unsigned module' | Set-Content -LiteralPath (Join-Path $module 'M365Internals.psm1')
-          try {
-              ./build/Confirm-M365ReleaseSignature.ps1 -ModulePath $module -ExpectedSubject 'CN=Unsigned fixture' `
-                  -ExpectedProfileEku '1.3.6.1.4.1.311.97.1.2.3.4'
-          } catch {
-              if ($_.Exception.Message -like 'Expected a valid embedded Authenticode signature on *. Status: NotSigned.') {
-                  Write-Host 'Windows rejected the unsigned module fixture.'
-                  return
-              }
-              throw
+          $archive = Join-Path $env:RUNNER_TEMP 'PowerShell-7.6.6-win-x64.zip'
+          $install = Join-Path $env:RUNNER_TEMP 'm365-pwsh'
+          $uri = 'https://github.com/PowerShell/PowerShell/releases/download/v7.6.6/PowerShell-7.6.6-win-x64.zip'
+          Invoke-WebRequest -Uri $uri -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ine '02fe458be20493fbdf43f61ea20610b811ee6c738ab1676c61b9cfcd1a33c860') {
+              throw 'PowerShell archive checksum mismatch.'
           }
-          throw 'The verifier accepted an unsigned module fixture.'
+          Expand-Archive -LiteralPath $archive -DestinationPath $install
+          & (Join-Path $install 'pwsh.exe') -NoProfile -Command {
+              $ErrorActionPreference = 'Stop'
+              Install-Module -Name Pester -RequiredVersion 6.2.0 -Repository PSGallery -Scope CurrentUser -Force
+              Import-Module Pester -RequiredVersion 6.2.0
+              Invoke-Pester -Path ./tests/general/ReleaseStage.Tests.ps1, ./tests/general/ReleaseSignature.Tests.ps1 -Output Detailed -CI
+          }
+          exit $LASTEXITCODE
 
   # Keep the exact status check required by the main branch ruleset.
   validate:
