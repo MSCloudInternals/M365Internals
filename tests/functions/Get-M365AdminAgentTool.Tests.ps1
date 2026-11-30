@@ -12,14 +12,22 @@
 
     It 'uses the observed Plugins query and preserves the registry envelope and opaque continuation' {
         Mock -ModuleName M365Internals Get-M365AdminPortalData {
-            [pscustomobject]@{ tools = @(); nextLink = 'synthetic-next-page' }
+            [pscustomobject]@{
+                tools = @([pscustomobject]@{ fixtureLabel = 'Synthetic plugin' })
+                nextLink = 'synthetic-registry-cursor+/='
+                tokenExpirationDate = 1893456000000L
+            }
         }
 
         $result = Get-M365AdminAgentTool -Name Registry -Force -RawJson | ConvertFrom-Json
 
         $result.tools.GetType().IsArray | Should -BeTrue
-        $result.tools.Count | Should -Be 0
-        $result.nextLink | Should -Be 'synthetic-next-page'
+        $result.tools.Count | Should -Be 1
+        $result.tools[0].fixtureLabel | Should -Be 'Synthetic plugin'
+        $result.nextLink | Should -BeExactly 'synthetic-registry-cursor+/='
+        $result.tokenExpirationDate | Should -BeOfType ([long])
+        $result.tokenExpirationDate | Should -Be 1893456000000L
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly
         Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $Path -ceq '/admin/api/agentssettings/agenttools/rows?type=Plugin&pageSize=500' -and
             $Headers['x-adminapp-request'] -eq '/agents/tools/all/plugins' -and
@@ -57,6 +65,33 @@
             $Headers['x-adminapp-request'] -eq '/agents/tools/requests' -and $Force -and
             $Body.Count -eq 3 -and $Body.pageSize -eq 500 -and $Body.searchText -ceq '' -and
             $Body.ContainsKey('nextPageToken') -and $null -eq $Body.nextPageToken
+        }
+    }
+
+    It 'preserves a synthetic populated Requests page and opaque token with <OutputMode>' -ForEach @(
+        @{ OutputMode = 'default'; OutputArguments = @{} }
+        @{ OutputMode = 'raw'; OutputArguments = @{ Raw = $true } }
+        @{ OutputMode = 'raw JSON'; OutputArguments = @{ RawJson = $true } }
+    ) {
+        Mock -ModuleName M365Internals Get-M365AdminPortalData {
+            [pscustomobject]@{
+                titles = @([pscustomobject]@{ fixtureLabel = 'Synthetic pending request' })
+                nextPageToken = 'synthetic-requests-cursor+/='
+            }
+        }
+
+        $result = Get-M365AdminAgentTool -Name PendingRequests @OutputArguments
+        if ($OutputArguments.RawJson) {
+            $result = $result | ConvertFrom-Json
+        }
+
+        $result.titles.GetType().IsArray | Should -BeTrue
+        $result.titles.Count | Should -Be 1
+        $result.titles[0].fixtureLabel | Should -Be 'Synthetic pending request'
+        $result.nextPageToken | Should -BeExactly 'synthetic-requests-cursor+/='
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
+            $CacheKey -eq 'M365AdminAgentTool:PendingRequests' -and $null -eq $Body.nextPageToken
         }
     }
 

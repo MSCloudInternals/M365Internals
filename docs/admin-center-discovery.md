@@ -94,6 +94,12 @@ The software-passkey lab runs verified the portal account and resource tenant us
 
 For each operation, record the UI action, service, method, route template, required inputs when established, result shape, pagination, and a sanitized live receipt. Use the module to verify the connection and exercise the read against the authorized lab. Keep any future lifecycle or tenant-changing operation tied to an approved test action and a known starting state. The one-time Apps setup already ran in this tenant.
 
+### Public references and offline coverage
+
+Microsoft documents the Agent Tools Registry and Requests tabs and their filters. The public page describes the UI and does not specify how either tab requests a second page. Offline Agent Tools fixtures verify that existing first-page reads preserve populated arrays, opaque values, and Registry expiration metadata without requesting a second page. The populated Requests response is synthetic. [Agent Tools overview](https://learn.microsoft.com/en-us/microsoft-365/admin/manage/manage-tools-for-agent?view=o365-worldwide)
+
+Microsoft documents regional routing for its public Power Platform API and a preview connector trigger for daily alerts from rules configured to send connector notifications. The sources do not specify regional origin discovery or delegated permissions for the Apps Monitor list operations described above. The connector trigger covers a notification workflow. [Power Platform API reference](https://learn.microsoft.com/en-us/rest/api/power-platform/) · [Power Platform for Admins V2 connector](https://learn.microsoft.com/en-us/connectors/powerplatformadminv2/#when-an-alert-triggers-(preview))
+
 ## Apps governance setup
 
 The first click on **Set up app governance** opened a confirmation describing creation of the default environment group. The recorder saw no XHR or fetch from that first click. The operator-authorized **Set up** confirmation was submitted once. The setup button disappeared and the Apps navigation expanded to include All apps, Monitor, and Settings. The default group's backend state was not independently verified.
