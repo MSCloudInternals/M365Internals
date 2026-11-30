@@ -5,12 +5,12 @@
 
     .DESCRIPTION
         Reads the Agents > Tools payloads. The default returns the MCP server inventory.
-        Select Registry for the first Plugins registry page, or RegistryCounts for the registry count payload.
+        Select Registry to read the Plugins registry one page at a time, or RegistryCounts for the registry count payload.
         Select PendingRequests for the first page of pending tool requests. Use PendingRequestCount
         or ConnectorCount to read the corresponding Tools counter.
 
     .PARAMETER Name
-        The tools payload to retrieve. Registry returns the first page of up to 500 plugin tools
+        The tools payload to retrieve. Registry returns up to 500 plugin tools per page
         and preserves the portal response, including its nextLink when present. PendingRequests
         returns up to 500 pending requests and preserves the nextPageToken when present.
 
@@ -23,6 +23,9 @@
     .PARAMETER RawJson
         Returns the raw Agents tools payload serialized as formatted JSON.
 
+    .PARAMETER ContinuationToken
+        The opaque nextLink value from the previous Registry response. Omit it for the first page.
+
     .EXAMPLE
         Get-M365AdminAgentTool
 
@@ -32,6 +35,14 @@
         Get-M365AdminAgentTool -Name Registry
 
         Retrieves the first page of plugins in the Agent Tools registry.
+
+    .EXAMPLE
+        $firstPage = Get-M365AdminAgentTool -Name Registry
+        if ($firstPage.nextLink) {
+            $nextPage = Get-M365AdminAgentTool -Name Registry -ContinuationToken $firstPage.nextLink
+        }
+
+        Retrieves the next Plugins registry page when the previous page provides a cursor.
 
     .OUTPUTS
         Object
@@ -50,8 +61,18 @@
         [switch]$Raw,
 
         [Parameter()]
-        [switch]$RawJson
+        [switch]$RawJson,
+
+        [Parameter()]
+        [ValidateNotNullOrWhiteSpace()]
+        [string]$ContinuationToken
     )
+
+    begin {
+        if ($PSBoundParameters.ContainsKey('ContinuationToken') -and $Name -ne 'Registry') {
+            throw 'ContinuationToken is supported only for the Registry view.'
+        }
+    }
 
     process {
         switch ($Name) {
@@ -73,7 +94,16 @@
             }
             'Registry' {
                 $headers = @{ 'x-adminapp-request' = '/agents/tools/all/plugins' }
-                $result = Get-M365AdminPortalData -Path '/admin/api/agentssettings/agenttools/rows?type=Plugin&pageSize=500' -CacheKey 'M365AdminAgentTool:Registry' -Headers $headers -Force:$Force
+                $path = '/admin/api/agentssettings/agenttools/rows?type=Plugin&pageSize=500'
+                $cacheKey = 'M365AdminAgentTool:Registry'
+                if ($PSBoundParameters.ContainsKey('ContinuationToken')) {
+                    $path += '&continuationToken=' + [uri]::EscapeDataString($ContinuationToken)
+                    $tokenBytes = [Text.Encoding]::UTF8.GetBytes($ContinuationToken)
+                    $tokenHash = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($tokenBytes))
+                    $cacheKey += ':Page:' + $tokenHash
+                }
+
+                $result = Get-M365AdminPortalData -Path $path -CacheKey $cacheKey -Headers $headers -Force:$Force
                 return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
             }
             'RegistryCounts' {
