@@ -64,4 +64,38 @@
         $result | Should -Match '"RiskyAgents"'
         $result | Should -Match '"totalRiskyAgentCount"\s*:\s*7'
     }
+
+    It 'reads each summary input once with Force in <Mode> mode' -ForEach @(
+        @{ Mode = 'default'; OutputParameters = @{} }
+        @{ Mode = 'Raw'; OutputParameters = @{ Raw = $true } }
+        @{ Mode = 'RawJson'; OutputParameters = @{ RawJson = $true } }
+    ) {
+        Get-M365AdminAgentOverview -Name Summary -Force @OutputParameters | Out-Null
+
+        Should -Invoke -ModuleName M365Internals Get-M365AdminPortalData -Exactly -Times 2 -Scope It
+        Should -Invoke -ModuleName M365Internals Get-M365AdminPortalData -Exactly -Times 1 -Scope It -ParameterFilter {
+            $Force -and $CacheKey -eq 'M365AdminAgentOverview:AgentInsights'
+        }
+        Should -Invoke -ModuleName M365Internals Get-M365AdminPortalData -Exactly -Times 1 -Scope It -ParameterFilter {
+            $Force -and $CacheKey -eq 'M365AdminAgentOverview:RiskyAgents'
+        }
+    }
+
+    It 'reuses the summary inputs in the default All result with Force' {
+        Mock -ModuleName M365Internals Get-M365AdminPortalData { [pscustomobject]@{} } -ParameterFilter {
+            $CacheKey -notin @('M365AdminAgentOverview:AgentInsights', 'M365AdminAgentOverview:RiskyAgents')
+        }
+
+        $result = Get-M365AdminAgentOverview -Force
+
+        $result.PSObject.TypeNames | Should -Contain 'M365Admin.AgentOverview'
+        $result.Summary.OrphanedAgents | Should -Be $result.AgentInsights.data.titlesInsight.Counts.OrphanedAgents
+        $result.Summary.TotalRiskyAgentCount | Should -Be $result.RiskyAgents.totalRiskyAgentCount
+        Should -Invoke -ModuleName M365Internals Get-M365AdminPortalData -Exactly -Times 1 -Scope It -ParameterFilter {
+            $CacheKey -eq 'M365AdminAgentOverview:AgentInsights'
+        }
+        Should -Invoke -ModuleName M365Internals Get-M365AdminPortalData -Exactly -Times 1 -Scope It -ParameterFilter {
+            $CacheKey -eq 'M365AdminAgentOverview:RiskyAgents'
+        }
+    }
 }
