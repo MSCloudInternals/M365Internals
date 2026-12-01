@@ -8,6 +8,11 @@
         Requests, and Catalog views and their shared payloads. Use ShadowAgents to read
         the detected agent inventory from Agents > Shadow AI.
 
+        Use ExceptionsPreview for the bounded exceptions query observed during the
+        Agents Overview load. It requests at most one matching agent and returns the
+        portal response with aggregate count metadata. This selector has no pagination
+        or full-list mode.
+
     .PARAMETER Name
         The Agents tab or payload group to retrieve.
 
@@ -30,6 +35,11 @@
 
         Lists the agents detected in the Shadow AI inventory.
 
+    .EXAMPLE
+        Get-M365AdminAgent -Name ExceptionsPreview -Force -RawJson
+
+        Refreshes the bounded exceptions sample and returns the portal envelope as JSON.
+
     .OUTPUTS
         Object
         Returns the selected Agents payload.
@@ -37,7 +47,7 @@
     [CmdletBinding()]
     param (
         [Parameter()]
-        [ValidateSet('AgentInsights', 'Agents', 'All', 'Catalog', 'DeletedAgents', 'MapFrontier', 'Registry', 'RequestSettings', 'Requests', 'RiskyAgents', 'ShadowAgents', 'SharedSettings')]
+        [ValidateSet('AgentInsights', 'Agents', 'All', 'Catalog', 'DeletedAgents', 'ExceptionsPreview', 'MapFrontier', 'Registry', 'RequestSettings', 'Requests', 'RiskyAgents', 'ShadowAgents', 'SharedSettings')]
         [string]$Name = 'All',
 
         [Parameter()]
@@ -142,6 +152,11 @@
             }
             'RiskyAgents' {
                 $result = Get-M365AdminPortalData -Path '/admin/api/agentusers/metrics/agents/risky?maxCount=0' -CacheKey 'M365AdminAgent:RiskyAgents' -Force:$Force
+                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
+            }
+            'ExceptionsPreview' {
+                $path = '/fd/addins/api/agents?workloads=SharedAgent&scopes=Shared%2CPublic%2CTenant&limit=1&hasExceptions=true'
+                $result = Get-M365AdminPortalData -Path $path -CacheKey 'M365AdminAgent:ExceptionsPreview' -Method Get -Force:$Force
                 return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
             }
             'DeletedAgents' {

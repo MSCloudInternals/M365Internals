@@ -48,6 +48,44 @@
         }
     }
 
+    Context 'ExceptionsPreview' {
+        BeforeAll {
+            $expectedPath = '/fd/addins/api/agents?workloads=SharedAgent&scopes=Shared%2CPublic%2CTenant&limit=1&hasExceptions=true'
+            $fixturePath = Join-Path $PSScriptRoot '../fixtures/agent-exceptions-preview/empty.json'
+            $preview = Get-Content -LiteralPath $fixturePath -Raw | ConvertFrom-Json
+        }
+
+        BeforeEach {
+            Mock -ModuleName M365Internals Get-M365AdminPortalData { $preview } -ParameterFilter {
+                $Path -ceq $expectedPath
+            }
+        }
+
+        It 'preserves the preview envelope with <Mode> output' -ForEach @(
+            @{ Mode = 'default'; Options = @{}; ExpectForce = $false }
+            @{ Mode = 'Raw'; Options = @{ Raw = $true }; ExpectForce = $false }
+            @{ Mode = 'RawJson and Force'; Options = @{ RawJson = $true; Force = $true }; ExpectForce = $true }
+        ) {
+            $result = Get-M365AdminAgent -Name ExceptionsPreview @Options
+            if ($Options.RawJson) {
+                $result | Should -BeOfType ([string])
+                $result = ConvertFrom-Json -InputObject $result
+            }
+
+            $result.apps.GetType().IsArray | Should -BeTrue
+            $result.apps.Count | Should -Be 0
+            $result.external3PAgents.GetType().IsArray | Should -BeTrue
+            $result.external3PAgents.Count | Should -Be 0
+            ConvertTo-Json -InputObject $result -Compress | Should -BeExactly (ConvertTo-Json -InputObject $preview -Compress)
+            Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly
+            Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
+                $Path -ceq $expectedPath -and $CacheKey -eq 'M365AdminAgent:ExceptionsPreview' -and
+                $Method -eq 'Get' -and $null -eq $Headers -and $null -eq $Body -and
+                [bool]$Force -eq $ExpectForce
+            }
+        }
+    }
+
     It 'returns a friendly registry view by default' {
         $result = Get-M365AdminAgent -Name Registry
 
