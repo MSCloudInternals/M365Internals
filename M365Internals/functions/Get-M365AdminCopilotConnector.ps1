@@ -192,7 +192,7 @@
                 $result = [pscustomobject]@{
                     Summary = Get-M365AdminCopilotConnector -Name Summary -Force:$Force
                     Statistics = Get-M365AdminCopilotConnector -Name Statistics -Force:$Force
-                    Connections = Get-M365AdminCopilotConnector -Name Connections -Force:$Force
+                    Connections = Get-M365AdminCopilotConnector -Name Connections -Force:$Force -Raw:($Raw -or $RawJson)
                 }
 
                 $result = Add-M365TypeName -InputObject $result -TypeName 'M365Admin.CopilotConnector.YourConnections'
