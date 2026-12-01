@@ -78,6 +78,14 @@ Describe 'Portal surface registry' {
         $plan = New-PortalSurfaceDiscoveryPlan -RepositoryRoot $repoRoot @PlanParameters
 
         @($plan.Routes.Route) | Should -Not -Contain '#/copilot/connectors'
+        $connectorClicks = $plan.Routes.Interactions | Where-Object {
+            $_.Action -like 'Click*' -and ($_.Label, $_.Text, $_.Name, $_.Selector -match 'connectors')
+        }
+        $connectorClicks | Should -BeNullOrEmpty
+
+        $overview = $plan.Routes | Where-Object Name -eq 'CopilotOverview'
+        $overview.Route | Should -BeExactly '#/copilot/overview'
+        @($overview.Interactions.Text) | Should -Contain 'Manage cost'
         @($plan.Routes.Route) | Should -Contain '#/copilot/managecost'
         ($plan.KnownRequests | Where-Object Name -eq 'AIBaselineSummary').PathTemplate |
             Should -BeExactly '/fd/purview/apiproxy/cpm/v1.0/Tenant/AIBaselineSummary'

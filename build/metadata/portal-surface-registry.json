@@ -794,8 +794,7 @@
       "RoleRequirementHints": [ "Global admin", "AI administrator" ],
       "LicenseRequirementHints": [ "Microsoft 365 Copilot" ],
       "Interactions": [
-        { "Action": "ClickText", "Label": "Open manage cost panel", "Text": "Manage cost", "Optional": true, "TimeoutMs": 5000, "WaitAfterMs": 2000 },
-        { "Action": "ClickText", "Label": "Open connectors panel", "Text": "Connectors", "Optional": true, "TimeoutMs": 5000, "WaitAfterMs": 2000 }
+        { "Action": "ClickText", "Label": "Open manage cost panel", "Text": "Manage cost", "Optional": true, "TimeoutMs": 5000, "WaitAfterMs": 2000 }
       ],
       "Route": "#/copilot/overview",
       "PlanIds": [ "agent-copilot-browser" ],
