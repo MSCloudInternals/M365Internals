@@ -13,6 +13,10 @@
         returns the portal object with its agents array in all output modes. These are
         opt-in inventory reads with no query parameters or pagination.
 
+        Use RegistryInventory for the first page of the native All agents Registry.
+        It requests up to 50 entries and preserves the portal response envelope with
+        default, Raw, and RawJson output. The returned nextLink is metadata only.
+
         Use ExceptionsPreview for the bounded exceptions query observed during the
         Agents Overview load. It requests at most one matching agent and returns the
         portal response with aggregate count metadata. This selector has no pagination
@@ -50,6 +54,11 @@
 
         Refreshes the Frontier VS Code inventory and returns the portal object as JSON.
 
+    .EXAMPLE
+        Get-M365AdminAgent -Name RegistryInventory -Force -RawJson
+
+        Refreshes the first Registry inventory page and returns the portal envelope as JSON.
+
     .OUTPUTS
         Object
         Returns the selected Agents payload.
@@ -57,7 +66,7 @@
     [CmdletBinding()]
     param (
         [Parameter()]
-        [ValidateSet('AgentInsights', 'Agents', 'All', 'Catalog', 'DeletedAgents', 'ExceptionsPreview', 'LocalAppControlAgents', 'LocalDefenderRuntimeProtectionAgents', 'LocalVsCodeAgents', 'MapFrontier', 'Registry', 'RequestSettings', 'Requests', 'RiskyAgents', 'ShadowAgents', 'SharedSettings')]
+        [ValidateSet('AgentInsights', 'Agents', 'All', 'Catalog', 'DeletedAgents', 'ExceptionsPreview', 'LocalAppControlAgents', 'LocalDefenderRuntimeProtectionAgents', 'LocalVsCodeAgents', 'MapFrontier', 'Registry', 'RegistryInventory', 'RequestSettings', 'Requests', 'RiskyAgents', 'ShadowAgents', 'SharedSettings')]
         [string]$Name = 'All',
 
         [Parameter()]
@@ -178,6 +187,11 @@
             'ExceptionsPreview' {
                 $path = '/fd/addins/api/agents?workloads=SharedAgent&scopes=Shared%2CPublic%2CTenant&limit=1&hasExceptions=true'
                 $result = Get-M365AdminPortalData -Path $path -CacheKey 'M365AdminAgent:ExceptionsPreview' -Method Get -Force:$Force
+                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
+            }
+            'RegistryInventory' {
+                $path = '/fd/addins/api/agents?workloads=SharedAgent&scopes=Shared%2CPublic%2CTenant&limit=50&sortBy=LastUpdatedDate&sortOrder=Desc&returnIfCacheIsNotReady=true'
+                $result = Get-M365AdminPortalData -Path $path -CacheKey 'M365AdminAgent:RegistryInventory' -Method Get -Force:$Force
                 return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
             }
             'DeletedAgents' {

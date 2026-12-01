@@ -1,0 +1,7 @@
+{
+  "apps": [{ "id": "synthetic-app", "extraAppField": true }],
+  "external3PAgents": [],
+  "nextLink": "https://continuation.invalid/synthetic",
+  "totalCount": 73,
+  "extraEnvelopeField": { "retained": true }
+}

@@ -62,7 +62,6 @@ Describe 'Portal surface registry' {
         $searchRoute = $discoveryPlan.Routes | Where-Object Name -eq 'SearchAndIntelligence'
 
         $discoveryPlan.TrackedPrefixes | Should -Contain '/fd/'
-        @($discoveryPlan.Routes.Route) | Should -Contain '#/agents/all'
         $knownBackupPermission.PathTemplate | Should -Be '/admin/api/syntexbilling/azureSubscriptions/{AzureSubscriptionId}/permissions'
         $searchRoute.Metadata.DisplayName | Should -Be 'Search & intelligence'
         $searchRoute.Metadata.Workload | Should -Be 'Search'
@@ -87,6 +86,28 @@ Describe 'Portal surface registry' {
         $overview.Route | Should -BeExactly '#/copilot/overview'
         @($overview.Interactions.Text) | Should -Contain 'Manage cost'
         @($plan.Routes.Route) | Should -Contain '#/copilot/managecost'
+        ($plan.KnownRequests | Where-Object Name -eq 'AIBaselineSummary').PathTemplate |
+            Should -BeExactly '/fd/purview/apiproxy/cpm/v1.0/Tenant/AIBaselineSummary'
+    }
+
+    It 'omits All agents Registry navigation from <Scope> discovery' -ForEach @(
+        @{ Scope = 'filtered'; PlanParameters = @{ PlanIds = 'agent-copilot-browser' } }
+        @{ Scope = 'unfiltered'; PlanParameters = @{} }
+    ) {
+        $plan = New-PortalSurfaceDiscoveryPlan -RepositoryRoot $repoRoot @PlanParameters
+
+        @($plan.Routes.Route) | Should -Not -Contain '#/agents/all'
+        $registryClicks = $plan.Routes.Interactions | Where-Object {
+            $_.Action -like 'Click*' -and (
+                $_.Text, $_.Name -contains 'All agents' -or
+                $_.Selector -match '#/agents/all(?![\w/-])'
+            )
+        }
+        $registryClicks | Should -BeNullOrEmpty
+
+        @($plan.Routes.Route) | Should -Contain '#/agents/all/map'
+        @($plan.Routes.Route) | Should -Contain '#/agents/all/requested'
+        @($plan.Routes.Route) | Should -Contain '#/agents/all/agent-catalog'
         ($plan.KnownRequests | Where-Object Name -eq 'AIBaselineSummary').PathTemplate |
             Should -BeExactly '/fd/purview/apiproxy/cpm/v1.0/Tenant/AIBaselineSummary'
     }
