@@ -91,6 +91,7 @@
         'Set-M365AdminPeopleSetting',
         'Set-M365AdminSecuritySetting',
         'Set-M365AdminUserOwnedAppSetting',
+        'Test-M365AdminCopilotPromptImport',
         'Test-M365PortalIdentity'
     )
 
