@@ -18,7 +18,8 @@
         values and tenant-specific import eligibility.
 
     .PARAMETER LiteralPath
-        Literal path to the local CSV file.
+        Literal path to a regular local CSV file. Symbolic links are checked against
+        their final target.
 
     .EXAMPLE
         Test-M365AdminCopilotPromptImport -LiteralPath './prompt-import-template.csv'
@@ -61,7 +62,19 @@
             return $result
         }
 
-        $stream = [System.IO.File]::OpenRead($path)
+        $item = Get-Item -LiteralPath "FileSystem::$path" -Force -ErrorAction Stop
+        if ($item.LinkTarget) {
+            $target = $item.ResolveLinkTarget($true)
+            $item = Get-Item -LiteralPath "FileSystem::$($target.FullName)" -Force -ErrorAction Stop
+        }
+
+        # On Unix, FileInfo also represents special files such as FIFOs, whose open can block.
+        if ($item -isnot [System.IO.FileInfo] -or (-not $IsWindows -and $item.UnixStat.ItemType -ne 'File')) {
+            $issues.Add([pscustomobject]@{ Code = 'FileUnreadable' })
+            return $result
+        }
+
+        $stream = [System.IO.File]::OpenRead($item.FullName)
         if ($stream.Length -gt $byteLimit) {
             $issues.Add([pscustomobject]@{ Code = 'FileTooLarge'; Limit = $byteLimit })
             return $result

@@ -109,4 +109,53 @@ Describe 'Test-M365AdminCopilotPromptImport' {
         $result.Issues.Code | Should -Be 'FileUnreadable'
         $result | ConvertTo-Json -Depth 4 | Should -Not -Match 'private-path'
     }
+
+    It 'rejects directories' {
+        (Test-M365AdminCopilotPromptImport -LiteralPath $TestDrive).Issues.Code | Should -Be 'FileUnreadable'
+    }
+
+    It 'accepts a symbolic link to a regular file on Linux' -Skip:(-not $IsLinux) {
+        $link = Join-Path $TestDrive 'regular-link.csv'
+        [System.IO.File]::CreateSymbolicLink($link, $fixture) | Out-Null
+        (Test-M365AdminCopilotPromptImport -LiteralPath $link).IsValid | Should -BeTrue
+    }
+
+    It 'rejects a writerless FIFO and a symbolic link to it on Linux' -Skip:(-not $IsLinux) {
+        $fifo = Join-Path $TestDrive 'private-fifo.csv'
+        $link = Join-Path $TestDrive 'private-fifo-link.csv'
+        & mkfifo -- $fifo
+        $LASTEXITCODE | Should -Be 0
+        [System.IO.File]::CreateSymbolicLink($link, $fifo) | Out-Null
+
+        # Run each check in a child so a blocking open fails the test instead of hanging Pester.
+        $script = Join-Path $TestDrive 'check-fifo.ps1'
+        Set-Content -LiteralPath $script -Value @'
+param($Manifest, $Path)
+$ErrorActionPreference = 'Stop'
+Import-Module $Manifest
+$result = Test-M365AdminCopilotPromptImport -LiteralPath $Path
+if ($result.IsValid -ne $false -or $result.Issues.Count -ne 1 -or
+    $result.Issues[0].Code -ne 'FileUnreadable' -or
+    ($result | ConvertTo-Json -Depth 4) -match 'private-fifo') {
+    exit 1
+}
+'@
+        foreach ($candidate in $fifo, $link) {
+            $start = [System.Diagnostics.ProcessStartInfo]::new((Join-Path $PSHOME 'pwsh'))
+            foreach ($argument in '-NoProfile', '-NonInteractive', '-File', $script, $manifest, $candidate) {
+                $start.ArgumentList.Add($argument)
+            }
+            $child = [System.Diagnostics.Process]::Start($start)
+            try {
+                $child.WaitForExit(5000) | Should -BeTrue -Because 'the command must reject the FIFO before opening it'
+                $child.ExitCode | Should -Be 0
+            }
+            finally {
+                if (-not $child.HasExited) {
+                    $child.Kill()
+                }
+                $child.Dispose()
+            }
+        }
+    }
 }
