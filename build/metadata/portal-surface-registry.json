@@ -120,6 +120,7 @@
     { "Cmdlet": "Get-M365AdminCopilotBillingUsage", "Method": "Get", "PathTemplate": "/admin/api/neptunelicensing/consumption/summary" },
     { "Cmdlet": "Get-M365AdminAgentTool", "Method": "Get", "PathTemplate": "/admin/api/agentssettings/agenttools/counts" },
     { "Cmdlet": "Get-M365AdminAgentTool", "Method": "Get", "PathTemplate": "/admin/api/agentssettings/agenttools/rows" },
+    { "Cmdlet": "Get-M365AdminAgent", "Method": "Get", "PathTemplate": "/fd/addins/api/agents?workloads=SharedAgent&scopes=Shared%2CPublic%2CTenant&limit=50&sortBy=LastUpdatedDate&sortOrder=Desc&returnIfCacheIsNotReady=true" },
     { "Cmdlet": "Get-M365AdminAgent", "Method": "Get", "PathTemplate": "/admin/api/agenticapps/getShadowAgents" },
     { "Cmdlet": "Get-M365AdminAgent", "Method": "Get", "PathTemplate": "/admin/api/agenticapps/shadowAgents/DefenderRuntimeProtection/agents" },
     { "Cmdlet": "Get-M365AdminAgent", "Method": "Get", "PathTemplate": "/admin/api/agenticapps/shadowAgents/vsCode/agents" },
@@ -877,22 +878,6 @@
       "Route": "#/agents/overview",
       "PlanIds": [ "agent-copilot-browser" ],
       "WaitMs": 8000
-    },
-    {
-      "Name": "AgentsAll",
-      "DisplayName": "All agents",
-      "TopLevelPage": "Agents",
-      "Workload": "Agents",
-      "TenantOptionality": "Optional",
-      "RoleRequirementHints": [ "Global admin", "AI administrator" ],
-      "LicenseRequirementHints": [ "Microsoft 365 Copilot" ],
-      "Interactions": [
-        { "Action": "ClickText", "Label": "Open requested tab", "Text": "Requested", "Optional": true, "TimeoutMs": 5000, "WaitAfterMs": 2000 },
-        { "Action": "ClickText", "Label": "Open agent catalog tab", "Text": "Agent catalog", "Optional": true, "TimeoutMs": 5000, "WaitAfterMs": 2000 }
-      ],
-      "Route": "#/agents/all",
-      "PlanIds": [ "agent-copilot-browser" ],
-      "WaitMs": 9000
     },
     {
       "Name": "AgentsMapFrontier",

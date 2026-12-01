@@ -440,6 +440,9 @@ Get-M365AdminAgentOverview
 # Retrieve the All agents payloads
 Get-M365AdminAgent
 
+# Read the first page of the native All agents Registry
+Get-M365AdminAgent -Name RegistryInventory
+
 # Retrieve the at-most-one exceptions sample and aggregate count metadata from the Overview query
 Get-M365AdminAgent -Name ExceptionsPreview
 
