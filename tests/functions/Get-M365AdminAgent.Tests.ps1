@@ -86,6 +86,22 @@
         }
     }
 
+    It 'keeps the default aggregate limited to the established views' {
+        Mock -ModuleName M365Internals Get-M365AdminPortalData {
+            [pscustomobject]@{ value = @() }
+        } -ParameterFilter { $Path -ceq '/fd/addins/api/actionableApps?workloads=MetaOS%2CSharedAgent&limit=200' }
+        Mock -ModuleName M365Internals Get-M365AdminPortalData {
+            [pscustomobject]@{ settings = [pscustomobject]@{} }
+        } -ParameterFilter { $Path -ceq '/fd/addins/api/v2/settings?keys=MetaOSCopilotExtensibilitySettings,AreFirstPartyAppsAllowed,AreThirdPartyAppsAllowed,AreLOBAppsAllowed,AdminRoles,AllowOrgWideSharing' }
+
+        $result = Get-M365AdminAgent
+
+        ($result.PSObject.Properties.Name -join ',') | Should -BeExactly 'Registry,MapFrontier,Requests,Catalog'
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 0 -Exactly -ParameterFilter {
+            $Path -like '/admin/api/agenticapps/*'
+        }
+    }
+
     It 'returns a friendly registry view by default' {
         $result = Get-M365AdminAgent -Name Registry
 

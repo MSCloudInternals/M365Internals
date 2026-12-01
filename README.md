@@ -443,6 +443,11 @@ Get-M365AdminAgent
 # Retrieve the at-most-one exceptions sample and aggregate count metadata from the Overview query
 Get-M365AdminAgent -Name ExceptionsPreview
 
+# Read one source at a time from the Frontier Local agents inventory
+Get-M365AdminAgent -Name LocalDefenderRuntimeProtectionAgents
+Get-M365AdminAgent -Name LocalVsCodeAgents
+Get-M365AdminAgent -Name LocalAppControlAgents
+
 # Retrieve the Agents tools payloads
 Get-M365AdminAgentTool
 
