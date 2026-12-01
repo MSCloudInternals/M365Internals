@@ -19,6 +19,9 @@
     .PARAMETER AdminContentCdnImagePath
         Retrieves the configured admin content CDN image path.
 
+    .PARAMETER Name
+        Selects Agent365Config to read the Agent 365 feature switches and scheduled-action rules.
+
     .PARAMETER Force
         Bypasses the cache and forces a fresh retrieval.
 
@@ -37,6 +40,11 @@
         Get-M365AdminFeature -Config -Force
 
         Retrieves the feature configuration payload without using cache.
+
+    .EXAMPLE
+        Get-M365AdminFeature -Name Agent365Config
+
+        Retrieves the Agent 365 feature configuration.
 
     .OUTPUTS
         Object
@@ -58,6 +66,10 @@
         [Parameter(ParameterSetName = 'AdminContentCdnImagePath')]
         [switch]$AdminContentCdnImagePath,
 
+        [Parameter(Mandatory, ParameterSetName = 'Agent365Config')]
+        [ValidateSet('Agent365Config')]
+        [string]$Name,
+
         [Parameter()]
         [switch]$Force,
 
@@ -74,6 +86,7 @@
             'InitialLoad' { '/admin/api/features/initialload' }
             'Config' { '/admin/api/features/config' }
             'AdminContentCdnImagePath' { '/admin/api/features/admincontentcdnimagepath' }
+            'Agent365Config' { '/admin/api/features/agent365/config' }
             default { '/admin/api/features/all' }
         }
 

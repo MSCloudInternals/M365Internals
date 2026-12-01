@@ -274,7 +274,7 @@ Navigation, shell, feature, bootstrap, and supporting platform metadata.
 | Get-M365AdminCommandCatalog | Retrieves the functional command catalog for M365Internals. |
 | Get-M365AdminDirectorySyncError | Retrieve directory sync error rows from the admin center settings surface |
 | Get-M365AdminEdgeSiteList | Retrieve Microsoft Edge enterprise site lists and notifications |
-| Get-M365AdminFeature | Retrieve feature metadata and startup configuration from the admin center |
+| Get-M365AdminFeature | Retrieve admin center feature metadata, including the explicit Agent365Config selector |
 | Get-M365AdminHomeData | Retrieve the home page ClassicModernAdminDataStream payload |
 | Get-M365AdminNavigation | Retrieve primary or asynchronous navigation payloads from the admin center |
 | Get-M365AdminShellInfo | Retrieve coordinated bootstrap shell information from the admin center |
@@ -385,6 +385,9 @@ Get-M365AdminNavigation -Async
 
 # Retrieve the full feature payload
 Get-M365AdminFeature -All
+
+# Retrieve the Agent 365 feature configuration
+Get-M365AdminFeature -Name Agent365Config
 
 # Retrieve the company profile settings payload
 Get-M365AdminCompanySetting -Name Profile
