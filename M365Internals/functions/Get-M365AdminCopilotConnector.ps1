@@ -10,7 +10,8 @@
         payload is available.
 
     .PARAMETER Name
-        The connectors payload or view to retrieve.
+        The connectors payload or view to retrieve. Select Recommendations explicitly to
+        retrieve the connector recommendations payload.
 
     .PARAMETER Force
         Bypasses the cache and forces a fresh retrieval.
@@ -46,7 +47,7 @@
     [CmdletBinding()]
     param (
         [Parameter()]
-        [ValidateSet('AdminUxOptions', 'All', 'Connections', 'Gallery', 'GallerySettings', 'Statistics', 'Summary', 'YourConnections')]
+        [ValidateSet('AdminUxOptions', 'All', 'Connections', 'Gallery', 'GallerySettings', 'Recommendations', 'Statistics', 'Summary', 'YourConnections')]
         [string]$Name = 'All',
 
         [Parameter()]
@@ -181,6 +182,10 @@
             }
             'GallerySettings' {
                 $result = Get-M365AdminPortalData -Path "/fd/ssms/api/v1.0/'MSS'/Collection('VT')/Settings(Path='',LogicalId='all')" -CacheKey 'M365AdminCopilotConnector:GallerySettings' -Force:$Force
+                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
+            }
+            'Recommendations' {
+                $result = Get-M365AdminPortalData -Path '/fd/mssearchconnectors/v1.0/admin/connector-recommendations' -CacheKey 'M365AdminCopilotConnector:Recommendations' -Force:$Force
                 return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
             }
             'YourConnections' {

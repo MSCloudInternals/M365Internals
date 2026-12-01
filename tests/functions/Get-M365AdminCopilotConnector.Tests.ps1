@@ -92,6 +92,64 @@
             $Path -eq $script:gallerySettingsPath
         }
     }
+
+    Context 'Recommendations' {
+        BeforeAll {
+            $script:recommendationsPath = '/fd/mssearchconnectors/v1.0/admin/connector-recommendations'
+            $script:recommendationsPayload = Get-Content (Join-Path $PSScriptRoot '../fixtures/copilot-connectors/recommendations.json') -Raw | ConvertFrom-Json
+        }
+
+        BeforeEach {
+            Mock -ModuleName M365Internals Get-M365AdminPortalData {
+                return $script:recommendationsPayload
+            } -ParameterFilter { $Path -eq $script:recommendationsPath }
+        }
+
+        It 'returns the payload and delegates the queryless read to the shared cache' {
+            $result = Get-M365AdminCopilotConnector -Name Recommendations
+
+            [object]::ReferenceEquals($result, $script:recommendationsPayload) | Should -BeTrue
+            ($result.recommendations -is [array]) | Should -BeTrue
+            Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly
+            Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
+                $Path -eq $script:recommendationsPath -and
+                $CacheKey -eq 'M365AdminCopilotConnector:Recommendations' -and
+                -not $Force
+            }
+        }
+
+        It 'passes Force through and preserves the payload in raw output modes' {
+            $raw = Get-M365AdminCopilotConnector -Name Recommendations -Force -Raw
+            [object]::ReferenceEquals($raw, $script:recommendationsPayload) | Should -BeTrue
+            $json = Get-M365AdminCopilotConnector -Name Recommendations -Force -RawJson
+
+            (($json | ConvertFrom-Json).recommendations -is [array]) | Should -BeTrue
+            Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 2 -Exactly
+            Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 2 -Exactly -ParameterFilter {
+                $Path -eq $script:recommendationsPath -and
+                $CacheKey -eq 'M365AdminCopilotConnector:Recommendations' -and
+                $Force
+            }
+        }
+
+        It 'keeps recommendations out of default, All, and Gallery requests' {
+            Mock -ModuleName M365Internals Get-M365AdminPortalData {
+                return [pscustomobject]@{ connections = @() }
+            } -ParameterFilter { $Path -ne $script:recommendationsPath }
+
+            (Get-M365AdminCopilotConnector).PSObject.Properties.Name -join ',' |
+                Should -BeExactly 'YourConnections,Gallery'
+            (Get-M365AdminCopilotConnector -Name All -Raw).PSObject.Properties.Name -join ',' |
+                Should -BeExactly 'Summary,Statistics,Connections,AdminUxOptions,GallerySettings'
+            (Get-M365AdminCopilotConnector -Name All -RawJson | ConvertFrom-Json).PSObject.Properties.Name -join ',' |
+                Should -BeExactly 'Summary,Statistics,Connections,AdminUxOptions,GallerySettings'
+            (Get-M365AdminCopilotConnector -Name Gallery).PSObject.Properties.Name -join ',' |
+                Should -BeExactly 'Summary,Statistics,AdminUxOptions,GallerySettings'
+            Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 0 -Exactly -ParameterFilter {
+                $Path -eq $script:recommendationsPath
+            }
+        }
+    }
 }
 
 
