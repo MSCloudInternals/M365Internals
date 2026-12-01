@@ -80,6 +80,7 @@
         'Get-M365AdminUserSetting',
         'Get-M365AdminVivaSetting',
         'Get-M365PortalConnectionStatus',
+        'Get-M365PowerPlatformRuleBasedPolicy',
         'Invoke-M365AdminRestMethod',
         'Set-M365AdminAgentFrontierAccess',
         'Set-M365AdminAppSetting',

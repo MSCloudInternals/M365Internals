@@ -188,6 +188,7 @@ Navigation, shell, feature, bootstrap, and supporting platform metadata.
 | Get-M365AdminNavigation | Retrieve primary or asynchronous navigation payloads from the admin center |
 | Get-M365AdminShellInfo | Retrieve coordinated bootstrap shell information from the admin center |
 | Get-M365PortalConnectionStatus | Reports local Microsoft 365 portal connection availability. |
+| Get-M365PowerPlatformRuleBasedPolicy | Reads Power Platform governance policies and environment-group policy assignments. |
 | Test-M365PortalIdentity | Checks the identity of the active Microsoft 365 admin portal session. |
 
 ### Write Operations
