@@ -100,6 +100,12 @@ The software-passkey lab runs verified the portal account and resource tenant us
 
 For each operation, record the UI action, service, method, route template, required inputs when established, result shape, pagination, and a sanitized live receipt. Use the module to verify the connection and exercise the read against the authorized lab. Keep any future lifecycle or tenant-changing operation tied to an approved test action and a known starting state. The one-time Apps setup already ran in this tenant.
 
+### Agents Overview connector counts and discovery
+
+A single native load of `#/agents/overview` in Share My Labs issued a bodyless `GET /admin/api/agentssettings/connectors/count?powerPlatformOnly=true`. HTTP 200 returned numeric `count` and boolean `powerPlatformUnavailable`. The query identifies the Power Platform filter. Attribution to a specific panel is inferred. `Get-M365AdminAgentTool -Name PowerPlatformConnectorCount` reads this variant using the shared portal transport and caches it separately from `ConnectorCount`.
+
+The existing Tools selectors cover the native unfiltered registry, pending request, and connector counts. The observed exceptions inventory query included `limit=1` and `hasExceptions=true`. The workload and scope values remain unknown. An exceptions selector requires the exact fixed query. The time range option had no separately attributable network read.
+
 ### Agent Tools Registry continuation
 
 The `Registry` selector of `Get-M365AdminAgentTool` returns one Plugins Registry page of up to 500 tools per call. Omit `-ContinuationToken` for the first page. If the response contains a nonempty `nextLink`, pass it unchanged as `-ContinuationToken` on the next call. A null `nextLink` marks the end of the observed sequence.

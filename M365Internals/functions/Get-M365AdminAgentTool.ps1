@@ -8,6 +8,7 @@
         Select Registry to read the Plugins registry one page at a time, or RegistryCounts for the registry count payload.
         Select PendingRequests to read pending tool requests one page at a time. Use PendingRequestCount
         or ConnectorCount to read the corresponding Tools counter.
+        Select PowerPlatformConnectorCount for the Power Platform-filtered connector count.
 
     .PARAMETER Name
         The tools payload to retrieve. Registry returns up to 500 plugin tools per page
@@ -39,6 +40,11 @@
         Retrieves the first page of plugins in the Agent Tools registry.
 
     .EXAMPLE
+        Get-M365AdminAgentTool -Name PowerPlatformConnectorCount
+
+        Returns the Power Platform-filtered connector response with numeric count and boolean powerPlatformUnavailable.
+
+    .EXAMPLE
         $firstPage = Get-M365AdminAgentTool -Name Registry
         if ($firstPage.nextLink) {
             $nextPage = Get-M365AdminAgentTool -Name Registry -ContinuationToken $firstPage.nextLink
@@ -53,7 +59,7 @@
     [CmdletBinding()]
     param (
         [Parameter()]
-        [ValidateSet('All', 'ConnectorCount', 'McpServers', 'PendingRequestCount', 'PendingRequests', 'Registry', 'RegistryCounts')]
+        [ValidateSet('All', 'ConnectorCount', 'McpServers', 'PendingRequestCount', 'PendingRequests', 'PowerPlatformConnectorCount', 'Registry', 'RegistryCounts')]
         [string]$Name = 'All',
 
         [Parameter()]
@@ -135,6 +141,10 @@
             'ConnectorCount' {
                 $headers = @{ 'x-adminapp-request' = '/agents/tools/all/plugins' }
                 $result = Get-M365AdminPortalData -Path '/admin/api/agentssettings/connectors/count' -CacheKey 'M365AdminAgentTool:ConnectorCount' -Headers $headers -Force:$Force
+                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
+            }
+            'PowerPlatformConnectorCount' {
+                $result = Get-M365AdminPortalData -Path '/admin/api/agentssettings/connectors/count?powerPlatformOnly=true' -CacheKey 'M365AdminAgentTool:PowerPlatformConnectorCount' -Force:$Force
                 return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
             }
             'McpServers' {
