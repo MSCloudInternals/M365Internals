@@ -94,6 +94,21 @@ The software-passkey lab runs verified the portal account and resource tenant us
 
 For each operation, record the UI action, service, method, route template, required inputs when established, result shape, pagination, and a sanitized live receipt. Use the module to verify the connection and exercise the read against the authorized lab. Keep any future lifecycle or tenant-changing operation tied to an approved test action and a known starting state. The one-time Apps setup already ran in this tenant.
 
+### Agent Tools Registry continuation
+
+The `Registry` selector of `Get-M365AdminAgentTool` returns one Plugins Registry page of up to 500 tools per call. Omit `-ContinuationToken` for the first page. If the response contains a nonempty `nextLink`, pass it unchanged as `-ContinuationToken` on the next call. A null `nextLink` marks the end of the observed sequence.
+
+```powershell
+$firstPage = Get-M365AdminAgentTool -Name Registry
+if ($firstPage.nextLink) {
+    $nextPage = Get-M365AdminAgentTool -Name Registry -ContinuationToken $firstPage.nextLink
+}
+```
+
+The cmdlet URL-encodes the opaque cursor as the `continuationToken` query parameter on the same Registry GET and retains the Plugins route header. The first page and each distinct cursor have separate cache entries. Continuation cache keys use a cursor hash, and `-Force` refreshes only the requested page.
+
+The exact standalone module build reviewed in [PR #62](https://github.com/MSCloudInternals/M365Internals/pull/62) successfully read two pages in the authorized lab. Both returned populated `tools` arrays. Page one returned a nonempty opaque string `nextLink` and a PowerShell `DateTime` in `tokenExpirationDate`. The native browser capture recorded a string on the wire, and PowerShell's default JSON parser converts ISO date strings to `DateTime` in module objects. Page two returned null `nextLink` and null `tokenExpirationDate`. The standalone receipt records successful cmdlet reads. The HTTP 200 status above comes from the native browser capture.
+
 ### Pending tool requests continuation
 
 The native Tools Requests view used a page size of 500 and returned an empty titles array with a null nextPageToken. The continuation request uses the first-page method, route and body shape as its starting point. No native next-page exchange was observed.
@@ -102,7 +117,7 @@ Offline mocks exercise the inferred same-route POST, opaque cursor handoff, and 
 
 ### Public references and offline coverage
 
-Microsoft documents the Agent Tools Registry and Requests tabs and their filters. The public page describes the UI. The Registry continuation above was observed in the lab. Offline Agent Tools fixtures verify that existing first-page reads preserve populated arrays, opaque values, and Registry expiration metadata without requesting a second page. The populated Requests response is synthetic. [Agent Tools overview](https://learn.microsoft.com/en-us/microsoft-365/admin/manage/manage-tools-for-agent?view=o365-worldwide)
+Microsoft documents the Agent Tools Registry and Requests tabs and their filters. The public page describes the UI. Offline Agent Tools fixtures verify that first-page reads preserve populated arrays, opaque values, and Registry expiration metadata. The Registry pagination tests in [PR #62](https://github.com/MSCloudInternals/M365Internals/pull/62) also verify explicit one-page reads, the fixed GET route and query encoding, the Plugins route header, terminal nulls in `-Raw` and `-RawJson`, page cache isolation, page-specific `-Force`, and rejection of blank cursors or unsupported selectors before connecting. The populated Requests response is synthetic. [Agent Tools overview](https://learn.microsoft.com/en-us/microsoft-365/admin/manage/manage-tools-for-agent?view=o365-worldwide)
 
 Microsoft documents regional routing for its public Power Platform API and a preview connector trigger for daily alerts from rules configured to send connector notifications. The sources do not specify regional origin discovery or delegated permissions for the Apps Monitor list operations described above. The connector trigger covers a notification workflow. [Power Platform API reference](https://learn.microsoft.com/en-us/rest/api/power-platform/) · [Power Platform for Admins V2 connector](https://learn.microsoft.com/en-us/connectors/powerplatformadminv2/#when-an-alert-triggers-(preview))
 
