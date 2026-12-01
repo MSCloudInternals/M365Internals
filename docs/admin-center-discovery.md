@@ -25,6 +25,10 @@ Terra visited the 14 Copilot, Agents, and Apps navigation entries in the Share M
 - Cost management, Agent map, and the Tools registry have their own observed route entries. The existing Billing and usage, Map Frontier, and Tools paths are still in the registry.
 - Integrated Apps and Copilot Managed Runtime are separate admin experiences. Treat Copilot Managed Runtime as a discovery area for module and nodoc coverage.
 
+### Agent 365 feature configuration
+
+The November 26, 2026 native capture recorded one same-origin `GET /admin/api/features/agent365/config` on `admin.cloud.microsoft` with no query parameters and HTTP 200. The complete JSON response had string-valued feature switches and an array at `Rules.AllowedScheduledActions`. The capture attributes the request to the shared portal shell. The triggering task, full set of required response fields, and standalone role, header, and licensing requirements remain unknown. `Get-M365AdminFeature -Name Agent365Config` uses the shared portal transport and preserves the response envelope. [Pinned specification](https://github.com/nathanmcnulty/nodoc/blob/f53cd8c1d254e4bbaba1188b140cd0dea5f62524/specifications/nodoc-m365-admin/specification/features.yml), [capture evidence](https://github.com/nathanmcnulty/nodoc/blob/f53cd8c1d254e4bbaba1188b140cd0dea5f62524/specifications/nodoc-m365-admin/evidence/live-refresh-20261126.json).
+
 ## Cmdlet backlog
 
 Operations with observed endpoints list the method and path. The other rows identify the UI interaction to capture and the evidence needed before implementation.

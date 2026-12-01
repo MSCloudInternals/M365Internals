@@ -72,5 +72,15 @@
         Test-Path -LiteralPath (Join-Path $artifactRoot 'm365-admin-spec-coverage-details.json') | Should -BeTrue
         Test-Path -LiteralPath (Join-Path $artifactRoot 'm365-admin-spec-coverage-high-confidence.json') | Should -BeTrue
     }
+
+    It 'records the Agent 365 config GET outside executable plans' {
+        $operations = @(Get-M365AdminSpecCoverageRegistryOperations -RepositoryRoot $repoRoot)
+        $config = @($operations | Where-Object PathTemplate -ceq '/admin/api/features/agent365/config')
+
+        $config | Should -HaveCount 1
+        $config[0].Method | Should -Be 'Get'
+        $config[0].Source | Should -Be 'CmdletOperation'
+        $config[0].RequestName | Should -Be 'Get-M365AdminFeature'
+    }
 }
 
