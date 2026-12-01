@@ -4,10 +4,10 @@
         Retrieves Microsoft 365 admin center integrated apps data.
 
     .DESCRIPTION
-        Reads the Settings > Integrated apps payloads used by the integrated apps landing page.
+        Reads the Settings > Integrated apps landing-page payloads and the Blocked tab.
 
     .PARAMETER Name
-        The integrated apps payload to retrieve.
+        The integrated apps payload to retrieve. Select BlockedApps explicitly to read the Blocked tab.
 
     .PARAMETER Force
         Bypasses the cache and forces a fresh retrieval.
@@ -23,6 +23,11 @@
 
         Retrieves the primary integrated apps landing-page payloads.
 
+    .EXAMPLE
+        Get-M365AdminIntegratedAppSetting -Name BlockedApps
+
+        Retrieves the Blocked tab payload sorted by Name in ascending order.
+
     .OUTPUTS
         Object
         Returns the selected integrated apps payload.
@@ -30,7 +35,7 @@
     [CmdletBinding()]
     param (
         [Parameter()]
-        [ValidateSet('ActionableApps', 'All', 'AppCatalog', 'AvailableApps', 'PopularAppRecommendations', 'Settings')]
+        [ValidateSet('ActionableApps', 'All', 'AppCatalog', 'AvailableApps', 'BlockedApps', 'PopularAppRecommendations', 'Settings')]
         [string]$Name = 'All',
 
         [Parameter()]
@@ -73,6 +78,9 @@
             }
             'AvailableApps' {
                 $path = '/fd/addins/api/availableApps?workloads=MetaOS'
+            }
+            'BlockedApps' {
+                $path = '/fd/addins/api/availableApps?workloads=MetaOS&pagingMode=true&availability=Blocked&sortBy=Name&sortOrder=Asc'
             }
             'ActionableApps' {
                 $path = '/fd/addins/api/actionableApps?workloads=MetaOS'
