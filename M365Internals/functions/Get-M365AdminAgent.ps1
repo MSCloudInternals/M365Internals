@@ -8,6 +8,11 @@
         Requests, and Catalog views and their shared payloads. Use ShadowAgents to read
         the detected agent inventory from Agents > Shadow AI.
 
+        Use LocalDefenderRuntimeProtectionAgents, LocalVsCodeAgents, or LocalAppControlAgents
+        for one source from Agents > All agents > Local agents (Frontier). Each selector
+        returns the portal object with its agents array in all output modes. These are
+        opt-in inventory reads with no query parameters or pagination.
+
         Use ExceptionsPreview for the bounded exceptions query observed during the
         Agents Overview load. It requests at most one matching agent and returns the
         portal response with aggregate count metadata. This selector has no pagination
@@ -40,6 +45,11 @@
 
         Refreshes the bounded exceptions sample and returns the portal envelope as JSON.
 
+    .EXAMPLE
+        Get-M365AdminAgent -Name LocalVsCodeAgents -Force -RawJson
+
+        Refreshes the Frontier VS Code inventory and returns the portal object as JSON.
+
     .OUTPUTS
         Object
         Returns the selected Agents payload.
@@ -47,7 +57,7 @@
     [CmdletBinding()]
     param (
         [Parameter()]
-        [ValidateSet('AgentInsights', 'Agents', 'All', 'Catalog', 'DeletedAgents', 'ExceptionsPreview', 'MapFrontier', 'Registry', 'RequestSettings', 'Requests', 'RiskyAgents', 'ShadowAgents', 'SharedSettings')]
+        [ValidateSet('AgentInsights', 'Agents', 'All', 'Catalog', 'DeletedAgents', 'ExceptionsPreview', 'LocalAppControlAgents', 'LocalDefenderRuntimeProtectionAgents', 'LocalVsCodeAgents', 'MapFrontier', 'Registry', 'RequestSettings', 'Requests', 'RiskyAgents', 'ShadowAgents', 'SharedSettings')]
         [string]$Name = 'All',
 
         [Parameter()]
@@ -113,6 +123,17 @@
             }
 
             return Add-M365TypeName -InputObject $result -TypeName "M365Admin.Agent.$ViewName.Raw"
+        }
+
+        $localSource = switch ($Name) {
+            'LocalDefenderRuntimeProtectionAgents' { 'DefenderRuntimeProtection' }
+            'LocalVsCodeAgents' { 'vsCode' }
+            'LocalAppControlAgents' { 'appControl' }
+        }
+        if ($localSource) {
+            $path = "/admin/api/agenticapps/shadowAgents/$localSource/agents"
+            $result = Get-M365AdminPortalData -Path $path -CacheKey "M365AdminAgent:LocalAgents:$localSource" -Method Get -Force:$Force
+            return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
         }
 
         switch ($Name) {
