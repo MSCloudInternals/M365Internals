@@ -57,6 +57,16 @@
         }
     }
 
+    It 'records the Copilot Code approval policy GET outside executable plans' {
+        $operations = @(Get-M365AdminSpecCoverageRegistryOperations -RepositoryRoot $repoRoot)
+        $policy = @($operations | Where-Object PathTemplate -ceq '/admin/api/copilotsettings/CopilotCodeAutoApprove/settinginfo')
+
+        $policy | Should -HaveCount 1
+        $policy[0].Method | Should -Be 'Get'
+        $policy[0].Source | Should -Be 'CmdletOperation'
+        $policy[0].RequestName | Should -Be 'Get-M365AdminCopilotSetting'
+    }
+
     It 'writes JSON artifacts for the coverage report' {
         Test-Path -LiteralPath (Join-Path $artifactRoot 'm365-admin-spec-coverage-summary.json') | Should -BeTrue
         Test-Path -LiteralPath (Join-Path $artifactRoot 'm365-admin-spec-coverage-details.json') | Should -BeTrue

@@ -6,10 +6,11 @@
     .DESCRIPTION
         Reads the Copilot > Settings optimize and view-all payloads used by the deployment and
         settings management experience. Select PanelPreferences to retrieve the signed-in
-        administrator's Copilot panel preferences.
+        administrator's Copilot panel preferences. Select CodeAutoApprove to retrieve the Copilot Code
+        automatic-approval policy.
 
     .PARAMETER Name
-        The settings payload or tab to retrieve.
+        The settings payload or tab to retrieve. CodeAutoApprove is available as an explicit selector.
 
     .PARAMETER Force
         Bypasses the cache and forces a fresh retrieval.
@@ -32,6 +33,11 @@
         Retrieves the underlying Copilot settings leaf payload bundle instead of the default
         Optimize and ViewAll page composition.
 
+    .EXAMPLE
+        Get-M365AdminCopilotSetting -Name CodeAutoApprove
+
+        Retrieves the Copilot Code automatic-approval policy payload.
+
     .OUTPUTS
         Object
         Returns the selected Copilot settings payload.
@@ -39,7 +45,7 @@
     [CmdletBinding()]
     param (
         [Parameter()]
-        [ValidateSet('AIBaselineSummary', 'All', 'AuditEnabled', 'AzureSubscriptions', 'CopilotChatBillingPolicy', 'DefaultDlpPolicy', 'Dismissed', 'Optimize', 'PanelPreferences', 'PurviewForAISetting', 'Recommendations', 'SecurityCopilotAuth', 'ViewAll')]
+        [ValidateSet('AIBaselineSummary', 'All', 'AuditEnabled', 'AzureSubscriptions', 'CodeAutoApprove', 'CopilotChatBillingPolicy', 'DefaultDlpPolicy', 'Dismissed', 'Optimize', 'PanelPreferences', 'PurviewForAISetting', 'Recommendations', 'SecurityCopilotAuth', 'ViewAll')]
         [string]$Name = 'All',
 
         [Parameter()]
@@ -55,6 +61,11 @@
     process {
         if ($Name -eq 'PanelPreferences') {
             $result = Get-M365AdminPortalData -Path '/admin/api/copilot/getPreferences' -CacheKey 'M365AdminCopilotSetting:PanelPreferences' -Force:$Force
+            return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
+        }
+
+        if ($Name -eq 'CodeAutoApprove') {
+            $result = Get-M365AdminPortalData -Path '/admin/api/copilotsettings/CopilotCodeAutoApprove/settinginfo' -Method Get -CacheKey 'M365AdminCopilotSetting:CodeAutoApprove' -Force:$Force
             return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
         }
 
