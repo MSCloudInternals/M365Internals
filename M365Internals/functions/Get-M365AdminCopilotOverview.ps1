@@ -5,7 +5,8 @@
 
     .DESCRIPTION
         Reads the Copilot > Overview tabs and their backing payloads, including adoption,
-        usage, discover, and Purview-backed security views.
+        usage, discover, and Purview-backed security views. All reuses successful shared
+        reads across tabs, including when Force is specified.
 
     .PARAMETER Name
         The overview tab or payload group to retrieve.
@@ -96,23 +97,36 @@
         $startTime = [uri]::EscapeDataString($windowStart.ToString('o'))
         $endTime = [uri]::EscapeDataString($windowEnd.ToString('o'))
 
-        switch ($Name) {
-            'All' {
-                $result = [pscustomobject]@{
-                    Overview = Get-M365AdminCopilotOverview -Name Overview -Force:$Force
-                    Security = Get-M365AdminCopilotOverview -Name Security -Force:$Force
-                    Usage = Get-M365AdminCopilotOverview -Name Usage -Force:$Force
-                    About = Get-M365AdminCopilotOverview -Name About -Force:$Force
-                }
+        $sharedPayloads = @{}
+        $sharedPaths = @{
+            PinPolicy = '/admin/api/settings/company/copilotpolicy/pin'
+            LicenseAssignmentDate = '/admin/api/Copilot/getcopilotlicenseassignmentdate'
+            SubscribedSkus = '/fd/MSGraph/v1.0/subscribedSkus'
+        }
 
-                $result = Add-M365TypeName -InputObject $result -TypeName 'M365Admin.CopilotOverview'
-                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
+        function Get-CopilotSharedPayload {
+            param ([string]$ResultName)
+
+            if (-not $sharedPayloads.ContainsKey($ResultName)) {
+                $payload = Get-M365AdminPortalData -Path $sharedPaths[$ResultName] -CacheKey "M365AdminCopilotOverview:$ResultName" -Force:$Force
+                # Leave a null response eligible for another attempt in a later section.
+                if ($null -ne $payload) {
+                    $sharedPayloads[$ResultName] = $payload
+                }
             }
+
+            # Preserve the captured payload's shape when returning it to a section.
+            return ,$sharedPayloads[$ResultName]
+        }
+
+        $sections = if ($Name -eq 'All') { 'Overview', 'Security', 'Usage', 'About' } else { $Name }
+        $views = [ordered]@{}
+        switch ($sections) {
             'Overview' {
                 $result = [pscustomobject]@{
                     CopilotSettings = Get-M365AdminPortalData -Path '/admin/api/copilotsettings/settings' -CacheKey 'M365AdminCopilotOverview:CopilotSettings' -Force:$Force
-                    PinPolicy = Get-M365AdminPortalData -Path '/admin/api/settings/company/copilotpolicy/pin' -CacheKey 'M365AdminCopilotOverview:PinPolicy' -Force:$Force
-                    LicenseAssignmentDate = Get-M365AdminPortalData -Path '/admin/api/Copilot/getcopilotlicenseassignmentdate' -CacheKey 'M365AdminCopilotOverview:LicenseAssignmentDate' -Force:$Force
+                    PinPolicy = Get-CopilotSharedPayload -ResultName PinPolicy
+                    LicenseAssignmentDate = Get-CopilotSharedPayload -ResultName LicenseAssignmentDate
                     CapacityPackUsage = Get-M365AdminPortalData -Path '/_api/v2.1/copilot/capacitypack/checkUsage' -CacheKey 'M365AdminCopilotOverview:CapacityPackUsage' -Force:$Force
                     AdoptionSummary = Get-M365AdminPortalData -Path '/fd/IDEAsKnowledgeService/api/odata/v2.0.0/OrganizationM365CopilotAdoption' -CacheKey 'M365AdminCopilotOverview:AdoptionSummary' -Force:$Force
                     AdoptionByProducts = Get-M365AdminPortalData -Path '/admin/api/reports/GetReportData?entityName=getCopilotAdoptionByProductsV2' -CacheKey 'M365AdminCopilotOverview:AdoptionByProducts' -Force:$Force
@@ -123,11 +137,10 @@
                     CopilotChatThumbsUpRate = Get-M365AdminPortalData -Path '/admin/api/reports/GetReportData?entityName=getCopilotEDPThumbsUpRateByDate' -CacheKey 'M365AdminCopilotOverview:CopilotChatThumbsUpRate' -Force:$Force
                     AgentActiveUsers = Get-M365AdminPortalData -Path '/admin/api/reports/GetReportData?entityName=getCopilotAgentActiveUserRL30DailyMetrics' -CacheKey 'M365AdminCopilotOverview:AgentActiveUsers' -Force:$Force
                     ActiveAgents = Get-M365AdminPortalData -Path '/admin/api/reports/GetReportData?entityName=getCopilotAgentActiveAgentRL30Metrics' -CacheKey 'M365AdminCopilotOverview:ActiveAgents' -Force:$Force
-                    SubscribedSkus = Get-M365AdminPortalData -Path '/fd/MSGraph/v1.0/subscribedSkus' -CacheKey 'M365AdminCopilotOverview:SubscribedSkus' -Force:$Force
+                    SubscribedSkus = Get-CopilotSharedPayload -ResultName SubscribedSkus
                 }
 
-                $result = Add-M365TypeName -InputObject $result -TypeName 'M365Admin.CopilotOverview.Overview'
-                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
+                $views.Overview = Add-M365TypeName -InputObject $result -TypeName 'M365Admin.CopilotOverview.Overview'
             }
             'Security' {
                 $result = [pscustomobject]@{
@@ -142,8 +155,7 @@
                     DataLeakRecommendation = Get-CopilotResult -ResultName 'DataLeakRecommendation' -ScriptBlock { Get-M365AdminPortalData -Path "/fd/purview/apiproxy/di/find/PurviewForAI?tenantId=$tenantId&filter=$purviewFilter15&startTime=$startTime&endTime=$endTime" -CacheKey 'M365AdminCopilotOverview:DataLeakRecommendation' -Force:$Force }
                 }
 
-                $result = Add-M365TypeName -InputObject $result -TypeName 'M365Admin.CopilotOverview.Security'
-                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
+                $views.Security = Add-M365TypeName -InputObject $result -TypeName 'M365Admin.CopilotOverview.Security'
             }
             'Usage' {
                 $result = [pscustomobject]@{
@@ -156,26 +168,32 @@
                     SearchUsage = Get-M365AdminPortalData -Path '/admin/api/reports/GetReportData?entityname=getTenantSearchMetric&period=30&locale=en-US' -CacheKey 'M365AdminCopilotOverview:SearchUsage' -Force:$Force
                     CreditUsage = Get-M365AdminPortalData -Path '/admin/api/reports/GetReportData?entityname=getMessageConsumptionSummary&period=30&locale=en-US' -CacheKey 'M365AdminCopilotOverview:CreditUsage' -Force:$Force
                     AgentUsage = Get-M365AdminPortalData -Path '/admin/api/reports/GetReportData?entityname=getDeclarativeAgentConsumptionSummary&locale=en-US' -CacheKey 'M365AdminCopilotOverview:AgentUsage' -Force:$Force
-                    PinPolicy = Get-M365AdminPortalData -Path '/admin/api/settings/company/copilotpolicy/pin' -CacheKey 'M365AdminCopilotOverview:UsagePinPolicy' -Force:$Force
-                    LicenseAssignmentDate = Get-M365AdminPortalData -Path '/admin/api/Copilot/getcopilotlicenseassignmentdate' -CacheKey 'M365AdminCopilotOverview:UsageLicenseAssignmentDate' -Force:$Force
+                    PinPolicy = Get-CopilotSharedPayload -ResultName PinPolicy
+                    LicenseAssignmentDate = Get-CopilotSharedPayload -ResultName LicenseAssignmentDate
                 }
 
-                $result = Add-M365TypeName -InputObject $result -TypeName 'M365Admin.CopilotOverview.Usage'
-                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
+                $views.Usage = Add-M365TypeName -InputObject $result -TypeName 'M365Admin.CopilotOverview.Usage'
             }
             'About' {
                 $result = [pscustomobject]@{
                     Discover = Get-M365AdminPortalData -Path '/admin/api/copilotsettings/copilot/discover' -CacheKey 'M365AdminCopilotOverview:Discover' -Force:$Force
                     OfferRecommendations = Get-M365AdminPortalData -Path '/admin/api/offerrec/copilotagentsoffers/CopilotDiscoverPage' -CacheKey 'M365AdminCopilotOverview:OfferRecommendations' -Force:$Force
                     MarketplaceSeatSize = Get-M365AdminPortalData -Path '/admin/api/tenant/marketplaceSeatSize' -CacheKey 'M365AdminCopilotOverview:MarketplaceSeatSize' -Force:$Force
-                    SubscribedSkus = Get-M365AdminPortalData -Path '/fd/MSGraph/v1.0/subscribedSkus' -CacheKey 'M365AdminCopilotOverview:AboutSubscribedSkus' -Force:$Force
-                    PinPolicy = Get-M365AdminPortalData -Path '/admin/api/settings/company/copilotpolicy/pin' -CacheKey 'M365AdminCopilotOverview:AboutPinPolicy' -Force:$Force
-                    LicenseAssignmentDate = Get-M365AdminPortalData -Path '/admin/api/Copilot/getcopilotlicenseassignmentdate' -CacheKey 'M365AdminCopilotOverview:AboutLicenseAssignmentDate' -Force:$Force
+                    SubscribedSkus = Get-CopilotSharedPayload -ResultName SubscribedSkus
+                    PinPolicy = Get-CopilotSharedPayload -ResultName PinPolicy
+                    LicenseAssignmentDate = Get-CopilotSharedPayload -ResultName LicenseAssignmentDate
                 }
 
-                $result = Add-M365TypeName -InputObject $result -TypeName 'M365Admin.CopilotOverview.About'
-                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
+                $views.About = Add-M365TypeName -InputObject $result -TypeName 'M365Admin.CopilotOverview.About'
             }
         }
+        $result = if ($Name -eq 'All') {
+            Add-M365TypeName -InputObject ([pscustomobject]$views) -TypeName 'M365Admin.CopilotOverview'
+        }
+        else {
+            $views[$Name]
+        }
+
+        return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
     }
 }
