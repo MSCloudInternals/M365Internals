@@ -105,6 +105,7 @@
     }
   ],
   "CmdletOperations": [
+    { "Cmdlet": "Get-M365AdminCopilotConnector", "Method": "Get", "PathTemplate": "/fd/mssearchconnectors/v1.0/admin/connector-recommendations" },
     { "Cmdlet": "Get-M365AdminFeature", "Method": "Get", "PathTemplate": "/admin/api/features/agent365/config" },
     { "Cmdlet": "Get-M365AdminIntegratedAppSetting", "Method": "Get", "PathTemplate": "/fd/addins/api/availableApps?workloads=MetaOS&pagingMode=true&availability=Blocked&sortBy=Name&sortOrder=Asc" },
     { "Cmdlet": "Get-M365AdminCopilotCreditCost", "Method": "Post", "PathTemplate": "/admin/api/neptunelicensing/aicost/converttocost" },
@@ -833,18 +834,6 @@
       "RoleRequirementHints": [ "Global admin" ],
       "LicenseRequirementHints": [ "Microsoft 365 Copilot" ],
       "Route": "#/copilot/discover",
-      "PlanIds": [ "agent-copilot-browser" ],
-      "WaitMs": 8000
-    },
-    {
-      "Name": "CopilotConnectors",
-      "DisplayName": "Copilot connectors",
-      "TopLevelPage": "Copilot",
-      "Workload": "Copilot",
-      "TenantOptionality": "Optional",
-      "RoleRequirementHints": [ "Global admin", "Search administrator" ],
-      "LicenseRequirementHints": [ "Microsoft 365 Copilot" ],
-      "Route": "#/copilot/connectors",
       "PlanIds": [ "agent-copilot-browser" ],
       "WaitMs": 8000
     },

@@ -71,6 +71,18 @@ Describe 'Portal surface registry' {
         @($searchRoute.Interactions.Action) | Should -Contain 'ClickText'
     }
 
+    It 'omits Connectors navigation while preserving other routes and request metadata in <Scope> discovery' -ForEach @(
+        @{ Scope = 'filtered'; PlanParameters = @{ PlanIds = 'agent-copilot-browser' } }
+        @{ Scope = 'unfiltered'; PlanParameters = @{} }
+    ) {
+        $plan = New-PortalSurfaceDiscoveryPlan -RepositoryRoot $repoRoot @PlanParameters
+
+        @($plan.Routes.Route) | Should -Not -Contain '#/copilot/connectors'
+        @($plan.Routes.Route) | Should -Contain '#/copilot/managecost'
+        ($plan.KnownRequests | Where-Object Name -eq 'AIBaselineSummary').PathTemplate |
+            Should -BeExactly '/fd/purview/apiproxy/cpm/v1.0/Tenant/AIBaselineSummary'
+    }
+
     It 'includes observed admin routes in the agent and Copilot plan without click actions' {
         $plan = New-PortalSurfaceDiscoveryPlan -RepositoryRoot $repoRoot -PlanIds 'agent-copilot-browser'
         $expected = [ordered]@{
