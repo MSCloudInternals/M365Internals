@@ -112,6 +112,7 @@ Agent inventory, policy, tool, and Copilot management surfaces.
 | Get-M365AdminCopilotPrompt | Retrieves the organization's published Copilot prompts. |
 | Get-M365AdminCopilotPromptReport | Retrieves usage analytics for published Copilot prompts. |
 | Get-M365AdminCopilotSetting | Retrieve Copilot settings payloads, including the explicit CodeAutoApprove policy selector |
+| Test-M365AdminCopilotPromptImport | Checks a local organizational Copilot prompt import CSV. |
 
 ### Billing and licenses
 
