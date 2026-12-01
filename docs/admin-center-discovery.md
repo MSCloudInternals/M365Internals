@@ -37,7 +37,7 @@ The software-passkey lab runs verified the portal account and resource tenant us
 
 | PR area | Operation | Evidence and next validation |
 | --- | --- | --- |
-| Copilot Overview | Read adoption, usage, and feedback series | `Get-M365AdminCopilotOverview` already reads Copilot adoption summaries, per-product and date series, Copilot Chat adoption and satisfaction, and agent activity reports. Compare the current tab with the existing report operations. |
+| Copilot Overview | Read adoption, usage, and feedback series | `Get-M365AdminCopilotOverview` already reads Copilot adoption summaries, per-product and date series, Copilot Chat adoption and satisfaction, and agent activity reports. The default All view shares license assignment date, pin policy, and subscribed SKU reads across tabs, including with `-Force`. Compare the current tab with the existing report operations. |
 | Copilot Security | Read Purview security posture and recommendations | The existing Security selector reads Purview boot, roles, baseline, policy, and recommendation data. Verify the native panel contracts and record any additional reads enabled by the lab role. |
 | Copilot About | Read license and service information | Existing About and Overview selectors cover subscribed SKUs, Copilot license assignment date, and service data. Confirm current About link destinations and any new requests. |
 | Copilot Overview | Read priority and feedback cards | The initial page showed a priority control and empty feedback/messages panels. Identify any separate option list, inbox, and feedback reads. |
