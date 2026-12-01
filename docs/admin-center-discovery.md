@@ -106,7 +106,11 @@ For each operation, record the UI action, service, method, route template, requi
 
 A single native load of `#/agents/overview` in Share My Labs issued a bodyless `GET /admin/api/agentssettings/connectors/count?powerPlatformOnly=true`. HTTP 200 returned numeric `count` and boolean `powerPlatformUnavailable`. The query identifies the Power Platform filter. Attribution to a specific panel is inferred. `Get-M365AdminAgentTool -Name PowerPlatformConnectorCount` reads this variant using the shared portal transport and caches it separately from `ConnectorCount`.
 
-The existing Tools selectors cover the native unfiltered registry, pending request, and connector counts. The observed exceptions inventory query included `limit=1` and `hasExceptions=true`. The workload and scope values remain unknown. An exceptions selector requires the exact fixed query. The time range option had no separately attributable network read.
+The existing Tools selectors cover the native unfiltered registry, pending request, and connector counts. The time range option had no separately attributable network read.
+
+An authorized native load of `#/agents/overview` issued `GET /fd/addins/api/agents?workloads=SharedAgent&scopes=Shared%2CPublic%2CTenant&limit=1&hasExceptions=true` and returned HTTP 200. The envelope contained empty `apps` and `external3PAgents` arrays, numeric `totalCount`, boolean `isTotalCountAvailable` and `isAvailableAppsMosPagingSupported`, null `errorMessage`, and string `statusCode` and `statusCodeCategory`. Array element schemas remain unknown. The observation establishes the Overview load only. No Exceptions or View all action was observed, and attribution to a specific panel remains unverified.
+
+`Get-M365AdminAgent -Name ExceptionsPreview` uses that fixed query for an at-most-one sample and returns the envelope with aggregate count metadata. Use `isTotalCountAvailable` to interpret `totalCount`. The selector has no pagination or full-list mode. It has a dedicated cache entry, supports `-Force` to refresh it, and exposes the envelope through `-Raw` or `-RawJson`.
 
 ### Agent Tools Registry continuation
 

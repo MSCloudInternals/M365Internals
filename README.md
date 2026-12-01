@@ -440,6 +440,9 @@ Get-M365AdminAgentOverview
 # Retrieve the All agents payloads
 Get-M365AdminAgent
 
+# Retrieve the at-most-one exceptions sample and aggregate count metadata from the Overview query
+Get-M365AdminAgent -Name ExceptionsPreview
+
 # Retrieve the Agents tools payloads
 Get-M365AdminAgentTool
 
