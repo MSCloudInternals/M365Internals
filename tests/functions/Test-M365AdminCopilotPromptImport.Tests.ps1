@@ -34,6 +34,7 @@ Describe 'Test-M365AdminCopilotPromptImport' {
         @{ case = 'an unsupported export column'; content = '{header},Last Updated,private-value{nl}{row},x,x'; code = 'UnsupportedColumn'; expectedRow = 1 }
         @{ case = 'a duplicate column'; content = '{header},Title'; code = 'DuplicateColumn'; expectedRow = 1 }
         @{ case = 'incorrect header casing'; content = 'title,Display Prompt,Prompt Text,Locale,Task Type,Products'; code = 'MissingColumn'; expectedRow = 1 }
+        @{ case = 'an optional header with an extra Unicode character'; content = ('{header},Department' + [char]0xAD + '{nl}{row},x'); code = 'UnsupportedColumn'; expectedRow = 1 }
         @{ case = 'a short row'; content = '{header}{nl}Test,Display,private-value'; code = 'ColumnCountMismatch'; expectedRow = 2 }
         @{ case = 'a long row'; content = '{header}{nl}{row},private-value'; code = 'ColumnCountMismatch'; expectedRow = 2 }
         @{ case = 'a blank record'; content = '{header}{nl}{nl}{row}'; code = 'ColumnCountMismatch'; expectedRow = 2 }

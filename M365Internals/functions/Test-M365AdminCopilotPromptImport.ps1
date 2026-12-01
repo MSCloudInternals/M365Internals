@@ -147,7 +147,7 @@
         if ($row -eq 1) {
             for ($i = 0; $i -lt $values.Count; $i++) {
                 $name = $values[$i]
-                if ($name -cnotin $allowed) {
+                if ([array]::IndexOf($allowed, $name) -lt 0) {
                     $issues.Add([pscustomobject]@{ Code = 'UnsupportedColumn'; Row = $row; ColumnIndex = $i + 1 })
                 }
                 elseif ($columns.Contains($name)) {
