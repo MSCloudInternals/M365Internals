@@ -54,73 +54,43 @@ $totalRun = 0
 $suiteResults = New-Object System.Collections.Generic.List[object]
 
 $testresults = @()
+$suiteErrors = [System.Collections.Generic.List[string]]::new()
 $config = New-PesterConfiguration
 $config.TestResult.Enabled = $true
 
-#region Run General Tests
-if ($TestGeneral)
+foreach ($category in 'General', 'Function')
 {
-	Write-Host  "Modules imported, proceeding with general tests"
-	foreach ($file in (Get-ChildItem $generalTestPath | Where-Object Name -like "*.Tests.ps1"))
+	if ($category -eq 'General')
 	{
-		if ($file.Name -notlike $Include) { continue }
-		if ($file.Name -like $Exclude) { continue }
-
-		Write-Host  "  Executing $($file.Name)"
-		$config.TestResult.OutputPath = Join-Path $testResultsPath "TEST-$($file.BaseName).xml"
-		$config.Run.Path = $file.FullName
-		$config.Run.PassThru = $true
-		$config.Output.Verbosity = $Output
-    	$results = Invoke-Pester -Configuration $config
-		foreach ($result in $results)
-		{
-			$totalRun += $result.TotalCount
-			$totalFailed += $result.FailedCount
-			$suiteResults.Add([pscustomobject]@{
-				Category = 'General'
-				FileName = $file.Name
-				Path = $file.FullName
-				TotalCount = $result.TotalCount
-				PassedCount = $result.PassedCount
-				FailedCount = $result.FailedCount
-				SkippedCount = $result.SkippedCount
-			})
-			$result.Tests | Where-Object Result -eq 'Failed' | ForEach-Object {
-				$testresults += [pscustomobject]@{
-					Block    = $_.Block
-					Name	 = "It $($_.Name)"
-					Result   = $_.Result
-					Message  = $_.ErrorRecord.DisplayErrorMessage
-				}
-			}
-		}
+		if (-not $TestGeneral) { continue }
+		Write-Host "Modules imported, proceeding with general tests"
+		$files = Get-ChildItem $generalTestPath | Where-Object Name -like "*.Tests.ps1"
 	}
-}
-#endregion Run General Tests
+	else
+	{
+		$global:__pester_data.ScriptAnalyzer | Out-Host
+		if (-not $TestFunctions) { continue }
+		Write-Host "Proceeding with individual tests"
+		$files = Get-ChildItem $functionTestPath -Recurse -File | Where-Object Name -like "*Tests.ps1"
+	}
 
-$global:__pester_data.ScriptAnalyzer | Out-Host
-
-#region Test Commands
-if ($TestFunctions)
-{
-	Write-Host "Proceeding with individual tests"
-	foreach ($file in (Get-ChildItem $functionTestPath -Recurse -File | Where-Object Name -like "*Tests.ps1"))
+	foreach ($file in $files)
 	{
 		if ($file.Name -notlike $Include) { continue }
 		if ($file.Name -like $Exclude) { continue }
-		
+
 		Write-Host "  Executing $($file.Name)"
 		$config.TestResult.OutputPath = Join-Path $testResultsPath "TEST-$($file.BaseName).xml"
 		$config.Run.Path = $file.FullName
 		$config.Run.PassThru = $true
 		$config.Output.Verbosity = $Output
-    	$results = Invoke-Pester -Configuration $config
+		$results = Invoke-Pester -Configuration $config
 		foreach ($result in $results)
 		{
 			$totalRun += $result.TotalCount
 			$totalFailed += $result.FailedCount
 			$suiteResults.Add([pscustomobject]@{
-				Category = 'Function'
+				Category = $category
 				FileName = $file.Name
 				Path = $file.FullName
 				TotalCount = $result.TotalCount
@@ -128,6 +98,21 @@ if ($TestFunctions)
 				FailedCount = $result.FailedCount
 				SkippedCount = $result.SkippedCount
 			})
+
+			# Pester counts discovery and block lifecycle errors separately from failed tests.
+			$errors = @($result.FailedContainers.ErrorRecord) + @($result.FailedBlocks.ErrorRecord)
+			$messages = @(foreach ($errorRecord in $errors) {
+				if ($null -ne $errorRecord) {
+					([string]$errorRecord).Trim() -replace '\r?\n', ' '
+				}
+			})
+			if ($messages.Count -gt 0) {
+				$suiteErrors.Add("$($file.Name): $($messages -join '; ')")
+			}
+			elseif ($result.FailedCount -eq 0 -and ($result.Result -eq 'Failed' -or $result.Containers.Result -contains 'Failed')) {
+				$suiteErrors.Add("$($file.Name): Pester reported a failed suite.")
+			}
+
 			$result.Tests | Where-Object Result -eq 'Failed' | ForEach-Object {
 				$testresults += [pscustomobject]@{
 					Block    = $_.Block
@@ -139,7 +124,6 @@ if ($TestFunctions)
 		}
 	}
 }
-#endregion Test Commands
 
 if ($testresults.Count -gt 0)
 {
@@ -165,12 +149,19 @@ $summary = [pscustomobject]@{
 	ScriptAnalyzer = $global:__pester_data.ScriptAnalyzer
 }
 
-if ($totalFailed -eq 0) { Write-Host  "All $totalRun tests executed without a single failure!" }
-else { Write-Host "$totalFailed tests out of $totalRun tests failed!" }
+if ($totalFailed -eq 0 -and $suiteErrors.Count -eq 0) {
+	Write-Host "All $totalRun tests executed without a single failure!"
+}
+else {
+	$failureMessage = "$totalFailed / $totalRun tests failed!"
+	if ($totalFailed -gt 0) { Write-Host "$totalFailed tests out of $totalRun tests failed!" }
+	if ($suiteErrors.Count -gt 0) {
+		$suiteErrorMessage = "Pester suite errors: $($suiteErrors -join '; ')"
+		Write-Host $suiteErrorMessage
+		$failureMessage = if ($totalFailed -gt 0) { "$failureMessage $suiteErrorMessage" } else { $suiteErrorMessage }
+	}
 
-if ($totalFailed -gt 0)
-{
-	$exception = [System.Exception]::new("$totalFailed / $totalRun tests failed!")
+	$exception = [System.Exception]::new($failureMessage)
 	$exception.Data['PesterSummary'] = $summary
 	throw $exception
 }
