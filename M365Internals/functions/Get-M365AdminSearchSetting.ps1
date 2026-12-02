@@ -81,7 +81,18 @@
                 [switch]$Force
             )
 
-            return Get-M365AdminPortalData -Path $Path -CacheKey $CacheKey -Method $Method -Body $Body -Headers (Get-M365PortalContextHeaders -Context MicrosoftSearch) -Force:$Force
+            $requestParams = @{
+                Path     = $Path
+                CacheKey = $CacheKey
+                Method   = $Method
+                Headers  = (Get-M365PortalContextHeaders -Context MicrosoftSearch)
+                Force    = $Force
+            }
+            if ($PSBoundParameters.ContainsKey('Body')) {
+                $requestParams.Body = $Body
+            }
+
+            return Get-M365AdminPortalData @requestParams
         }
 
         function Add-SearchSettingTypeName {
