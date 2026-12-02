@@ -109,7 +109,8 @@ function findCmdletMatch(data) {
         }
 
         const compiled = compileMapping(map);
-        const match = compiled.regex.exec(pathWithSearch);
+        const match = compiled.regex.exec(pathWithSearch)
+            || matchReorderedQuery(compiled, pathWithSearch);
         if (!match) {
             continue;
         }
@@ -153,12 +154,43 @@ function compileMapping(map) {
         return '([^&?#]+)';
     }) + '$';
 
+    const queryKeys = mappingUrl.search.slice(1).split('&').map(getQueryKey);
+    const canReorderQuery = queryKeys.length > 1
+        && queryKeys.every((key) => key && !/[{}]/.test(key))
+        && new Set(queryKeys).size === queryKeys.length;
+
     const compiled = {
+        queryKeys: canReorderQuery ? queryKeys : null,
         regex: new RegExp(regexText, 'i'),
         placeholderNames
     };
     compiledMappingCache.set(cacheKey, compiled);
     return compiled;
+}
+
+function matchReorderedQuery(compiled, pathWithSearch) {
+    const queryStart = pathWithSearch.indexOf('?');
+    if (!compiled.queryKeys || queryStart === -1) {
+        return null;
+    }
+
+    const pairs = pathWithSearch.slice(queryStart + 1).split('&');
+    if (pairs.length !== compiled.queryKeys.length) {
+        return null;
+    }
+
+    const pairsByKey = new Map(pairs.map((pair) => [getQueryKey(pair), pair]));
+    if (!compiled.queryKeys.every((key) => pairsByKey.has(key))) {
+        return null;
+    }
+
+    // Keep the raw pairs and restore template order for literal checks and placeholder captures.
+    const orderedQuery = compiled.queryKeys.map((key) => pairsByKey.get(key)).join('&');
+    return compiled.regex.exec(pathWithSearch.slice(0, queryStart + 1) + orderedQuery);
+}
+
+function getQueryKey(pair) {
+    return pair.split('=', 1)[0].toLowerCase();
 }
 
 function escapeRegex(value) {
