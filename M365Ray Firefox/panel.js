@@ -60,7 +60,9 @@ function processRequest(request) {
         });
     }
 
-    const { body, bodyAvailable, formContentType } = readRequestBody(request.request.postData, headers['content-type']);
+    const { body, bodyAvailable, formContentType } = new URL(request.request.url).protocol === 'https:'
+        ? readRequestBody(request.request.postData, headers['content-type'])
+        : { body: null, bodyAvailable: false };
 
     const requestData = {
         method: request.request.method,

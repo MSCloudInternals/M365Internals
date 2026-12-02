@@ -83,9 +83,11 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
                 }
             });
 
+            const finishRequest = (request) => onRequestFinished.emit({ request });
             return {
+                finishRequest,
                 finish(url, postData) {
-                    onRequestFinished.emit({ request: { url, method: 'POST', postData } });
+                    finishRequest({ url, method: 'POST', postData });
                 },
                 scripts() {
                     return list.children.slice(1).map((row) => row.children[1].children[1].textContent);
@@ -120,7 +122,17 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
         otherTab.finish(url, { text: 'other tab' });
         firstTab.finish(url);
         otherTab.finish(url, { params: [{ name: 'id', value: 'partial' }] });
-        firstTab.finish('https://example.invalid/admin/api/synthetic', { text: 'out of scope' });
+        let restrictedBodyReads = 0;
+        const finishRestrictedRequest = (url) => firstTab.finishRequest({
+            url,
+            method: 'POST',
+            get postData() {
+                restrictedBodyReads++;
+                return { text: 'out of scope' };
+            }
+        });
+        finishRestrictedRequest('https://example.invalid/admin/api/synthetic');
+        assert.equal(restrictedBodyReads, 0, 'untracked hosts are ignored before reading postData');
         firstTab.finish('https://admin.cloud.microsoft/untracked', { text: 'out of scope' });
         assert.equal(messageCount, 1, 'the panels never request a URL-based fallback');
         await assertUnavailable();
@@ -128,12 +140,16 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
         start('later', 10);
         assert.equal(timers.length, 0, 'legacy cleanup cannot leave a stale callback');
         firstTab.finish(url, { text: 'later upload' });
+        finishRestrictedRequest('http://admin.cloud.microsoft/admin/api/synthetic');
+        assert.equal(restrictedBodyReads, 0, 'HTTP rows are rendered without reading postData');
         assert.deepEqual(firstTab.rows(), [
             '# Request Payload: {\n  "id": "second"\n}',
             '# Request Payload: {\n  "id": "first"\n}',
             '# Request Payload unavailable',
-            '# Request Payload: later upload'
+            '# Request Payload: later upload',
+            '# Request Payload unavailable'
         ]);
+        assert.doesNotMatch(firstTab.scripts().at(-1), / -Body /);
         assert.deepEqual(otherTab.rows(), [
             '# Request Payload: other tab',
             '# Request Payload unavailable'
