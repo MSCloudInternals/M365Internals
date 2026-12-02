@@ -2,6 +2,8 @@
 
 # M365Internals
 
+<!-- Temporary fork workflow validation for PR #94. -->
+
 Welcome to M365Internals, the unofficial PowerShell module to interact with the Microsoft 365 admin center. The module provides direct access to the same portal-backed APIs used by `admin.cloud.microsoft`, so you can script and automate tenant, settings, search, Viva, reporting, navigation, and related admin-center data.
 
 ## Description
