@@ -22,12 +22,36 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
+  validate-fork-docs:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository &&
+      !startsWith(github.head_ref, 'sync-cmdlet-docs-')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout PR merge revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Run cmdlet documentation sync
+        shell: pwsh
+        run: ./build/Sync-CmdletDocumentation.ps1 -Verbose
+
   sync-docs:
-    if: github.event_name != 'pull_request' || !startsWith(github.head_ref, 'sync-cmdlet-docs-')
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !startsWith(github.head_ref, 'sync-cmdlet-docs-'))
+    permissions:
+      contents: write
+      pull-requests: write
     runs-on: ubuntu-latest
 
     steps:
