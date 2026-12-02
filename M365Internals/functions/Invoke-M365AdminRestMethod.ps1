@@ -136,7 +136,7 @@
 
         if ($PSBoundParameters.ContainsKey('Body')) {
             if (($Body -isnot [string]) -and $resolvedContentType -match 'json') {
-                $invokeParams.Body = $Body | ConvertTo-Json -Depth 10
+                $invokeParams.Body = ConvertTo-Json -InputObject $Body -Depth 10
             }
             else {
                 $invokeParams.Body = $Body

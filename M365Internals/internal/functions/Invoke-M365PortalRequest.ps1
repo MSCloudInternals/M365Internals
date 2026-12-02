@@ -229,7 +229,7 @@
             }
             else {
                 $invokeParams.ContentType = 'application/json'
-                $invokeParams.Body = $Body | ConvertTo-Json -Depth 10
+                $invokeParams.Body = ConvertTo-Json -InputObject $Body -Depth 10
             }
         }
 
