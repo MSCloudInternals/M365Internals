@@ -27,7 +27,7 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
         const root = path.join(__dirname, '..', '..', packageName);
         const read = (file) => readFileSync(path.join(root, file), 'utf8');
         const run = (file, globals) => {
-            const context = vm.createContext({ ...globals, URL, TextDecoder, console });
+            const context = vm.createContext({ ...globals, URL, URLSearchParams, TextDecoder, console });
             context.window = context;
             if (packageName.endsWith(' Firefox')) {
                 vm.runInContext(read('browserShim.js'), context, { timeout: 500 });
@@ -87,6 +87,9 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
                 finish(url, postData) {
                     onRequestFinished.emit({ request: { url, method: 'POST', postData } });
                 },
+                scripts() {
+                    return list.children.slice(1).map((row) => row.children[1].children[1].textContent);
+                },
                 rows() {
                     return list.children.slice(1).map((row) => row.children[1].children.at(-1).textContent);
                 }
@@ -135,6 +138,43 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
             '# Request Payload: other tab',
             '# Request Payload unavailable'
         ]);
+        const formTab = panel(30);
+        await new Promise(setImmediate);
+        const mimeType = 'application/x-www-form-urlencoded';
+        const params = [
+            { name: 'id', value: 'second & +' },
+            { name: 'empty', value: '' },
+            { name: 'id', value: 'first' }
+        ];
+        formTab.finish(url, { mimeType, params });
+        formTab.finish(url, { mimeType, text: 'id=own+text', params });
+        formTab.finish(url, { mimeType, text: '', params });
+        formTab.finish(url, { mimeType, text: 'null', params });
+        formTab.finish(url, { mimeType, params: [...params, { name: 'missing' }] });
+        formTab.finish(url, { mimeType, params: [...params, { name: 'upload', fileName: 'file.txt', value: '' }] });
+        formTab.finish(url, { mimeType: 'multipart/form-data', params: [{ name: 'upload', fileName: 'file.txt' }] });
+        formTab.finish(url, { mimeType, params: [] });
+
+        assert.deepEqual(formTab.rows(), [
+            '# Request Payload: id=second+%26+%2B&empty=&id=first',
+            '# Request Payload: id=own+text',
+            '# Request Payload: ',
+            '# Request Payload: null',
+            '# Request Payload unavailable',
+            '# Request Payload unavailable',
+            '# Request Payload unavailable',
+            '# Request Payload unavailable'
+        ]);
+        const scripts = formTab.scripts();
+        for (const [index, body] of ['id=second+%26+%2B&empty=&id=first', 'id=own+text', '', 'null'].entries()) {
+            assert.ok(scripts[index].includes("\n$Body = @'\n" + body + "\n'@\n"));
+            assert.ok(scripts[index].endsWith(" -ContentType 'application/x-www-form-urlencoded' -Body $Body"));
+        }
+        for (const script of scripts.slice(4)) {
+            assert.ok(!script.includes(' -Body '));
+        }
+        assert.equal(messageCount, 2, 'form rows never request a URL-based fallback');
+
         const cookie = await runtime.sendMessage({ type: 'GET_COOKIE', cookieName: 'TestCookie' });
         assert.equal(cookie.success, true);
         assert.equal(cookie.value, 'synthetic-cookie');

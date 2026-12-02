@@ -60,16 +60,7 @@ function processRequest(request) {
         });
     }
 
-    const bodyText = request.request.postData?.text;
-    const bodyAvailable = typeof bodyText === 'string';
-    let body = null;
-    if (bodyAvailable) {
-        try {
-            body = JSON.parse(bodyText);
-        } catch {
-            body = bodyText;
-        }
-    }
+    const { body, bodyAvailable, formContentType } = readRequestBody(request.request.postData, headers['content-type']);
 
     const requestData = {
         method: request.request.method,
@@ -78,6 +69,7 @@ function processRequest(request) {
         headers,
         body,
         bodyAvailable,
+        formContentType,
         timestamp: new Date().toISOString(),
         routeParams: {}
     };
@@ -90,6 +82,40 @@ function processRequest(request) {
 
     capturedRequests.push(requestData);
     addRequestToUI(requestData);
+}
+
+function readRequestBody(postData, contentTypeHeader) {
+    const contentType = contentTypeHeader || postData?.mimeType;
+    const mediaType = contentType?.split(';', 1)[0].trim().toLowerCase();
+    const urlEncoded = mediaType === 'application/x-www-form-urlencoded';
+
+    if (typeof postData?.text === 'string') {
+        if (urlEncoded || mediaType === 'multipart/form-data') {
+            return { body: postData.text, bodyAvailable: true, formContentType: contentType };
+        }
+
+        try {
+            return { body: JSON.parse(postData.text), bodyAvailable: true };
+        } catch {
+            return { body: postData.text, bodyAvailable: true };
+        }
+    }
+
+    const params = postData?.params;
+    if (!urlEncoded || !Array.isArray(params) || params.length === 0) {
+        return { body: null, bodyAvailable: false };
+    }
+
+    const form = new URLSearchParams();
+    for (const param of params) {
+        if (typeof param?.name !== 'string' || typeof param.value !== 'string'
+            || 'fileName' in param || 'contentType' in param) {
+            return { body: null, bodyAvailable: false };
+        }
+        form.append(param.name, param.value);
+    }
+
+    return { body: form.toString(), bodyAvailable: true, formContentType: mediaType };
 }
 
 function getDisplayPath(requestUrl) {
@@ -382,7 +408,10 @@ function generatePowerShellCode(data) {
         lines.push('$Body = @\'');
         lines.push(typeof data.body === 'string' ? data.body : JSON.stringify(data.body, null, 2));
         lines.push('\'@');
-        lines.push(`${commandPrefix} -Body $Body`);
+        const contentTypeArgument = data.formContentType
+            ? ` -ContentType ${formatPowerShellValue(data.formContentType)}`
+            : '';
+        lines.push(`${commandPrefix}${contentTypeArgument} -Body $Body`);
     } else {
         lines.push(commandPrefix);
     }
