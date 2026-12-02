@@ -82,10 +82,18 @@ test('isolates services, opaque cursors, failed reconnects and session drift ove
   assert.doesNotMatch(JSON.stringify(failed), /canary/);
   assert.deepEqual((await call(client, 'purview_status')).structuredContent, verified);
   assert.equal((await call(client, 'purview_audit_history', { cursor: first.nextCursor, limit: 1 })).isError, true);
-  const next = (await call(client, 'purview_audit_history', { cursor: first.nextCursor })).structuredContent;
+  const continuation = { cursor: first.nextCursor };
+  const incomplete = await call(client, 'purview_audit_history', continuation);
+  assert.equal(incomplete.isError, true);
+  assert.equal(JSON.parse(incomplete.content[0].text).code, 'response_invalid');
+  const retry = await call(client, 'purview_audit_history', continuation);
+  assert.ok(!retry.isError, JSON.stringify(retry.content));
+  const next = retry.structuredContent;
   assert.equal(next.items[0].id, 'second');
   assert.equal(next.nextCursor, null);
-  assert.equal((await call(client, 'purview_audit_history', { cursor: first.nextCursor })).isError, true);
+  const expired = await call(client, 'purview_audit_history', continuation);
+  assert.equal(expired.isError, true);
+  assert.equal(JSON.parse(expired.content[0].text).code, 'cursor_expired');
 
   const pending = (await call(client, 'purview_audit_history', { limit: 1 })).structuredContent;
   await rm(fail);

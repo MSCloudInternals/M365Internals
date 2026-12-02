@@ -28,10 +28,15 @@ function Get-PurviewDeviceHealth {
         Raw = 'fixture-secret'
     }
 }
+$script:fixtureAuditContinuationReads = 0
 function Get-PurviewAuditSearchResult {
     param($PageSize,$ContinuationToken)
     if ($ContinuationToken -and ($ContinuationToken -cne 'fixture-secret+/%=' -or $PageSize -ne 1)) { throw 'fixture request mismatch' }
     if ($ContinuationToken) {
+        $script:fixtureAuditContinuationReads++
+        if ($script:fixtureAuditContinuationReads -eq 1) {
+            return @{ Records=@();HasMorePages=$true;PageNumber=0 }
+        }
         @{ Records=@(@{jobId='second';searchName='second';createdTimeUtc='2026-01-01';Raw='fixture-secret'});HasMorePages=$false;PageNumber=0 }
     } else {
         @{ Records=@(@{jobId='first';searchName='first';createdTimeUtc='2026-01-02';Raw='fixture-secret'});HasMorePages=$true;ContinuationToken='fixture-secret+/%=';PageNumber=0 }

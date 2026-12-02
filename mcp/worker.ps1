@@ -179,15 +179,27 @@ function Get-AuditHistory($Arguments) {
         $entry = $cursors[$incoming]
         $page = Get-PurviewAuditSearchResult -PageSize $entry.Size -ContinuationToken $entry.Token
         $size = $entry.Size
-        $cursors.Remove($incoming)
     }
     else {
         $size = Get-Limit $Arguments 25
         $page = Get-PurviewAuditSearchResult -PageSize $size
     }
+    $hasMore = $page.HasMorePages
+    if ($hasMore -and ($page.ContinuationToken -isnot [string] -or [string]::IsNullOrWhiteSpace($page.ContinuationToken))) {
+        throw 'response_invalid'
+    }
+    $items = @($page.Records | Select-Object -First $size | ForEach-Object {
+            @{
+                id = Get-Text ($_.jobId ?? $_.requestId ?? $_.id ?? $_.searchId) 128
+                name = Get-Text ($_.searchName ?? $_.name)
+                status = Get-Text ($_.status ?? $_.searchStatus) 80
+                created = if ($_.createdTimeUtc -is [datetime]) { $_.createdTimeUtc.ToString('o') } else { Get-Text $_.createdTimeUtc 64 }
+            }
+        })
+
+    if ($incoming) { $cursors.Remove($incoming) }
     $next = $null
-    if ($page.HasMorePages) {
-        if ($page.ContinuationToken -isnot [string] -or [string]::IsNullOrWhiteSpace($page.ContinuationToken)) { throw 'response_invalid' }
+    if ($hasMore) {
         if ($cursors.Count -ge 64) {
             $oldest = $cursors.GetEnumerator() | Sort-Object { $_.Value.Expires } | Select-Object -First 1
             $cursors.Remove($oldest.Key)
@@ -196,14 +208,7 @@ function Get-AuditHistory($Arguments) {
         $cursors[$next] = @{ Token = $page.ContinuationToken; Size = $size; Expires = $now.AddMinutes(10) }
     }
     @{
-        items = @($page.Records | Select-Object -First $size | ForEach-Object {
-                @{
-                    id = Get-Text ($_.jobId ?? $_.requestId ?? $_.id ?? $_.searchId) 128
-                    name = Get-Text ($_.searchName ?? $_.name)
-                    status = Get-Text ($_.status ?? $_.searchStatus) 80
-                    created = if ($_.createdTimeUtc -is [datetime]) { $_.createdTimeUtc.ToString('o') } else { Get-Text $_.createdTimeUtc 64 }
-                }
-            })
+        items = $items
         nextCursor = $next
     }
 }
