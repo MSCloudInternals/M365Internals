@@ -60,38 +60,70 @@ function processRequest(request) {
         });
     }
 
-    chrome.runtime.sendMessage(
-        { type: 'GET_REQUEST_BODY', url: request.request.url },
-        (response) => {
-            let body = null;
-            if (response && response.success && response.body) {
-                try {
-                    body = JSON.parse(response.body);
-                } catch (error) {
-                    body = response.body;
-                }
-            }
+    const postData = new URL(request.request.url).protocol === 'https:'
+        ? request.request.postData
+        : undefined;
+    const { body, bodyAvailable, formContentType } = readRequestBody(postData, headers['content-type']);
 
-            const requestData = {
-                method: request.request.method,
-                url: request.request.url,
-                path: getDisplayPath(request.request.url),
-                headers,
-                body,
-                timestamp: new Date().toISOString(),
-                routeParams: {}
-            };
+    const requestData = {
+        method: request.request.method,
+        url: request.request.url,
+        path: getDisplayPath(request.request.url),
+        headers,
+        body,
+        bodyAvailable,
+        formContentType,
+        timestamp: new Date().toISOString(),
+        routeParams: {}
+    };
 
-            const mapping = findCmdletMatch(requestData);
-            requestData.cmdlet = mapping.cmdlet;
-            requestData.parameters = mapping.parameters;
-            requestData.switchParameters = mapping.switchParameters;
-            requestData.routeParams = mapping.routeParams;
+    const mapping = findCmdletMatch(requestData);
+    requestData.cmdlet = mapping.cmdlet;
+    requestData.parameters = mapping.parameters;
+    requestData.switchParameters = mapping.switchParameters;
+    requestData.routeParams = mapping.routeParams;
 
-            capturedRequests.push(requestData);
-            addRequestToUI(requestData);
+    capturedRequests.push(requestData);
+    addRequestToUI(requestData);
+}
+
+function readRequestBody(postData, contentTypeHeader) {
+    const contentType = contentTypeHeader || postData?.mimeType;
+    const mediaType = contentType?.split(';', 1)[0].trim().toLowerCase();
+    const urlEncoded = mediaType === 'application/x-www-form-urlencoded';
+
+    if (mediaType === 'multipart/form-data') {
+        const bodyAvailable = typeof postData?.text === 'string';
+        return { body: bodyAvailable ? postData.text : null, bodyAvailable, formContentType: mediaType };
+    }
+
+    if (typeof postData?.text === 'string') {
+        if (urlEncoded) {
+            return { body: postData.text, bodyAvailable: true, formContentType: mediaType };
         }
-    );
+
+        try {
+            return { body: JSON.parse(postData.text), bodyAvailable: true };
+        } catch {
+            return { body: postData.text, bodyAvailable: true };
+        }
+    }
+
+    const params = postData?.params;
+    if (!urlEncoded || !Array.isArray(params) || params.length === 0) {
+        return { body: null, bodyAvailable: false };
+    }
+
+    const form = new URLSearchParams();
+    for (const param of params) {
+        if (typeof param?.name !== 'string' || typeof param.value !== 'string'
+            || 'fileName' in param || 'contentType' in param) {
+            return { body: null, bodyAvailable: false };
+        }
+        form.append(param.name, param.value);
+    }
+
+    return { body: form.toString(), bodyAvailable: true, formContentType: mediaType };
 }
 
 function getDisplayPath(requestUrl) {
@@ -319,14 +351,14 @@ function addRequestToUI(data) {
     details.appendChild(timestampDiv);
     details.appendChild(urlDiv);
 
-    if (data.body) {
-        const bodyDiv = document.createElement('div');
-        bodyDiv.style.marginTop = '5px';
-        bodyDiv.style.color = '#6a9955';
-        bodyDiv.style.whiteSpace = 'pre-wrap';
-        bodyDiv.textContent = `# Request Payload: ${typeof data.body === 'string' ? data.body : JSON.stringify(data.body, null, 2)}`;
-        details.appendChild(bodyDiv);
-    }
+    const bodyDiv = document.createElement('div');
+    bodyDiv.style.marginTop = '5px';
+    bodyDiv.style.color = '#6a9955';
+    bodyDiv.style.whiteSpace = 'pre-wrap';
+    bodyDiv.textContent = data.bodyAvailable
+        ? `# Request Payload: ${typeof data.body === 'string' ? data.body : JSON.stringify(data.body, null, 2)}`
+        : '# Request Payload unavailable';
+    details.appendChild(bodyDiv);
 
     summary.addEventListener('click', () => {
         details.classList.toggle('open');
@@ -380,11 +412,19 @@ function generatePowerShellCode(data) {
         lines.push('# Captured Graph proxy requests often require the originating admin page headers.');
     }
 
+    if (data.formContentType === 'multipart/form-data') {
+        lines.push('# Request replay unavailable: multipart/form-data is unsupported.');
+        return lines.join('\n');
+    }
+
     if (data.body !== null && data.body !== undefined) {
         lines.push('$Body = @\'');
         lines.push(typeof data.body === 'string' ? data.body : JSON.stringify(data.body, null, 2));
         lines.push('\'@');
-        lines.push(`${commandPrefix} -Body $Body`);
+        const contentTypeArgument = data.formContentType === 'application/x-www-form-urlencoded'
+            ? " -ContentType 'application/x-www-form-urlencoded'"
+            : '';
+        lines.push(`${commandPrefix}${contentTypeArgument} -Body $Body`);
     } else {
         lines.push(commandPrefix);
     }
