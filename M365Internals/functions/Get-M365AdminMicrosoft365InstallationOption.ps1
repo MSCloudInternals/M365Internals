@@ -48,16 +48,21 @@
     process {
         $tenantId = Get-M365PortalTenantId
 
+        $defaultReleaseRulePath = '/fd/dms/odata/C2RReleaseRule?$filter=FFN eq 55336b82-a18d-4dd6-b5f6-9e5095c314a6 and IsDefault eq true'
+        $mecReleaseInfoPath = '/fd/dms/odata/C2RReleaseInfo?$filter=ServicingChannel eq ''MEC''&$orderby=ReleaseVersion desc&$top=1'
+        $sacReleaseInfoPath = '/fd/dms/odata/C2RReleaseInfo?$filter=ServicingChannel eq ''SAC''&$orderby=ReleaseVersion desc&$top=1'
+        $monthlyReleaseInfoPath = '/fd/dms/odata/C2RReleaseInfo?$filter=ServicingChannel eq ''Monthly''&$orderby=ReleaseVersion desc&$top=1'
+
         switch ($Name) {
             'All' {
                 $result = [pscustomobject]@{
                     UserSoftware        = Get-M365AdminPortalData -Path '/admin/api/settings/apps/usersoftware' -CacheKey 'M365AdminMicrosoft365InstallationOption:UserSoftware' -Force:$Force
                     TenantInfo          = Get-M365AdminPortalData -Path ("/fd/dms/odata/TenantInfo({0})" -f $tenantId) -CacheKey 'M365AdminMicrosoft365InstallationOption:TenantInfo' -Force:$Force
-                    DefaultReleaseRule  = Get-M365AdminPortalData -Path "/fd/dms/odata/C2RReleaseRule?$filter=FFN eq 55336b82-a18d-4dd6-b5f6-9e5095c314a6 and IsDefault eq true" -CacheKey 'M365AdminMicrosoft365InstallationOption:DefaultReleaseRule' -Force:$Force
+                    DefaultReleaseRule  = Get-M365AdminPortalData -Path $defaultReleaseRulePath -CacheKey 'M365AdminMicrosoft365InstallationOption:DefaultReleaseRule' -Force:$Force
                     ReleaseManagement   = Get-M365AdminPortalData -Path ("/fd/oacms/api/ReleaseManagement/admin?tenantId={0}" -f $tenantId) -CacheKey 'M365AdminMicrosoft365InstallationOption:ReleaseManagement' -Force:$Force
-                    MecReleaseInfo      = Get-M365AdminPortalData -Path "/fd/dms/odata/C2RReleaseInfo?$filter=ServicingChannel eq 'MEC'&$orderby=ReleaseVersion desc&$top=1" -CacheKey 'M365AdminMicrosoft365InstallationOption:MecReleaseInfo' -Force:$Force
-                    SacReleaseInfo      = Get-M365AdminPortalData -Path "/fd/dms/odata/C2RReleaseInfo?$filter=ServicingChannel eq 'SAC'&$orderby=ReleaseVersion desc&$top=1" -CacheKey 'M365AdminMicrosoft365InstallationOption:SacReleaseInfo' -Force:$Force
-                    MonthlyReleaseInfo  = Get-M365AdminPortalData -Path "/fd/dms/odata/C2RReleaseInfo?$filter=ServicingChannel eq 'Monthly'&$orderby=ReleaseVersion desc&$top=1" -CacheKey 'M365AdminMicrosoft365InstallationOption:MonthlyReleaseInfo' -Force:$Force
+                    MecReleaseInfo      = Get-M365AdminPortalData -Path $mecReleaseInfoPath -CacheKey 'M365AdminMicrosoft365InstallationOption:MecReleaseInfo' -Force:$Force
+                    SacReleaseInfo      = Get-M365AdminPortalData -Path $sacReleaseInfoPath -CacheKey 'M365AdminMicrosoft365InstallationOption:SacReleaseInfo' -Force:$Force
+                    MonthlyReleaseInfo  = Get-M365AdminPortalData -Path $monthlyReleaseInfoPath -CacheKey 'M365AdminMicrosoft365InstallationOption:MonthlyReleaseInfo' -Force:$Force
                     EligibleToRemoveSac = Get-M365AdminPortalData -Path '/admin/api/tenant/isTenantEligibleToRemoveSAC' -CacheKey 'M365AdminMicrosoft365InstallationOption:EligibleToRemoveSac' -Force:$Force
                 }
 
@@ -71,19 +76,19 @@
                 $path = "/fd/dms/odata/TenantInfo({0})" -f $tenantId
             }
             'DefaultReleaseRule' {
-                $path = "/fd/dms/odata/C2RReleaseRule?$filter=FFN eq 55336b82-a18d-4dd6-b5f6-9e5095c314a6 and IsDefault eq true"
+                $path = $defaultReleaseRulePath
             }
             'ReleaseManagement' {
                 $path = "/fd/oacms/api/ReleaseManagement/admin?tenantId={0}" -f $tenantId
             }
             'MecReleaseInfo' {
-                $path = "/fd/dms/odata/C2RReleaseInfo?$filter=ServicingChannel eq 'MEC'&$orderby=ReleaseVersion desc&$top=1"
+                $path = $mecReleaseInfoPath
             }
             'SacReleaseInfo' {
-                $path = "/fd/dms/odata/C2RReleaseInfo?$filter=ServicingChannel eq 'SAC'&$orderby=ReleaseVersion desc&$top=1"
+                $path = $sacReleaseInfoPath
             }
             'MonthlyReleaseInfo' {
-                $path = "/fd/dms/odata/C2RReleaseInfo?$filter=ServicingChannel eq 'Monthly'&$orderby=ReleaseVersion desc&$top=1"
+                $path = $monthlyReleaseInfoPath
             }
             'EligibleToRemoveSac' {
                 $path = '/admin/api/tenant/isTenantEligibleToRemoveSAC'
