@@ -96,6 +96,10 @@ if ($failureMessages.Count -eq 0) {
             }
 
             & $resolvedScriptPath
+            # The script invocation status distinguishes its exit from a stale native exit code.
+            if (-not $? -and $global:LASTEXITCODE -ne 0) {
+                throw "The live validation script '$scriptName' exited with code $global:LASTEXITCODE."
+            }
             $liveStopwatch.Stop()
 
             $stepResults.Add([pscustomobject]@{
