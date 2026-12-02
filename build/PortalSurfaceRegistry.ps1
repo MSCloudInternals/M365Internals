@@ -905,6 +905,14 @@ function New-PortalSurfaceDiscoveryPlan {
     )
 
     $registry = Get-PortalSurfaceRegistry -RepositoryRoot $RepositoryRoot -RegistryPath $RegistryPath
+    if ($PlanIds.Count -gt 0) {
+        $knownPlanIds = @($registry.PlaywrightPlans.Id)
+        $unknownPlanIds = @($PlanIds | Where-Object { $_ -notin $knownPlanIds } | ForEach-Object { "'$_'" })
+        if ($unknownPlanIds.Count -gt 0) {
+            throw "Unknown discovery plan ID(s): $($unknownPlanIds -join ', ')."
+        }
+    }
+
     $knownRequests = Get-PortalSurfaceKnownRequests -Registry $registry -PlanIds $PlanIds
     $routes = [System.Collections.Generic.List[object]]::new()
 
