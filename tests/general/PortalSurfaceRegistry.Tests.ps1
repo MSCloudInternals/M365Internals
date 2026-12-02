@@ -56,6 +56,19 @@ Describe 'Portal surface registry' {
         $aiBaselineSummary.Headers.'x-tid' | Should -Be $tenantId
     }
 
+    It 'rejects <Scenario> before emitting a discovery plan' -ForEach @(
+        @{ Scenario = 'an unknown plan ID'; PlanIds = @('unknown-browser'); ErrorMessage = "Unknown discovery plan ID(s): 'unknown-browser'." }
+        @{ Scenario = 'unknown plan IDs mixed with a valid ID'; PlanIds = @('unknown-browser', 'settings-browser', 'missing-browser'); ErrorMessage = "Unknown discovery plan ID(s): 'unknown-browser', 'missing-browser'." }
+    ) {
+        $plans = [System.Collections.Generic.List[object]]::new()
+
+        {
+            New-PortalSurfaceDiscoveryPlan -RepositoryRoot $repoRoot -PlanIds $PlanIds | ForEach-Object { $plans.Add($_) }
+        } | Should -Throw -ExpectedMessage $ErrorMessage
+
+        $plans.Count | Should -Be 0
+    }
+
     It 'produces discovery templates without resolving route placeholders away' {
         $discoveryPlan = New-PortalSurfaceDiscoveryPlan -RepositoryRoot $repoRoot -PlanIds @('settings-browser', 'agent-copilot-browser') -TenantId '11111111-1111-1111-1111-111111111111'
         $knownBackupPermission = $discoveryPlan.KnownRequests | Where-Object Name -eq 'AzureSubscriptionPermissions:{AzureSubscriptionId}'
