@@ -51,11 +51,9 @@
     )
 
     process {
-        $resolvedRawValue = if ($PSBoundParameters.ContainsKey('RawValue')) {
-            $RawValue
-        }
-        else {
-            $DefaultValue
+        $resolvedRawValue = $DefaultValue
+        if ($PSBoundParameters.ContainsKey('RawValue')) {
+            $resolvedRawValue = $RawValue
         }
 
         if ($RawJson) {
@@ -63,11 +61,12 @@
                 return $null
             }
 
-            return $resolvedRawValue | ConvertTo-Json -Depth $JsonDepth
+            return ConvertTo-Json -InputObject $resolvedRawValue -Depth $JsonDepth
         }
 
         if ($Raw) {
-            return $resolvedRawValue
+            # Keep the existing pipeline enumeration for the plain raw view.
+            return $($resolvedRawValue)
         }
 
         return $DefaultValue
