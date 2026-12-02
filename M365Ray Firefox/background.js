@@ -28,7 +28,8 @@ chrome.webRequest.onBeforeRequest.addListener(
         if (details.requestBody) {
             if (details.requestBody.raw) {
                 const decoder = new TextDecoder('utf-8');
-                bodyData = details.requestBody.raw.map((part) => decoder.decode(part.bytes)).join('');
+                bodyData = details.requestBody.raw.map((part) => decoder.decode(part.bytes, { stream: true })).join('');
+                bodyData += decoder.decode();
             } else if (details.requestBody.formData) {
                 bodyData = JSON.stringify(details.requestBody.formData);
             }
