@@ -24,12 +24,12 @@ Last updated: 2026-03-30
 - Live passkey-backed validation has been the most reliable test path so far for confirming real admin-center reads.
 - Cookie-based validation should continue to be treated as best-effort unless a more durable cookie import/bootstrap flow is implemented later.
 
-## Live Validation Status
+## Historical Live Validation
 
 - The public cmdlet surface was exercised successfully in five authenticated live validation batches on 2026-03-24.
 - The most significant live issues uncovered during that sweep were fixed in the module rather than suppressed in the harness.
-- Validation scripts currently live under `TestResults/` because they are intended as repo-maintainer assets, not public module content.
-- The standard repository Pester run is now fully clean after the follow-on analyzer cleanup work.
+- The five-batch sweep used local, untracked scripts under `TestResults/` and `TestScripts/`. The [maintainer test guide](tests/readme.md#standard-validation-from-a-fresh-checkout) documents the checked-in runner and prerequisites for a fresh checkout.
+- The standard repository Pester run reported 6,344 tests with zero failures after the follow-on analyzer cleanup.
 - A final rerun of all five live validation batches also completed successfully after the cleanup pass.
 
 ## Request Helper Limitations

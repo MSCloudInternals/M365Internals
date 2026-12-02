@@ -32,61 +32,48 @@ However, as each such test must be specific to the function it tests, there cann
 
 ## Maintainer Validation Workflow
 
-The repository currently uses two validation layers during publish-readiness work:
+### Standard Validation From a Fresh Checkout
 
-- Standard repository validation via `./tests/pester.ps1`
-- Authenticated live admin-center validation via the helper scripts under `TestResults/`
-
-### Standard Validation
-
-Run the standard suite from the repository root:
+Use PowerShell 7.6 or later. Hosted validation exercises PowerShell 7.6.6
+and 7.7.0. From the repository root, run the checked-in prerequisite script
+and maintainer runner:
 
 ```powershell
-pwsh -NoLogo -NoProfile -File .\tests\pester.ps1
+pwsh -NoLogo -NoProfile -File ./build/vsts-prerequisites.ps1
+pwsh -NoLogo -NoProfile -File ./build/run-maintainer-validation.ps1
 ```
 
-This covers manifest integrity, help coverage, file policies, and PSScriptAnalyzer rules.
+The prerequisite script installs missing dependencies, including Pester 6.2.0
+and PSScriptAnalyzer. The maintainer runner calls `./tests/pester.ps1` to run
+the general and function suites without tenant access. Pester writes XML
+results under `TestResults/`. The runner writes JSON and Markdown summaries
+under `TestResults/Artifacts/`, including the PowerShell and loaded Pester
+versions.
 
-### Live Validation
+### Optional Authenticated Validation
 
-The live validation harness is intended for maintainers working with a real tenant and a local
-software passkey file.
+The maintainer runner accepts optional scripts via `-LiveScript`. It resolves
+relative script paths from `build/` and runs the scripts after the standard
+suite succeeds. See the [README's maintainer surface discovery workflow](../README.md#maintainer-surface-discovery-workflow)
+for checked-in discovery helpers and their requirements. Set up the authorized
+portal session in the same PowerShell process as the helper. Review structured
+`M365Admin.UnavailableResult` objects in the context of the tenant, since some
+endpoints are tenant-conditional.
 
-Current scripts:
+### Historical Five-Batch Validation
 
-- `TestResults/live-cmdlet-batch.ps1`: the primary batched live validation harness
-- `TestResults/live-cmdlet-smoke.ps1`: the earlier monolithic harness kept for comparison and ad hoc use
-- `TestScripts/Validate-AdminMenuCmdlets.ps1`: a deeper comparison-oriented maintainer validation script
+On 2026-03-24, maintainers exercised the public cmdlet surface in five
+authenticated admin-center batches using a software passkey-backed session.
+All five batches passed again after the publish-readiness cleanup. The
+standard Pester run at that time reported 6,344 tests with zero failures.
+The cleanup removed `Set-Location` from the menu comparison helper and
+addressed analyzer findings in portal bootstrap and passkey helpers,
+including silent catches, naming, and output metadata.
 
-Typical batch execution sequence:
-
-```powershell
-pwsh -NoLogo -NoProfile -File .\TestResults\live-cmdlet-batch.ps1 -BatchName Batch1
-pwsh -NoLogo -NoProfile -File .\TestResults\live-cmdlet-batch.ps1 -BatchName Batch2
-pwsh -NoLogo -NoProfile -File .\TestResults\live-cmdlet-batch.ps1 -BatchName Batch3
-pwsh -NoLogo -NoProfile -File .\TestResults\live-cmdlet-batch.ps1 -BatchName Batch4
-pwsh -NoLogo -NoProfile -File .\TestResults\live-cmdlet-batch.ps1 -BatchName Batch5
-```
-
-Each batch writes JSONL output into `TestResults/BatchX-results.jsonl` unless `-OutputPath` is specified.
-
-### Current Baseline Classification
-
-As of 2026-03-24, the standard repository validation suite is currently clean.
-
-- `pwsh -NoLogo -NoProfile -File .\tests\pester.ps1` completed with `All 6344 tests executed without a single failure!`
-- The earlier publish-readiness backlog items were resolved during the current polish pass.
-
-Recently resolved during the current publish-readiness pass:
-
-- `TestScripts/Validate-AdminMenuCmdlets.ps1`: removed `Set-Location` usage so the script no longer fails the repository file-policy test
-- Internal helper analyzer debt in portal bootstrap and passkey helpers: empty catches now emit verbose diagnostics instead of remaining silent
-- Internal naming and output metadata warnings: updated helper naming and `OutputType` metadata where needed
-
-### Recommended Maintainer Order
-
-1. Run `./tests/pester.ps1` first to catch static and policy regressions.
-2. Re-authenticate with the software passkey before live validation if using a new PowerShell session.
-3. Run the five live batch scripts from `TestResults/`.
-4. Review any structured `M365Admin.UnavailableResult` objects before treating a live scenario as a failure, because some endpoints are tenant-conditional by design.
-5. Re-run `./tests/pester.ps1` after validation-script edits so maintainer-only scripts do not add new analyzer debt.
+The sweep used local, untracked assets under `TestResults/` and `TestScripts/`.
+These included `TestResults/live-cmdlet-batch.ps1`, the earlier monolithic
+`TestResults/live-cmdlet-smoke.ps1`, and
+`TestScripts/Validate-AdminMenuCmdlets.ps1` for menu comparison. Batch runs
+wrote `TestResults/BatchX-results.jsonl` by default. A fresh checkout contains
+the standard runner and tests described above. The historical harnesses and
+their results were local to the validation workspace.
