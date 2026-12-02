@@ -60,9 +60,10 @@ function processRequest(request) {
         });
     }
 
-    const { body, bodyAvailable, formContentType } = new URL(request.request.url).protocol === 'https:'
-        ? readRequestBody(request.request.postData, headers['content-type'])
-        : { body: null, bodyAvailable: false };
+    const postData = new URL(request.request.url).protocol === 'https:'
+        ? request.request.postData
+        : undefined;
+    const { body, bodyAvailable, formContentType } = readRequestBody(postData, headers['content-type']);
 
     const requestData = {
         method: request.request.method,
@@ -91,8 +92,13 @@ function readRequestBody(postData, contentTypeHeader) {
     const mediaType = contentType?.split(';', 1)[0].trim().toLowerCase();
     const urlEncoded = mediaType === 'application/x-www-form-urlencoded';
 
+    if (mediaType === 'multipart/form-data') {
+        const bodyAvailable = typeof postData?.text === 'string';
+        return { body: bodyAvailable ? postData.text : null, bodyAvailable, formContentType: mediaType };
+    }
+
     if (typeof postData?.text === 'string') {
-        if (urlEncoded || mediaType === 'multipart/form-data') {
+        if (urlEncoded) {
             return { body: postData.text, bodyAvailable: true, formContentType: mediaType };
         }
 

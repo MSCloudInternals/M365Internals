@@ -179,6 +179,16 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
             mimeType: 'multipart/form-data; boundary=example',
             text: '--example--'
         });
+        const multipartHeaders = [{ name: 'Content-Type', value: 'Multipart/Form-Data; boundary=example' }];
+        formTab.finishRequest({ url, method: 'POST', headers: multipartHeaders });
+        formTab.finishRequest({
+            url: 'http://admin.cloud.microsoft/admin/api/synthetic',
+            method: 'POST',
+            headers: multipartHeaders,
+            get postData() {
+                assert.fail('HTTP multipart classification must not read postData');
+            }
+        });
 
         assert.deepEqual(formTab.rows(), [
             '# Request Payload: id=second+%26+%2B&empty=&id=first',
@@ -189,7 +199,9 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
             '# Request Payload unavailable',
             '# Request Payload unavailable',
             '# Request Payload unavailable',
-            '# Request Payload: --example--'
+            '# Request Payload: --example--',
+            '# Request Payload unavailable',
+            '# Request Payload unavailable'
         ]);
         const scripts = formTab.scripts();
         for (const [index, body] of ['id=second+%26+%2B&empty=&id=first', 'id=own+text', '', 'null'].entries()) {
@@ -200,8 +212,10 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
             assert.ok(!script.includes(' -Body '));
         }
         assert.doesNotMatch(scripts[1], /charset|profile/i);
-        assert.match(scripts.at(-1), /Request replay unavailable: multipart\/form-data is unsupported\./);
-        assert.doesNotMatch(scripts.at(-1), / -Method | -ContentType /);
+        for (const index of [6, 8, 9, 10]) {
+            assert.match(scripts[index], /Request replay unavailable: multipart\/form-data is unsupported\./);
+            assert.doesNotMatch(scripts[index], /^Invoke-M365AdminRestMethod\b/m);
+        }
         assert.equal(messageCount, 2, 'form rows never request a URL-based fallback');
 
         const cookie = await runtime.sendMessage({ type: 'GET_COOKIE', cookieName: 'TestCookie' });
