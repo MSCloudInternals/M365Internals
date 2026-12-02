@@ -163,13 +163,22 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
             { name: 'id', value: 'first' }
         ];
         formTab.finish(url, { mimeType, params });
-        formTab.finish(url, { mimeType, text: 'id=own+text', params });
+        formTab.finishRequest({
+            url,
+            method: 'POST',
+            headers: [{ name: 'Content-Type', value: `${mimeType}; charset=UTF-8; profile=example` }],
+            postData: { text: 'id=own+text', params }
+        });
         formTab.finish(url, { mimeType, text: '', params });
         formTab.finish(url, { mimeType, text: 'null', params });
         formTab.finish(url, { mimeType, params: [...params, { name: 'missing' }] });
         formTab.finish(url, { mimeType, params: [...params, { name: 'upload', fileName: 'file.txt', value: '' }] });
         formTab.finish(url, { mimeType: 'multipart/form-data', params: [{ name: 'upload', fileName: 'file.txt' }] });
         formTab.finish(url, { mimeType, params: [] });
+        formTab.finish(url, {
+            mimeType: 'multipart/form-data; boundary=example',
+            text: '--example--'
+        });
 
         assert.deepEqual(formTab.rows(), [
             '# Request Payload: id=second+%26+%2B&empty=&id=first',
@@ -179,7 +188,8 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
             '# Request Payload unavailable',
             '# Request Payload unavailable',
             '# Request Payload unavailable',
-            '# Request Payload unavailable'
+            '# Request Payload unavailable',
+            '# Request Payload: --example--'
         ]);
         const scripts = formTab.scripts();
         for (const [index, body] of ['id=second+%26+%2B&empty=&id=first', 'id=own+text', '', 'null'].entries()) {
@@ -189,6 +199,9 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
         for (const script of scripts.slice(4)) {
             assert.ok(!script.includes(' -Body '));
         }
+        assert.doesNotMatch(scripts[1], /charset|profile/i);
+        assert.match(scripts.at(-1), /Request replay unavailable: multipart\/form-data is unsupported\./);
+        assert.doesNotMatch(scripts.at(-1), / -Method | -ContentType /);
         assert.equal(messageCount, 2, 'form rows never request a URL-based fallback');
 
         const cookie = await runtime.sendMessage({ type: 'GET_COOKIE', cookieName: 'TestCookie' });

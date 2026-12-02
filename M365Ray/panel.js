@@ -93,7 +93,7 @@ function readRequestBody(postData, contentTypeHeader) {
 
     if (typeof postData?.text === 'string') {
         if (urlEncoded || mediaType === 'multipart/form-data') {
-            return { body: postData.text, bodyAvailable: true, formContentType: contentType };
+            return { body: postData.text, bodyAvailable: true, formContentType: mediaType };
         }
 
         try {
@@ -406,12 +406,17 @@ function generatePowerShellCode(data) {
         lines.push('# Captured Graph proxy requests often require the originating admin page headers.');
     }
 
+    if (data.formContentType === 'multipart/form-data') {
+        lines.push('# Request replay unavailable: multipart/form-data is unsupported.');
+        return lines.join('\n');
+    }
+
     if (data.body !== null && data.body !== undefined) {
         lines.push('$Body = @\'');
         lines.push(typeof data.body === 'string' ? data.body : JSON.stringify(data.body, null, 2));
         lines.push('\'@');
-        const contentTypeArgument = data.formContentType
-            ? ` -ContentType ${formatPowerShellValue(data.formContentType)}`
+        const contentTypeArgument = data.formContentType === 'application/x-www-form-urlencoded'
+            ? " -ContentType 'application/x-www-form-urlencoded'"
             : '';
         lines.push(`${commandPrefix}${contentTypeArgument} -Body $Body`);
     } else {
