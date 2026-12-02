@@ -60,38 +60,36 @@ function processRequest(request) {
         });
     }
 
-    chrome.runtime.sendMessage(
-        { type: 'GET_REQUEST_BODY', url: request.request.url },
-        (response) => {
-            let body = null;
-            if (response && response.success && response.body) {
-                try {
-                    body = JSON.parse(response.body);
-                } catch (error) {
-                    body = response.body;
-                }
-            }
-
-            const requestData = {
-                method: request.request.method,
-                url: request.request.url,
-                path: getDisplayPath(request.request.url),
-                headers,
-                body,
-                timestamp: new Date().toISOString(),
-                routeParams: {}
-            };
-
-            const mapping = findCmdletMatch(requestData);
-            requestData.cmdlet = mapping.cmdlet;
-            requestData.parameters = mapping.parameters;
-            requestData.switchParameters = mapping.switchParameters;
-            requestData.routeParams = mapping.routeParams;
-
-            capturedRequests.push(requestData);
-            addRequestToUI(requestData);
+    const bodyText = request.request.postData?.text;
+    const bodyAvailable = typeof bodyText === 'string';
+    let body = null;
+    if (bodyAvailable) {
+        try {
+            body = JSON.parse(bodyText);
+        } catch {
+            body = bodyText;
         }
-    );
+    }
+
+    const requestData = {
+        method: request.request.method,
+        url: request.request.url,
+        path: getDisplayPath(request.request.url),
+        headers,
+        body,
+        bodyAvailable,
+        timestamp: new Date().toISOString(),
+        routeParams: {}
+    };
+
+    const mapping = findCmdletMatch(requestData);
+    requestData.cmdlet = mapping.cmdlet;
+    requestData.parameters = mapping.parameters;
+    requestData.switchParameters = mapping.switchParameters;
+    requestData.routeParams = mapping.routeParams;
+
+    capturedRequests.push(requestData);
+    addRequestToUI(requestData);
 }
 
 function getDisplayPath(requestUrl) {
@@ -319,14 +317,14 @@ function addRequestToUI(data) {
     details.appendChild(timestampDiv);
     details.appendChild(urlDiv);
 
-    if (data.body) {
-        const bodyDiv = document.createElement('div');
-        bodyDiv.style.marginTop = '5px';
-        bodyDiv.style.color = '#6a9955';
-        bodyDiv.style.whiteSpace = 'pre-wrap';
-        bodyDiv.textContent = `# Request Payload: ${typeof data.body === 'string' ? data.body : JSON.stringify(data.body, null, 2)}`;
-        details.appendChild(bodyDiv);
-    }
+    const bodyDiv = document.createElement('div');
+    bodyDiv.style.marginTop = '5px';
+    bodyDiv.style.color = '#6a9955';
+    bodyDiv.style.whiteSpace = 'pre-wrap';
+    bodyDiv.textContent = data.bodyAvailable
+        ? `# Request Payload: ${typeof data.body === 'string' ? data.body : JSON.stringify(data.body, null, 2)}`
+        : '# Request Payload unavailable';
+    details.appendChild(bodyDiv);
 
     summary.addEventListener('click', () => {
         details.classList.toggle('open');
