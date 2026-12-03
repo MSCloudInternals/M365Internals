@@ -62,8 +62,17 @@
             $groupLookup[$definition.Name] = $definition
         }
 
+        $filterByName = -not [string]::IsNullOrWhiteSpace($CmdletName)
         $entries = foreach ($command in @($module.ExportedCommands.Values | Where-Object CommandType -eq 'Function')) {
+            if ($filterByName -and $command.Name -notlike $CmdletName) {
+                continue
+            }
+
             $groupName = Get-M365AdminCommandCatalogGroupName -CmdletName $command.Name
+            if ($Group -ne 'All' -and $groupName -ne $Group) {
+                continue
+            }
+
             $groupDefinition = $groupLookup[$groupName]
             $help = Get-Help -Name $command.Name -ErrorAction SilentlyContinue
 
@@ -80,14 +89,6 @@
 
             $entry = Add-M365TypeName -InputObject $entry -TypeName 'M365Admin.CommandCatalog.Entry'
             $entry
-        }
-
-        if ($Group -ne 'All') {
-            $entries = @($entries | Where-Object GroupKey -eq $Group)
-        }
-
-        if (-not [string]::IsNullOrWhiteSpace($CmdletName)) {
-            $entries = @($entries | Where-Object Cmdlet -like $CmdletName)
         }
 
         $orderedEntries = foreach ($groupDefinition in @($groupDefinitions | Sort-Object Order)) {

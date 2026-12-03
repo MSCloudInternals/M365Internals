@@ -22,6 +22,7 @@
             display: flex;
             gap: 10px;
             align-items: center;
+            flex-wrap: wrap;
             position: sticky;
             top: 0;
             z-index: 100;
@@ -30,7 +31,7 @@
         h1 {
             margin: 0;
             font-size: 14px;
-            color: #007acc;
+            color: #9cdcfe;
             margin-right: auto;
         }
 
@@ -38,7 +39,8 @@
             background-color: #0e639c;
             color: white;
             border: none;
-            padding: 5px 10px;
+            padding: 6px 10px;
+            min-height: 24px;
             cursor: pointer;
             font-size: 11px;
         }
@@ -64,6 +66,29 @@
             background-color: #d16969;
         }
 
+        button:focus-visible {
+            outline: 2px solid #9cdcfe;
+            outline-offset: 2px;
+        }
+
+        button:disabled {
+            cursor: default;
+            opacity: 0.6;
+        }
+
+        #capture-state {
+            margin: 8px 10px 0;
+        }
+
+        #action-status {
+            flex: 0 0 100%;
+            margin: 0;
+        }
+
+        #action-status:empty {
+            position: absolute;
+        }
+
         #request-list {
             padding: 10px;
             display: flex;
@@ -85,13 +110,30 @@
             align-items: center;
         }
 
-        .request-summary:hover {
+        button.request-summary {
+            background-color: transparent;
+            width: 100%;
+            text-align: left;
+            color: inherit;
+            font: inherit;
+        }
+
+        button.request-summary::before {
+            content: '›';
+            color: #cccccc;
+        }
+
+        button.request-summary[aria-expanded="true"]::before {
+            content: '⌄';
+        }
+
+        button.request-summary:hover {
             background-color: #3e3e42;
         }
 
         .method {
             font-weight: bold;
-            width: 50px;
+            flex: 0 0 50px;
         }
 
         .method.GET {
@@ -113,11 +155,13 @@
         .cmdlet {
             color: #dcdcaa;
             font-family: 'Consolas', 'Courier New', monospace;
-            flex-grow: 1;
+            flex: 1 1 auto;
+            overflow-wrap: anywhere;
         }
 
         .url {
-            color: #808080;
+            color: #b3b3b3;
+            min-width: 0;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -131,7 +175,7 @@
             display: none;
             font-family: 'Consolas', 'Courier New', monospace;
             white-space: pre-wrap;
-            word-break: break-all;
+            overflow-wrap: anywhere;
         }
 
         .details.open {
@@ -169,8 +213,8 @@
 <body>
     <header>
         <h1>M365Ray</h1>
-        <button id="clear-btn" class="secondary">Clear</button>
-        <button id="save-btn">Save Script (.ps1)</button>
+        <button id="clear-btn" class="secondary" disabled>Clear requests</button>
+        <button id="save-btn" disabled>Save script</button>
         <div id="danger-zone-wrapper">
             <button id="danger-zone-toggle" class="secondary">⚠
                 Danger Zone</button>
@@ -182,7 +226,9 @@
                 <button id="copy-routekey-btn" class="warning" title="Warning: Sensitive Data">Copy x-portal-routekey</button>
             </div>
         </div>
+        <p id="action-status" role="status"></p>
     </header>
+    <p id="capture-state">Loading request filters…</p>
     <div id="request-list"></div>
     <script src="browserShim.js"></script>
     <script src="panel.js"></script>

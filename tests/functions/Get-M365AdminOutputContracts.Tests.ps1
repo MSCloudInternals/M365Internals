@@ -13,6 +13,35 @@
     }
 }
 
+InModuleScope M365Internals {
+    Describe 'ConvertTo-M365AdminResult field projection' {
+        It 'retains payload fields that collide with metadata and existing aliases' -ForEach @(
+            @{ UseDictionary = $false }
+            @{ UseDictionary = $true }
+        ) {
+            $fields = [ordered]@{
+                ItemName = 'Provider item'
+                ItemNameData = 'Provider alias'
+                RawData = 'Provider value'
+                RawDataData = 'Provider raw alias'
+            }
+            $payload = $fields
+            if (-not $UseDictionary) {
+                $payload = [pscustomobject]$fields
+            }
+
+            $result = ConvertTo-M365AdminResult -InputObject $payload -TypeName 'M365Admin.Test' -Category 'Fixture' -ItemName 'Wrapper item'
+
+            $result.ItemName | Should -Be 'Wrapper item'
+            $result.ItemNameData | Should -Be 'Provider alias'
+            $result.ItemNameDataData | Should -Be 'Provider item'
+            $result.RawDataData | Should -Be 'Provider raw alias'
+            $result.RawDataDataData | Should -Be 'Provider value'
+            [object]::ReferenceEquals($result.RawData, $payload) | Should -BeTrue
+        }
+    }
+}
+
 Describe 'Get-M365AdminPartnerRelationship output contracts' {
     BeforeEach {
         Mock -ModuleName M365Internals Get-M365AdminPortalData {

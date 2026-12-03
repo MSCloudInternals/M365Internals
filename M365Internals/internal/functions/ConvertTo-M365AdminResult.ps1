@@ -81,30 +81,44 @@
 
         if ($PSBoundParameters.ContainsKey('AdditionalProperties') -and $null -ne $AdditionalProperties) {
             foreach ($entry in @($AdditionalProperties.GetEnumerator())) {
-                if (-not $properties.Contains($entry.Key)) {
+                if ($entry.Key -ne 'RawData' -and -not $properties.Contains($entry.Key)) {
                     $properties[$entry.Key] = $entry.Value
                 }
             }
         }
 
         $mergedPayload = $false
+        $payloadEntries = @()
         if ($InputObject -is [System.Collections.IDictionary]) {
-            foreach ($entry in @($InputObject.GetEnumerator())) {
-                $propertyName = if ($properties.Contains($entry.Key)) { '{0}Data' -f $entry.Key } else { $entry.Key }
-                $properties[$propertyName] = $entry.Value
-            }
-
+            $payloadEntries = @($InputObject.GetEnumerator())
             $mergedPayload = $true
         }
         else {
             $noteProperties = @($InputObject.PSObject.Properties | Where-Object MemberType -eq 'NoteProperty')
             if (($InputObject -is [pscustomobject]) -or ($noteProperties.Count -gt 0)) {
-                foreach ($property in @($InputObject.PSObject.Properties | Where-Object MemberType -in @('NoteProperty', 'Property'))) {
-                    $propertyName = if ($properties.Contains($property.Name)) { '{0}Data' -f $property.Name } else { $property.Name }
-                    $properties[$propertyName] = $property.Value
+                $payloadEntries = @(foreach ($property in $InputObject.PSObject.Properties | Where-Object MemberType -in @('NoteProperty', 'Property')) {
+                    [pscustomobject]@{ Key = $property.Name; Value = $property.Value }
+                })
+                $mergedPayload = $true
+            }
+        }
+
+        if ($payloadEntries.Count -gt 0) {
+            $payloadNames = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            foreach ($entry in $payloadEntries) {
+                $null = $payloadNames.Add([string]$entry.Key)
+            }
+
+            foreach ($entry in $payloadEntries) {
+                $propertyName = $entry.Key
+                if ($propertyName -eq 'RawData' -or $properties.Contains($propertyName)) {
+                    # Reserve original payload names so a generated alias cannot replace a later field.
+                    do {
+                        $propertyName = '{0}Data' -f $propertyName
+                    } while ($payloadNames.Contains($propertyName) -or $properties.Contains($propertyName))
                 }
 
-                $mergedPayload = $true
+                $properties[$propertyName] = $entry.Value
             }
         }
 

@@ -50,7 +50,12 @@ test('lists schemas without importing modules or starting sign-in', async (t) =>
   assert.deepEqual((await call(client, 'm365_status')).structuredContent, {
     connected: false, accountVerification: 'Unknown', resourceTenantVerification: 'Unknown',
   });
-  assert.equal((await call(client, 'm365_domains')).isError, true);
+  const disconnected = await call(client, 'm365_domains');
+  assert.equal(disconnected.isError, true);
+  assert.deepEqual(JSON.parse(disconnected.content[0].text), {
+    code: 'not_connected',
+    message: 'Call m365_connect before reading tenant data, then retry the read.',
+  });
 });
 
 test('isolates services, opaque cursors, failed reconnects and session drift over stdio', async (t) => {
@@ -85,7 +90,10 @@ test('isolates services, opaque cursors, failed reconnects and session drift ove
   const continuation = { cursor: first.nextCursor };
   const incomplete = await call(client, 'purview_audit_history', continuation);
   assert.equal(incomplete.isError, true);
-  assert.equal(JSON.parse(incomplete.content[0].text).code, 'response_invalid');
+  assert.deepEqual(JSON.parse(incomplete.content[0].text), {
+    code: 'response_invalid',
+    message: 'The audit page was incomplete. Retry the same cursor while the connection remains active.',
+  });
   const retry = await call(client, 'purview_audit_history', continuation);
   assert.ok(!retry.isError, JSON.stringify(retry.content));
   const next = retry.structuredContent;

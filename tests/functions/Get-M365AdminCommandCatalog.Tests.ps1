@@ -18,4 +18,14 @@
         $result[0].GroupKey | Should -Be 'OrgSettingsAndWorkloads'
         $result[0].Cmdlets.Cmdlet | Should -Contain 'Get-M365AdminAppSetting'
     }
+
+    It 'loads help only for commands that match both filters' {
+        Mock -ModuleName M365Internals Get-Help { [pscustomobject]@{ Synopsis = 'Fixture help' } }
+
+        $result = @(Get-M365AdminCommandCatalog -Group PlatformAndUtilities -CmdletName 'Get-M365AdminCommandCatalog')
+        $result | Should -HaveCount 1
+        $result[0].Synopsis | Should -Be 'Fixture help'
+        Should -Invoke -ModuleName M365Internals Get-Help -Times 1 -Exactly
+        Should -Invoke -ModuleName M365Internals Get-Help -Times 1 -Exactly -ParameterFilter { $Name -eq 'Get-M365AdminCommandCatalog' }
+    }
 }

@@ -16,9 +16,16 @@ function element() {
     return {
         children: [],
         style: {},
-        dataset: {},
+        attributes: {},
+        listeners: {},
         appendChild(child) { this.children.push(child); },
-        addEventListener() {}
+        setAttribute(name, value) { this.attributes[name] = value; },
+        addEventListener(name, listener) { this.listeners[name] = listener; },
+        classList: { toggle: () => true },
+        focus() { this.focused = true; },
+        select() {},
+        remove() {},
+        set innerHTML(value) { this.children = []; }
     };
 }
 
@@ -74,11 +81,23 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
         function panel(tabId) {
             const list = element();
             const onRequestFinished = event();
+            const controls = new Map([['request-list', list]]);
+            const copied = [];
+            const clipboard = { allowed: true };
             run('panel.js', {
                 ...browserGlobals({ ...api, devtools: { inspectedWindow: { tabId }, network: { onRequestFinished } } }),
                 fetch: fetchFile,
+                navigator: { clipboard: { async writeText(text) {
+                    if (!clipboard.allowed) throw new Error('Synthetic clipboard denial');
+                    copied.push(text);
+                } } },
                 document: {
-                    getElementById: (id) => id === 'request-list' ? list : element(),
+                    body: element(),
+                    execCommand: () => false,
+                    getElementById(id) {
+                        if (!controls.has(id)) controls.set(id, element());
+                        return controls.get(id);
+                    },
                     createElement: element
                 }
             });
@@ -86,6 +105,10 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
             const finishRequest = (request) => onRequestFinished.emit({ request });
             return {
                 finishRequest,
+                controls,
+                list,
+                copied,
+                clipboard,
                 finish(url, postData) {
                     finishRequest({ url, method: 'POST', postData });
                 },
@@ -102,6 +125,9 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
         const otherTab = panel(20);
         await new Promise(setImmediate);
 
+        assert.match(firstTab.controls.get('capture-state').textContent, /No requests captured yet/);
+        assert.equal(firstTab.controls.get('clear-btn').disabled, true);
+        assert.equal(firstTab.controls.get('save-btn').disabled, true);
         const url = 'https://admin.cloud.microsoft/admin/api/synthetic';
         const start = (requestId, tabId) => onBeforeRequest.emit({
             url, method: 'POST', requestId, tabId, requestBody: { formData: { requestId: [requestId] } }
@@ -113,6 +139,29 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
             assert.equal(Object.hasOwn(reply, 'body'), false);
         }
         await assertUnavailable();
+        const uxTab = panel(30);
+        await new Promise(setImmediate);
+        uxTab.finish(url, { text: 'synthetic body' });
+        assert.equal(uxTab.controls.get('capture-state').textContent, '1 captured request');
+        assert.equal(uxTab.controls.get('save-btn').disabled, false);
+        const [summary, details] = uxTab.list.children[1].children;
+        assert.equal(summary.type, 'button');
+        assert.equal(summary.attributes['aria-expanded'], 'false');
+        summary.listeners.click();
+        assert.equal(summary.attributes['aria-expanded'], 'true');
+        details.children[0].listeners.click({ stopPropagation() {} });
+        await new Promise(setImmediate);
+        assert.equal(uxTab.copied.length, 1);
+        assert.equal(uxTab.controls.get('action-status').textContent, 'Copied to clipboard.');
+        uxTab.clipboard.allowed = false;
+        details.children[0].listeners.click({ stopPropagation() {} });
+        await new Promise(setImmediate);
+        assert.equal(uxTab.copied.length, 1);
+        assert.match(uxTab.controls.get('action-status').textContent, /^Could not copy\./);
+        uxTab.controls.get('clear-btn').listeners.click();
+        assert.equal(uxTab.controls.get('action-status').textContent, 'Requests cleared.');
+        assert.equal(uxTab.controls.get('save-btn').disabled, true);
+        assert.equal(uxTab.controls.get('capture-state').focused, true);
         start('first', 10);
         start('second', 10);
         start('other', 20);
@@ -150,6 +199,7 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
             '# Request Payload unavailable'
         ]);
         assert.doesNotMatch(firstTab.scripts().at(-1), / -Body /);
+        assert.match(firstTab.scripts().at(-1), /Check whether this command needs a body/);
         assert.deepEqual(otherTab.rows(), [
             '# Request Payload: other tab',
             '# Request Payload unavailable'
@@ -215,6 +265,7 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
         for (const index of [6, 8, 9, 10]) {
             assert.match(scripts[index], /Request replay unavailable: multipart\/form-data is unsupported\./);
             assert.doesNotMatch(scripts[index], /^Invoke-M365AdminRestMethod\b/m);
+            assert.equal(formTab.list.children[index + 1].children[1].children[0].disabled, true);
         }
         assert.equal(messageCount, 2, 'form rows never request a URL-based fallback');
 
