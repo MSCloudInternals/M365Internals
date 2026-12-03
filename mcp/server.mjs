@@ -252,9 +252,15 @@ function success(data) {
   return { content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data };
 }
 
-function failure(error) {
+function failure(error, { product, operation, args } = {}) {
   const code = Object.hasOwn(messages, error?.message) ? error.message : 'request_failed';
-  return { isError: true, content: [{ type: 'text', text: JSON.stringify({ code, message: messages[code] }) }] };
+  let message = messages[code];
+  if (code === 'not_connected' && product) {
+    message = `Call ${product}_connect before reading tenant data, then retry the read.`;
+  } else if (code === 'response_invalid' && operation === 'audit_history' && args?.cursor) {
+    message = 'The audit page was incomplete. Retry the same cursor while the connection remains active.';
+  }
+  return { isError: true, content: [{ type: 'text', text: JSON.stringify({ code, message }) }] };
 }
 
 export function createServer(settings = configuration(), makeWorker = (product, config) => new Worker(product, config)) {
@@ -279,7 +285,7 @@ export function createServer(settings = configuration(), makeWorker = (product, 
         try {
           return success(await process(args, signal));
         } catch (error) {
-          return failure(error);
+          return failure(error, { product, operation, args });
         } finally {
           slot.busy = false;
         }

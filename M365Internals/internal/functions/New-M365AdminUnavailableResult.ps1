@@ -124,15 +124,18 @@ function New-M365AdminUnavailableResultFromError {
         $reason = $DefaultReason
         $suggestedAction = 'Retry later or inspect the Error field for the request failure summary.'
 
-        if (-not [string]::IsNullOrWhiteSpace($ErrorMessage) -and $ErrorMessage -match '\b(?<StatusCode>400|401|403|404|409|429|500|503)\b') {
-            $httpStatusCode = [int]$Matches.StatusCode
+        if (-not [string]::IsNullOrWhiteSpace($ErrorMessage)) {
+            $safeDetail = Get-M365SafeFailureDetail -Message $ErrorMessage
+            if ($safeDetail -match '^HTTP (?<StatusCode>[45][0-9]{2}) \(') {
+                $httpStatusCode = [int]$Matches.StatusCode
+            }
         }
 
         switch ($httpStatusCode) {
             400 {
                 $description = "This $Area is not currently available in the tenant. The backing workload may not be licensed, provisioned, or enabled yet."
                 $reason = 'ProvisioningOrLicensing'
-                $suggestedAction = 'Confirm the tenant has the required product license or add-on, open the workload in the admin center to complete first-run provisioning if needed, and then retry.'
+                $suggestedAction = 'Check the request parameters and the workload license or availability for this tenant before retrying.'
             }
             401 {
                 $description = "This $Area is not currently available to the signed-in admin session. The session may need to be refreshed before this workload can be accessed."
@@ -148,6 +151,16 @@ function New-M365AdminUnavailableResultFromError {
                 $description = "This $Area is not currently exposed in the tenant. The backing workload may not be provisioned, licensed, or applicable to the current tenant configuration."
                 $reason = 'ProvisioningOrLicensing'
                 $suggestedAction = 'Verify the workload is licensed and initialized for the tenant, then retry after the service is fully provisioned.'
+            }
+            409 {
+                $description = "This $Area request conflicts with the current state of the resource."
+                $reason = 'Conflict'
+                $suggestedAction = 'Refresh the resource state before deciding whether to retry.'
+            }
+            415 {
+                $description = "This $Area request used a content type or body format that the endpoint did not accept."
+                $reason = 'UnsupportedMediaType'
+                $suggestedAction = 'Check the content type and body format required by this endpoint before retrying.'
             }
             429 {
                 $description = "This $Area is temporarily unavailable because the admin center is throttling requests."

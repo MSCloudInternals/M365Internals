@@ -3,6 +3,11 @@ const capturedRequests = [];
 const compiledMappingCache = new Map();
 const fallbackCmdlet = 'Invoke-M365AdminRestMethod';
 let trackedPrefixes = null;
+let captureFiltersFailed = false;
+const captureState = document.getElementById('capture-state');
+const actionStatus = document.getElementById('action-status');
+const clearButton = document.getElementById('clear-btn');
+const saveButton = document.getElementById('save-btn');
 
 fetch('CmdletApiMapping.json')
     .then((response) => response.json())
@@ -14,9 +19,17 @@ fetch('CmdletApiMapping.json')
 fetch('TrackedRequestPrefixes.json')
     .then((response) => response.json())
     .then((data) => {
-        trackedPrefixes = Array.isArray(data) ? data : [];
+        if (!Array.isArray(data) || data.length === 0) {
+            throw new Error('No request filters were found.');
+        }
+        trackedPrefixes = data;
+        updateCaptureState();
     })
-    .catch((error) => console.error('Failed to load tracked request prefixes', error));
+    .catch((error) => {
+        captureFiltersFailed = true;
+        updateCaptureState();
+        console.error('Failed to load tracked request prefixes', error);
+    });
 
 addDisclaimerToUI();
 registerCookieCopyButton('copy-rootauth-btn', 'RootAuthToken', 'Copy RootAuthToken');
@@ -305,8 +318,10 @@ function addRequestToUI(data) {
     const item = document.createElement('div');
     item.className = 'request-item';
 
-    const summary = document.createElement('div');
+    const summary = document.createElement('button');
+    summary.type = 'button';
     summary.className = 'request-summary';
+    summary.setAttribute('aria-expanded', 'false');
 
     const methodSpan = document.createElement('span');
     methodSpan.className = `method ${data.method}`;
@@ -327,10 +342,12 @@ function addRequestToUI(data) {
     details.className = 'details';
 
     const psCode = generatePowerShellCode(data);
+    const canCopy = data.cmdlet !== fallbackCmdlet || data.formContentType !== 'multipart/form-data';
 
     const copyBtn = document.createElement('button');
     copyBtn.className = 'copy-btn';
-    copyBtn.textContent = 'Copy Code';
+    copyBtn.textContent = 'Copy PowerShell';
+    copyBtn.disabled = !canCopy;
 
     const codeDiv = document.createElement('div');
     codeDiv.style.marginBottom = '10px';
@@ -357,21 +374,24 @@ function addRequestToUI(data) {
     bodyDiv.style.whiteSpace = 'pre-wrap';
     bodyDiv.textContent = data.bodyAvailable
         ? `# Request Payload: ${typeof data.body === 'string' ? data.body : JSON.stringify(data.body, null, 2)}`
-        : '# Request Payload unavailable';
+        : ['GET', 'HEAD'].includes(data.method)
+            ? '# No request body captured'
+            : '# Request Payload unavailable';
     details.appendChild(bodyDiv);
 
     summary.addEventListener('click', () => {
-        details.classList.toggle('open');
+        summary.setAttribute('aria-expanded', String(details.classList.toggle('open')));
     });
 
     copyBtn.addEventListener('click', (event) => {
         event.stopPropagation();
-        copyToClipboard(psCode, copyBtn);
+        copyToClipboard(psCode, 'select and copy the PowerShell text manually.');
     });
 
     item.appendChild(summary);
     item.appendChild(details);
     list.appendChild(item);
+    updateCaptureState();
 }
 
 function generatePowerShellCode(data) {
@@ -426,6 +446,9 @@ function generatePowerShellCode(data) {
             : '';
         lines.push(`${commandPrefix}${contentTypeArgument} -Body $Body`);
     } else {
+        if (!['GET', 'HEAD'].includes(data.method)) {
+            lines.push('# No request body was captured. Check whether this command needs a body.');
+        }
         lines.push(commandPrefix);
     }
 
@@ -483,13 +506,30 @@ function addDisclaimerToUI() {
     }
 }
 
-document.getElementById('clear-btn').addEventListener('click', () => {
+function updateCaptureState() {
+    const count = capturedRequests.length;
+    clearButton.disabled = count === 0;
+    saveButton.disabled = count === 0;
+    if (captureFiltersFailed) {
+        captureState.textContent = 'Request filters could not load. Close and reopen DevTools to try again.';
+    } else if (count > 0) {
+        captureState.textContent = `${count} captured request${count === 1 ? '' : 's'}`;
+    } else {
+        captureState.textContent = 'No requests captured yet. Use the Microsoft 365 admin center in the inspected tab.';
+    }
+}
+
+clearButton.addEventListener('click', () => {
     capturedRequests.length = 0;
     document.getElementById('request-list').innerHTML = '';
     addDisclaimerToUI();
+    updateCaptureState();
+    actionStatus.textContent = 'Requests cleared.';
+    captureState.tabIndex = -1;
+    captureState.focus();
 });
 
-document.getElementById('save-btn').addEventListener('click', () => {
+saveButton.addEventListener('click', () => {
     let scriptContent = '# M365Ray Generated Script\n';
     scriptContent += '# Best-effort mapping based on the current M365Internals cmdlet catalog.\n';
     scriptContent += '# Review the generated code and authentication context before running it.\n\n';
@@ -505,6 +545,7 @@ document.getElementById('save-btn').addEventListener('click', () => {
     anchor.download = 'M365Ray-Script.ps1.txt';
     anchor.click();
     URL.revokeObjectURL(url);
+    actionStatus.textContent = 'Script download started.';
 });
 
 document.getElementById('danger-zone-toggle').addEventListener('click', (event) => {
@@ -557,7 +598,7 @@ function addDangerZoneInfoToUI() {
     copyBtn.textContent = 'Copy Code';
     copyBtn.addEventListener('click', (event) => {
         event.stopPropagation();
-        copyToClipboard(codeBlock.textContent, copyBtn);
+        copyToClipboard(codeBlock.textContent, 'select and copy the PowerShell text manually.');
     });
 
     details.appendChild(copyBtn);
@@ -578,48 +619,46 @@ function registerCookieCopyButton(buttonId, cookieName, defaultLabel) {
         return;
     }
 
-    button.dataset.defaultLabel = defaultLabel;
-    button.addEventListener('click', (event) => {
+    button.addEventListener('click', () => {
         chrome.runtime.sendMessage({ type: 'GET_COOKIE', cookieName }, (response) => {
             if (response && response.success) {
-                copyToClipboard(response.value, event.currentTarget, true);
+                copyToClipboard(response.value, 'try copying again from the panel.');
             } else {
-                showTemporaryLabel(event.currentTarget, 'Not Found', defaultLabel, 2000);
+                actionStatus.textContent = `${defaultLabel.replace(/^Copy /, '')} was unavailable.`;
             }
         });
     });
 }
 
-function copyToClipboard(text, button, isSensitive = false) {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(() => {
-            showTemporaryLabel(button, isSensitive ? 'Copied Securely' : 'Copied', button.dataset.defaultLabel || button.textContent, 2000);
-        }).catch(() => {
-            fallbackCopyToClipboard(text, button, isSensitive);
-        });
+async function copyToClipboard(text, recovery) {
+    try {
+        if (!navigator.clipboard?.writeText) {
+            throw new Error('Clipboard API unavailable.');
+        }
+        await navigator.clipboard.writeText(text);
+        actionStatus.textContent = 'Copied to clipboard.';
         return;
+    } catch {
+        // Some DevTools contexts require the legacy clipboard API.
     }
 
-    fallbackCopyToClipboard(text, button, isSensitive);
-}
-
-function fallbackCopyToClipboard(text, button, isSensitive) {
+    const previousFocus = document.activeElement;
     const textArea = document.createElement('textarea');
     textArea.value = text;
+    textArea.readOnly = true;
+    textArea.style.position = 'fixed';
+    textArea.style.opacity = '0';
     document.body.appendChild(textArea);
-    textArea.select();
-    document.execCommand('copy');
-    document.body.removeChild(textArea);
-    showTemporaryLabel(button, isSensitive ? 'Copied Securely' : 'Copied', button.dataset.defaultLabel || button.textContent, 2000);
-}
-
-function showTemporaryLabel(button, temporaryLabel, defaultLabel, timeout) {
-    if (!button.dataset.defaultLabel) {
-        button.dataset.defaultLabel = defaultLabel;
+    let copied = false;
+    try {
+        textArea.select();
+        copied = document.execCommand('copy');
+    } catch {
+        // Report rejection or an unsupported command as a failed copy.
+    } finally {
+        textArea.remove();
+        previousFocus?.focus();
     }
 
-    button.textContent = temporaryLabel;
-    setTimeout(() => {
-        button.textContent = button.dataset.defaultLabel;
-    }, timeout);
+    actionStatus.textContent = copied ? 'Copied to clipboard.' : `Could not copy. Please ${recovery}`;
 }

@@ -82,6 +82,21 @@ InModuleScope M365Internals {
             $result.SuggestedAction | Should -Match 'retry'
         }
 
+        It 'distinguishes unsupported request content from tenant availability' {
+            $result = New-M365AdminUnavailableResultFromError -Name 'Test' -Area 'settings' -ErrorMessage 'HTTP 415 (UnsupportedMediaType). synthetic-provider-canary'
+            $result.HttpStatusCode | Should -Be 415
+            $result.Reason | Should -Be 'UnsupportedMediaType'
+            $result.SuggestedAction | Should -Match 'content type'
+            $result.Error | Should -Be 'HTTP 415 (UnsupportedMediaType).'
+        }
+
+        It 'does not classify unrelated numbers as HTTP statuses' {
+            $result = New-M365AdminUnavailableResultFromError -Name 'Test' -Area 'settings' -ErrorMessage 'Configuration item 429 was missing.'
+            $result.HttpStatusCode | Should -BeNullOrEmpty
+            $result.Reason | Should -Be 'TenantSpecific'
+            $result.Error | Should -Be 'No HTTP status was available.'
+        }
+
         It 'returns no parsed payload for an empty HTTP 204 response' {
             Mock Invoke-WebRequest {
                 [pscustomobject]@{ StatusCode = 204; Content = [byte[]]::new(0) }

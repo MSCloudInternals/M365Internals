@@ -34,7 +34,13 @@ Use Node.js 20 or later and PowerShell 7.6 or later. Run `npm ci` here. Configur
 | `MSCI_M365_TENANT`, `MSCI_PURVIEW_TENANT` | Optional expected tenant GUID. Each provider checks it against its verified route. |
 | `MSCI_PWSH` | PowerShell executable or absolute executable path. Defaults to `pwsh`. |
 
-Call `m365_connect` or `purview_connect` before reads. Listing tools and reading connection status require no sign-in. A failed reconnect preserves the old worker. Successful reconnect, disconnect and interrupted worker operations discard the affected worker's local state. Keep the two browser profiles separate if using browser sign-in for both.
+### First read
+
+1. Call `m365_status` or `purview_status` to check the provider. Listing tools and checking status do not sign you in.
+2. Call the corresponding `m365_connect` or `purview_connect`. Check that the returned status is connected and both identity verdicts are `Verified`.
+3. Try `m365_domains` with `{"limit": 1}`, or `purview_device_health` with `{}`. If the result is `not_connected`, connect the same provider and retry.
+
+A failed reconnect preserves the old worker. Successful reconnect, disconnect and interrupted worker operations discard the affected worker's local state. Keep the two browser profiles separate if using browser sign-in for both.
 
 ## Tools
 
@@ -49,7 +55,7 @@ Call `m365_connect` or `purview_connect` before reads. Listing tools and reading
 | `purview_audit_history` | Existing job metadata, up to 25 per page. |
 | `purview_ediscovery_cases` | Case ID, name, status and type, up to 25. |
 
-For audit history, provide an optional `limit` on the first call. If the result has a `nextCursor`, pass it alone as `cursor` on the next call. Each cursor is local to one verified worker and expires after ten minutes. The service's continuation value remains in the worker.
+For audit history, provide an optional `limit` on the first call. If the result has a `nextCursor`, pass it alone as `cursor` on the next call. If a continued read returns `response_invalid`, retry the same cursor while the connection remains active. If it returns `cursor_expired`, start again without a cursor. Each cursor is local to one verified worker and expires after ten minutes. The service's continuation value remains in the worker.
 
 ## Verify
 

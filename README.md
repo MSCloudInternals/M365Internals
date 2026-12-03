@@ -4,6 +4,8 @@
 
 Welcome to M365Internals, the unofficial PowerShell module to interact with the Microsoft 365 admin center. The module provides direct access to the same portal-backed APIs used by `admin.cloud.microsoft`, so you can script and automate tenant, settings, search, Viva, reporting, navigation, and related admin-center data.
 
+Start with [installation](#installation) and [your first read](#first-read), or see the [MCP client setup](mcp/README.md) for stdio clients.
+
 ## Description
 
 M365Internals is a PowerShell module that provides direct access to Microsoft 365 admin center portal APIs. It enables automation and scripting capabilities for managing and querying Microsoft 365 admin resources including tenant configuration, company settings, domains, groups, recommendations, reporting, search, security settings, and related portal metadata.
@@ -325,6 +327,29 @@ See the [roadmap](docs/roadmap.md) and the [maintainer validation handoff](docs/
 The [local MCP server](mcp/README.md) exposes verified, read-only M365 and Purview tools over stdio.
 
 ## Usage
+
+### First read
+
+After importing the module, browse its read commands without signing in.
+
+```powershell
+Get-M365AdminCommandCatalog -Group TenantUsersAndRelationships
+```
+
+Connect with your authorized admin account, then verify the active account and tenant before reading data.
+
+```powershell
+Connect-M365Portal
+$identity = Test-M365PortalIdentity
+if (-not $identity.Connected -or $identity.AccountVerification -ne 'Verified' -or
+    $identity.ResourceTenantVerification -ne 'Verified') {
+    throw 'Reconnect with the intended account and tenant before reading portal data.'
+}
+Get-M365AdminCompanySetting -Name Profile
+```
+
+If you only want to check whether this PowerShell session has a connection, run
+`Get-M365PortalConnectionStatus`. That check does not contact the portal.
 
 ### Authentication notes
 
