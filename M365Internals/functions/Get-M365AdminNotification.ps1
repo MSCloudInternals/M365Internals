@@ -1,4 +1,4 @@
-function Get-M365AdminNotification {
+﻿function Get-M365AdminNotification {
     <#
     .SYNOPSIS
         Retrieves the current user's Microsoft 365 admin notifications.
