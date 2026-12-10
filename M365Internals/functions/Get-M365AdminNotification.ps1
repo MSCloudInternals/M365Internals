@@ -23,7 +23,7 @@
     param ()
 
     process {
-        $response = Invoke-M365PortalRequest -Path '/admin/api/notifications' -Method Get -SingleAttempt -RawResponse
+        $response = Invoke-M365PortalRequest -Path '/admin/api/notifications' -Method Get -SingleAttempt -SkipConnectionRefresh -RawResponse
         return ConvertFrom-Json -InputObject $response.Content -DateKind String -ErrorAction Stop
     }
 }

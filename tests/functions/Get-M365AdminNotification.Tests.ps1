@@ -2,10 +2,11 @@ InModuleScope M365Internals {
     Describe 'Get-M365AdminNotification' {
         BeforeEach {
             $originalSession = $script:m365PortalSession
+            $originalHeaders = $script:m365PortalHeaders
+            $originalConnection = $script:m365PortalConnection
             $script:m365PortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
             $script:m365PortalSession.MaximumRedirection = 5
             $script:m365PortalSession.MaximumRetryCount = 2
-            Mock Update-M365PortalConnectionSettings {}
             Mock Invoke-M365PortalPostLandingBootstrap { throw 'Unexpected portal bootstrap.' }
             Mock Get-M365Cache { throw 'Unexpected cache read.' }
             Mock Set-M365Cache { throw 'Unexpected cache write.' }
@@ -14,6 +15,8 @@ InModuleScope M365Internals {
 
         AfterEach {
             $script:m365PortalSession = $originalSession
+            $script:m365PortalHeaders = $originalHeaders
+            $script:m365PortalConnection = $originalConnection
         }
 
         It 'returns the observed empty-list envelope from one bodyless GET' {
@@ -38,6 +41,33 @@ InModuleScope M365Internals {
             ($null -eq $result[0].PollingFreqInSecs) | Should -BeTrue
             ($null -eq $result[0].MaxPollCount) | Should -BeTrue
             Should -Invoke Invoke-WebRequest -Exactly -Times 1
+        }
+
+        It 'uses stored headers and sends only the snapshot GET when the route cookie is missing' {
+            $portalUri = [uri]'https://admin.cloud.microsoft/'
+            foreach ($name in 'RootAuthToken', 'SPAAuthCookie', 'OIDCAuthCookie') {
+                $script:m365PortalSession.Cookies.Add($portalUri, [System.Net.Cookie]::new($name, 'synthetic-auth-cookie', '/'))
+            }
+            $script:m365PortalSession.Cookies.Add($portalUri, [System.Net.Cookie]::new('s.AjaxSessionKey', 'synthetic-cookie-key', '/'))
+            $script:m365PortalSession.Cookies.Add($portalUri, [System.Net.Cookie]::new('UserLoginRef', '%2Fhomepage', '/'))
+            $script:m365PortalSession.Cookies.Add($portalUri, [System.Net.Cookie]::new('s.UserTenantId', '11111111-1111-1111-1111-111111111111', '/'))
+            $script:m365PortalHeaders = @{ AjaxSessionKey = 'synthetic-stored-key' }
+            Mock Invoke-WebRequest {
+                [pscustomobject]@{
+                    Content = '{"Notifications":[],"ContinuePolling":false,"PollingFreqInSecs":null,"MaxPollCount":null}'
+                }
+            } -ParameterFilter {
+                $Uri -eq 'https://admin.cloud.microsoft/admin/api/notifications' -and
+                $Method -eq 'Get' -and $null -eq $Body
+            }
+
+            $null = Get-M365AdminNotification
+
+            Should -Invoke Invoke-M365PortalPostLandingBootstrap -Exactly -Times 0
+            Should -Invoke Invoke-WebRequest -Exactly -Times 1
+            Should -Invoke Invoke-WebRequest -Exactly -Times 1 -ParameterFilter {
+                $Headers.AjaxSessionKey -eq 'synthetic-stored-key'
+            }
         }
 
         It 'fetches a fresh snapshot per invocation and preserves synthetic unknown fields and polling values' {
@@ -68,10 +98,10 @@ InModuleScope M365Internals {
         It 'surfaces a forbidden response after one attempt and restores the session settings' {
             Mock Invoke-WebRequest {
                 $response = [System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]::Forbidden)
-                throw [Microsoft.PowerShell.Commands.HttpResponseException]::new('Synthetic failure', $response)
+                throw [Microsoft.PowerShell.Commands.HttpResponseException]::new('synthetic-private-provider-message', $response)
             }
 
-            { Get-M365AdminNotification } | Should -Throw '*HTTP 403*'
+            { Get-M365AdminNotification } | Should -Throw 'Portal request failed (Get). HTTP 403 (Forbidden).'
             Should -Invoke Invoke-WebRequest -Exactly -Times 1
             Should -Invoke Invoke-M365PortalPostLandingBootstrap -Exactly -Times 0
             $script:m365PortalSession.MaximumRedirection | Should -Be 5
