@@ -262,6 +262,7 @@ Tenant, user, group, domain, partner, and relationship management surfaces.
 | --- | --- |
 | Get-M365AdminDomain | Retrieve domain inventory, records, DNS health, and dependency data |
 | Get-M365AdminGroup | Retrieve group lists, labels, and group permission payloads |
+| Get-M365AdminIntuneDevice | Retrieves the Intune device list from the Microsoft 365 admin center. |
 | Get-M365AdminPartnerClient | Retrieve delegated partner client data for DAP and GDAP scenarios |
 | Get-M365AdminPartnerRelationship | Retrieve the Settings > Partner relationships payloads |
 | Get-M365AdminTenantRelationship | Retrieve multi-tenant organization and user sync relationship data |

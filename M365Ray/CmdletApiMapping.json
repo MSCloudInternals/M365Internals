@@ -931,5 +931,9 @@
 			"solutions/backupRestore/protectionUnits/microsoft.graph.driveProtectionUnit/$count",
 			"solutions/backupRestore/protectionUnits/microsoft.graph.mailboxProtectionUnit/$count"
 		]
+	},
+	{
+		"Cmdlet": "Get-M365AdminIntuneDevice",
+		"ApiUri": "https://admin.cloud.microsoft/admin/api/Intune/devices"
 	}
 ]
