@@ -94,6 +94,11 @@
   },
   "CmdletMappingOverrides": [
     {
+      "Cmdlet": "Get-M365AdminNotification",
+      "ApiUri": "https://admin.cloud.microsoft/admin/api/notifications",
+      "Method": "GET"
+    },
+    {
       "Cmdlet": "Get-M365AdminEnhancedRestoreStatus",
       "ApiUri": "https://admin.cloud.microsoft/fd/msgraph/beta/$batch",
       "Method": "POST",
