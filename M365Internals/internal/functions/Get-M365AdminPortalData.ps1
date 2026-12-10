@@ -80,7 +80,8 @@
         if (-not $Force -and $currentCacheValue -and $currentCacheValue.NotValidAfter -gt (Get-Date)) {
             Write-Verbose 'Using cached Microsoft 365 admin portal data.'
             if ($PreserveJsonArray -and $currentCacheValue.Value -is [array]) {
-                return ,$currentCacheValue.Value
+                $PSCmdlet.WriteObject($currentCacheValue.Value, $false)
+                return
             }
 
             return $currentCacheValue.Value
@@ -131,7 +132,8 @@
 
         Set-M365Cache -CacheKey $CacheKey -Value $result -TTLMinutes $CacheMinutes | Out-Null
         if ($PreserveJsonArray -and $result -is [array]) {
-            return ,$result
+            $PSCmdlet.WriteObject($result, $false)
+            return
         }
 
         return $result
