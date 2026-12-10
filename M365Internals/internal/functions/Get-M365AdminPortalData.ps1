@@ -31,6 +31,9 @@
     .PARAMETER Force
         Bypasses the cache and forces a fresh retrieval.
 
+    .PARAMETER PreserveJsonArray
+        Preserves a top-level JSON array through the request and cache. Use a dedicated cache key.
+
     .EXAMPLE
         Get-M365AdminPortalData -Path '/admin/api/settings/apps/bookings' -CacheKey 'Example'
 
@@ -62,7 +65,10 @@
         [string]$ContentType,
 
         [Parameter()]
-        [switch]$Force
+        [switch]$Force,
+
+        [Parameter()]
+        [switch]$PreserveJsonArray
     )
 
     begin {
@@ -73,6 +79,10 @@
         $currentCacheValue = Get-M365Cache -CacheKey $CacheKey -ErrorAction SilentlyContinue
         if (-not $Force -and $currentCacheValue -and $currentCacheValue.NotValidAfter -gt (Get-Date)) {
             Write-Verbose 'Using cached Microsoft 365 admin portal data.'
+            if ($PreserveJsonArray -and $currentCacheValue.Value -is [array]) {
+                return ,$currentCacheValue.Value
+            }
+
             return $currentCacheValue.Value
         }
         elseif ($Force) {
@@ -97,6 +107,10 @@
                 Headers = $Headers
             }
 
+            if ($PreserveJsonArray) {
+                $requestParams.PreserveJsonArray = $true
+            }
+
             if ($PSBoundParameters.ContainsKey('Body')) {
                 $requestParams.Body = $Body
             }
@@ -116,6 +130,10 @@
         }
 
         Set-M365Cache -CacheKey $CacheKey -Value $result -TTLMinutes $CacheMinutes | Out-Null
+        if ($PreserveJsonArray -and $result -is [array]) {
+            return ,$result
+        }
+
         return $result
     }
 }

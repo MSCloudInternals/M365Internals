@@ -8,7 +8,7 @@
         context, roles, product data, and dashboard layout.
 
     .PARAMETER Name
-        The user payload to retrieve.
+        The user payload to retrieve. UnlicensedUserCount is available as an explicit selector.
 
     .PARAMETER CardCategory
         The dashboard card category used when retrieving dashboard layout data.
@@ -43,6 +43,11 @@
 
         Retrieves an Azure Resource Manager token and expiry payload from the admin center token broker.
 
+    .EXAMPLE
+        Get-M365AdminUserSetting -Name UnlicensedUserCount -Raw
+
+        Retrieves the bare count of users without assigned licenses.
+
     .OUTPUTS
         Object
         Returns the selected user payload.
@@ -50,7 +55,7 @@
     [CmdletBinding()]
     param (
         [Parameter()]
-        [ValidateSet('All', 'AdministrativeUnits', 'CommonDvPreferences', 'ContextualAlerts', 'CurrentUser', 'DashboardLayout', 'GccTenant', 'ListUsers', 'Products', 'Roles', 'SvInfo', 'TeamsSettingsInfo', 'TokenWithExpiry')]
+        [ValidateSet('All', 'AdministrativeUnits', 'CommonDvPreferences', 'ContextualAlerts', 'CurrentUser', 'DashboardLayout', 'GccTenant', 'ListUsers', 'Products', 'Roles', 'SvInfo', 'TeamsSettingsInfo', 'TokenWithExpiry', 'UnlicensedUserCount')]
         [string]$Name = 'All',
 
         [Parameter()]
@@ -173,6 +178,7 @@
                         'Products' { '/admin/api/users/products' }
                         'SvInfo' { '/admin/api/users/svinfo' }
                         'TeamsSettingsInfo' { '/admin/api/users/teamssettingsinfo' }
+                        'UnlicensedUserCount' { '/admin/api/Users/getunlicenseduserscount' }
                     }
 
                     if ($RequestedName -eq 'DashboardLayout') {
@@ -182,6 +188,10 @@
 
                     $rawResult = Get-M365AdminPortalData -Path $path -CacheKey $cacheKey -Force:$forceRequested
                 }
+            }
+
+            if ($RequestedName -eq 'UnlicensedUserCount') {
+                $additionalProperties.Value = $rawResult
             }
 
             $defaultResult = ConvertTo-M365AdminResult -InputObject $rawResult -TypeName ("M365Admin.UserSetting.{0}" -f $RequestedName) -Category 'User settings' -ItemName $RequestedName -Endpoint $path -AdditionalProperties $additionalProperties

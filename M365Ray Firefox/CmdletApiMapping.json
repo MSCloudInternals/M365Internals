@@ -931,5 +931,24 @@
 			"solutions/backupRestore/protectionUnits/microsoft.graph.driveProtectionUnit/$count",
 			"solutions/backupRestore/protectionUnits/microsoft.graph.mailboxProtectionUnit/$count"
 		]
+	},
+	{
+		"Cmdlet": "Get-M365AdminDomain",
+		"ApiUri": "https://admin.cloud.microsoft/admin/api/Domains/Verified",
+		"Method": "GET",
+		"Parameters": {
+			"Verified": "fixed:true"
+		},
+		"SwitchParameters": [
+			"Verified"
+		]
+	},
+	{
+		"Cmdlet": "Get-M365AdminUserSetting",
+		"ApiUri": "https://admin.cloud.microsoft/admin/api/Users/getunlicenseduserscount",
+		"Method": "GET",
+		"Parameters": {
+			"Name": "fixed:UnlicensedUserCount"
+		}
 	}
 ]

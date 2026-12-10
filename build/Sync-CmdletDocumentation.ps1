@@ -635,7 +635,8 @@ function Initialize-TraceSandbox {
             [hashtable]$Headers,
             [string]$ContentType,
             [string]$CacheKey,
-            [switch]$Force
+            [switch]$Force,
+            [switch]$PreserveJsonArray
         )
 
         return Add-SyncTraceEntry -Path $Path -Uri $Uri -Method $Method -Body $Body -Headers $Headers
