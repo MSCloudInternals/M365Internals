@@ -8,8 +8,8 @@
         session. By default, emits each device's display name, operating system, and
         compliance state. The provider response is cached in memory for up to 15 minutes.
 
-        The endpoint was observed in an authenticated portal session. Standalone
-        authentication and permission requirements are pending live verification.
+        The endpoint was observed in an authenticated portal session. A standalone
+        read passed in the ShareMyLabs lab. Minimum permissions remain unknown.
 
     .PARAMETER Force
         Bypasses the cache and forces a fresh retrieval.
