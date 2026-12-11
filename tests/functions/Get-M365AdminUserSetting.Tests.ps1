@@ -31,6 +31,11 @@
         $result.CurrentUser.PSObject.TypeNames | Should -Contain 'M365Admin.UserSetting.CurrentUser'
         $result.Roles.PSObject.TypeNames | Should -Contain 'M365Admin.UserSetting.Roles'
         $result.TokenWithExpiry.PSObject.TypeNames | Should -Contain 'M365Admin.UserSetting.TokenWithExpiry'
+        $result.PSObject.Properties.Name | Should -Not -Contain 'UnlicensedUserCount'
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 13 -Exactly
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 0 -Exactly -ParameterFilter {
+            $Path -eq '/admin/api/Users/getunlicenseduserscount'
+        }
     }
 
     It 'preserves dashboard layout metadata in typed leaf output' {
