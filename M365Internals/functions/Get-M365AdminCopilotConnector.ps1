@@ -9,7 +9,9 @@
         are enriched with the current user visibility state when the Search vertical settings
         payload is available. Microsoft retired the Statistics endpoint. The Statistics
         selector and bundled Statistics property return an unavailable result without
-        making a Statistics request.
+        making a Statistics request. If the GallerySettings read returns HTTP 500,
+        the Gallery and All views keep their other results and mark GallerySettings
+        unavailable. Selecting GallerySettings directly surfaces the request error.
 
     .PARAMETER Name
         The connectors payload or view to retrieve. Select Recommendations explicitly to
@@ -63,13 +65,26 @@
     )
 
     process {
+        function Get-ConnectorGallerySettingResult {
+            try {
+                Get-M365AdminCopilotConnector -Name GallerySettings -Force:$Force -Raw
+            }
+            catch {
+                if ((Get-M365SafeFailureDetail -ErrorRecord $_) -notmatch '^HTTP 500 \(') {
+                    throw
+                }
+
+                New-M365AdminUnavailableResultFromError -Name 'GallerySettings' -Area 'Copilot connector gallery settings section' -ErrorMessage $_.Exception.Message
+            }
+        }
+
         function Get-ConnectorRawPayload {
             $result = [pscustomobject]@{
                 Summary         = Get-M365AdminCopilotConnector -Name Summary -Force:$Force -Raw
                 Statistics      = Get-M365AdminCopilotConnector -Name Statistics -Force:$Force -Raw
                 Connections     = Get-M365AdminCopilotConnector -Name Connections -Force:$Force -Raw
                 AdminUxOptions  = Get-M365AdminCopilotConnector -Name AdminUxOptions -Force:$Force -Raw
-                GallerySettings = Get-M365AdminCopilotConnector -Name GallerySettings -Force:$Force -Raw
+                GallerySettings = Get-ConnectorGallerySettingResult
             }
 
             return Add-M365TypeName -InputObject $result -TypeName 'M365Admin.CopilotConnector.Raw'
@@ -205,7 +220,7 @@
                     Summary = Get-M365AdminCopilotConnector -Name Summary -Force:$Force
                     Statistics = Get-M365AdminCopilotConnector -Name Statistics -Force:$Force
                     AdminUxOptions = Get-M365AdminCopilotConnector -Name AdminUxOptions -Force:$Force
-                    GallerySettings = Get-M365AdminCopilotConnector -Name GallerySettings -Force:$Force
+                    GallerySettings = Get-ConnectorGallerySettingResult
                 }
 
                 $result = Add-M365TypeName -InputObject $result -TypeName 'M365Admin.CopilotConnector.Gallery'
