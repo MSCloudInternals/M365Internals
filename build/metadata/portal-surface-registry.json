@@ -94,6 +94,10 @@
   },
   "CmdletMappingOverrides": [
     {
+      "Cmdlet": "Get-M365AdminIntuneDevice",
+      "ApiUri": "https://admin.cloud.microsoft/admin/api/Intune/devices"
+    },
+    {
       "Cmdlet": "Get-M365AdminDomain",
       "ApiUri": "https://admin.cloud.microsoft/admin/api/Domains/Verified",
       "Method": "GET",
@@ -123,6 +127,7 @@
     }
   ],
   "CmdletOperations": [
+    { "Cmdlet": "Get-M365AdminIntuneDevice", "Method": "Get", "PathTemplate": "/admin/api/Intune/devices" },
     { "Cmdlet": "Get-M365AdminCopilotConnector", "Method": "Get", "PathTemplate": "/fd/mssearchconnectors/v1.0/admin/connector-recommendations" },
     { "Cmdlet": "Get-M365AdminFeature", "Method": "Get", "PathTemplate": "/admin/api/features/agent365/config" },
     { "Cmdlet": "Get-M365AdminIntegratedAppSetting", "Method": "Get", "PathTemplate": "/fd/addins/api/availableApps?workloads=MetaOS&pagingMode=true&availability=Blocked&sortBy=Name&sortOrder=Asc" },
