@@ -93,10 +93,28 @@
         }
     }
 
+    Context 'Statistics' {
+        It 'returns unavailable in <Mode> mode without contacting the portal' -ForEach @(
+            @{ Mode = 'Default'; Parameters = @{} }
+            @{ Mode = 'Raw'; Parameters = @{ Raw = $true } }
+            @{ Mode = 'RawJson'; Parameters = @{ RawJson = $true } }
+        ) {
+            $result = Get-M365AdminCopilotConnector -Name Statistics -Force @Parameters
+            if ($Mode -eq 'RawJson') {
+                $result = $result | ConvertFrom-Json -ErrorAction Stop
+            }
+
+            $result.Name | Should -BeExactly 'Statistics'
+            $result.Status | Should -BeExactly 'Unavailable'
+            $result.Reason | Should -BeExactly 'RetiredEndpoint'
+            $result.DataBacked | Should -BeFalse
+            Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 0 -Exactly
+        }
+    }
+
     Context 'YourConnections' {
         BeforeEach {
             $script:summaryPayload = [pscustomobject]@{ connectorCount = 1; summaryMetadata = 'summary' }
-            $script:statisticsPayload = [pscustomobject]@{ activeCount = 1; statisticsMetadata = 'statistics' }
             $script:connectionsPayload = [pscustomobject]@{
                 connections = @([pscustomobject]@{ connectionId = 'LSEGMCP01' })
                 connectionMetadata = [pscustomobject]@{ source = 'test' }
@@ -105,9 +123,6 @@
             Mock -ModuleName M365Internals Get-M365AdminPortalData {
                 return $script:summaryPayload
             } -ParameterFilter { $Path -eq '/admin/api/searchadminapi/UDTConnectorsSummary' }
-            Mock -ModuleName M365Internals Get-M365AdminPortalData {
-                return $script:statisticsPayload
-            } -ParameterFilter { $Path -eq '/fd/mssearchconnectors/v1.0/admin/connections/getStatistics' }
         }
 
         It 'preserves the raw leaf bundle with <Mode>' -ForEach @(
@@ -116,7 +131,7 @@
         ) {
             $expected = [pscustomobject]@{
                 Summary = $script:summaryPayload
-                Statistics = $script:statisticsPayload
+                Statistics = Get-M365AdminCopilotConnector -Name Statistics -Raw
                 Connections = $script:connectionsPayload
             } | ConvertTo-Json -Depth 10 -Compress
 
@@ -129,8 +144,8 @@
             ($result.Connections.connections -is [array]) | Should -BeTrue
             $result | ConvertTo-Json -Depth 10 -Compress | Should -BeExactly $expected
 
-            Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 3 -Exactly
-            foreach ($selector in 'Summary', 'Statistics', 'Connections') {
+            Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 2 -Exactly
+            foreach ($selector in 'Summary', 'Connections') {
                 Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
                     $CacheKey -eq "M365AdminCopilotConnector:$selector" -and $Force
                 }
@@ -144,10 +159,10 @@
             $result = Get-M365AdminCopilotConnector -Name YourConnections
 
             $result.Summary.connectorCount | Should -Be 1
-            $result.Statistics.activeCount | Should -Be 1
+            $result.Statistics.Reason | Should -BeExactly 'RetiredEndpoint'
             $result.Connections.connections[0].EnabledForUsers | Should -BeFalse
             $result.Connections.connections[0].VisibilityState | Should -BeExactly 'Off'
-            Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 4 -Exactly -ParameterFilter {
+            Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 3 -Exactly -ParameterFilter {
                 -not $Force
             }
             Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
@@ -210,6 +225,9 @@
                 Should -BeExactly 'Summary,Statistics,AdminUxOptions,GallerySettings'
             Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 0 -Exactly -ParameterFilter {
                 $Path -eq $script:recommendationsPath
+            }
+            Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 0 -Exactly -ParameterFilter {
+                $Path -eq '/fd/mssearchconnectors/v1.0/admin/connections/getStatistics'
             }
         }
     }

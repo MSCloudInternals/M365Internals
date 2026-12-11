@@ -7,7 +7,9 @@
         Reads the Copilot > Connectors gallery and your-connections payloads used by the
         Search connectors-backed Copilot connector experience. Connection inventory results
         are enriched with the current user visibility state when the Search vertical settings
-        payload is available.
+        payload is available. Microsoft retired the Statistics endpoint. The Statistics
+        selector and bundled Statistics property return an unavailable result without
+        making a Statistics request.
 
     .PARAMETER Name
         The connectors payload or view to retrieve. Select Recommendations explicitly to
@@ -31,8 +33,8 @@
     .EXAMPLE
         Get-M365AdminCopilotConnector -Raw
 
-        Retrieves the underlying connectors summary, statistics, connections, and gallery leaf
-        payload bundle instead of the default grouped page view.
+        Retrieves the connectors summary, connections, and gallery leaf payloads alongside
+        the Statistics availability result.
 
     .EXAMPLE
         Get-M365AdminCopilotConnector -Name Connections
@@ -162,7 +164,7 @@
                 return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
             }
             'Statistics' {
-                $result = Get-M365AdminPortalData -Path '/fd/mssearchconnectors/v1.0/admin/connections/getStatistics' -CacheKey 'M365AdminCopilotConnector:Statistics' -Force:$Force
+                $result = New-M365AdminUnavailableResult -Name 'Statistics' -Reason 'RetiredEndpoint' -Description 'Microsoft retired the Copilot Connectors Statistics endpoint.'
                 return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
             }
             'Connections' {
