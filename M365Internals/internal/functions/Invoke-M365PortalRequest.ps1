@@ -43,6 +43,9 @@
     .PARAMETER RawResponse
         Returns the full web response object instead of parsed content.
 
+    .PARAMETER PreserveJsonArray
+        Keeps a top-level JSON array intact, including empty and single-item arrays.
+
     .EXAMPLE
         Invoke-M365PortalRequest -Path '/admin/api/coordinatedbootstrap/shellinfo'
 
@@ -73,7 +76,9 @@
 
         [switch]$SkipAutoHeal,
 
-        [switch]$RawResponse
+        [switch]$RawResponse,
+
+        [switch]$PreserveJsonArray
     )
 
     $resolvedSession = if ($WebSession) { $WebSession } else { $script:m365PortalSession }
@@ -268,7 +273,7 @@
     $responseContentType = $response.Headers['Content-Type']
     if ($responseContentType -match 'json' -and -not [string]::IsNullOrWhiteSpace($response.Content)) {
         try {
-            return $response.Content | ConvertFrom-Json -Depth 20
+            return $response.Content | ConvertFrom-Json -Depth 20 -NoEnumerate:$PreserveJsonArray
         }
         catch {
             return $response.Content

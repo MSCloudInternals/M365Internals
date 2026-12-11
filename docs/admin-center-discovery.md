@@ -169,3 +169,14 @@ An authenticated Chromium reload of `#/apps/overview` in Share My Labs on Decemb
 | `POST /resourcequery/resources/query` | HTTP 200. This is the same path used by the existing Managed apps inventory read. The Overview request body remains unverified. |
 
 All three requests included an `api-version` query parameter. Request attribution for daily active users and configured groups remains open, as does standalone access to the enablement endpoint.
+
+## Active users reads
+
+Passive portal observations on December 3, 2026 recorded these successful JSON reads. The pinned nodoc specification uses synthetic example values.
+
+| Native request | Observed shape | Explicit cmdlet selector | Nodoc evidence |
+| --- | --- | --- | --- |
+| `GET /admin/api/Domains/Verified` | Top-level array of domain objects | `Get-M365AdminDomain -Verified` | [domains.yml, line 182](https://github.com/nathanmcnulty/nodoc/blob/c9410fb06c30c4907c5b993f273e93cc063aab3a/specifications/nodoc-m365-admin/specification/domains.yml#L182) |
+| `GET /admin/api/Users/getunlicenseduserscount` | Bare integer | `Get-M365AdminUserSetting -Name UnlicensedUserCount` | [users_groups.yml, line 155](https://github.com/nathanmcnulty/nodoc/blob/c9410fb06c30c4907c5b993f273e93cc063aab3a/specifications/nodoc-m365-admin/specification/users_groups.yml#L155) |
+
+Offline tests use synthetic responses to check empty, singleton, and multi-item domain arrays and integer counts including zero. Standalone authentication and permission verification for both selectors is pending in the shared lab.
