@@ -950,5 +950,10 @@
 		"Parameters": {
 			"Name": "fixed:UnlicensedUserCount"
 		}
+	},
+	{
+		"Cmdlet": "Get-M365AdminNotification",
+		"ApiUri": "https://admin.cloud.microsoft/admin/api/notifications",
+		"Method": "GET"
 	}
 ]

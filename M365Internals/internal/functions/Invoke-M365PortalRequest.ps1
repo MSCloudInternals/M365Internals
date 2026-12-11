@@ -40,6 +40,9 @@
         Skips the retry path that replays the portal bootstrap after authentication drift or
         unexpected HTML shell responses. This is used by internal validation probes.
 
+    .PARAMETER SingleAttempt
+        Sends the request once, with redirects, transport retries, and auto-healing disabled.
+
     .PARAMETER RawResponse
         Returns the full web response object instead of parsed content.
 
@@ -76,6 +79,8 @@
 
         [switch]$SkipAutoHeal,
 
+        [switch]$SingleAttempt,
+
         [switch]$RawResponse,
 
         [switch]$PreserveJsonArray
@@ -87,6 +92,7 @@
     }
 
     $usingStoredSession = ($resolvedSession -eq $script:m365PortalSession)
+    $allowAutoHeal = $usingStoredSession -and -not ($SkipAutoHeal -or $SingleAttempt)
 
     function Get-ResolvedPortalHeaders {
         [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification = 'Private helper returns a merged header map for the current request.')]
@@ -146,7 +152,7 @@
     }
 
     function Invoke-PortalRequestSelfHeal {
-        if (-not $usingStoredSession -or $SkipAutoHeal) {
+        if (-not $allowAutoHeal) {
             return $false
         }
 
@@ -172,7 +178,7 @@
     if ($usingStoredSession -and -not $SkipConnectionRefresh) {
         $null = Update-M365PortalConnectionSettings
 
-        if (-not $SkipAutoHeal -and (Test-M365PortalConnectionNeedsRefresh -Connection $script:m365PortalConnection -Headers $script:m365PortalHeaders)) {
+        if ($allowAutoHeal -and (Test-M365PortalConnectionNeedsRefresh -Connection $script:m365PortalConnection -Headers $script:m365PortalHeaders)) {
             $lastRefreshAttemptAt = if ($resolvedSession.PSObject.Properties['M365LastTokenRefreshAttemptAt']) {
                 $resolvedSession.M365LastTokenRefreshAttemptAt
             }
@@ -212,7 +218,7 @@
         'https://admin.cloud.microsoft/{0}' -f $Path
     }
 
-    $maxAttempts = if ($usingStoredSession -and -not $SkipAutoHeal) { 2 } else { 1 }
+    $maxAttempts = if ($allowAutoHeal) { 2 } else { 1 }
     $response = $null
     for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
         $invokeParams = @{
@@ -238,8 +244,26 @@
             }
         }
 
+        if ($SingleAttempt) {
+            $previousMaximumRedirection = $resolvedSession.MaximumRedirection
+            $previousMaximumRetryCount = $resolvedSession.MaximumRetryCount
+            $invokeParams.MaximumRedirection = 0
+            $invokeParams.MaximumRetryCount = 0
+        }
+
         try {
-            $response = Invoke-WebRequest -Debug:$false -Verbose:$false @invokeParams
+            try {
+                if ($SingleAttempt) {
+                    $resolvedSession.MaximumRetryCount = 0
+                }
+                $response = Invoke-WebRequest -Debug:$false -Verbose:$false @invokeParams
+            }
+            finally {
+                if ($SingleAttempt) {
+                    $resolvedSession.MaximumRedirection = $previousMaximumRedirection
+                    $resolvedSession.MaximumRetryCount = $previousMaximumRetryCount
+                }
+            }
         }
         catch {
             if ($attempt -lt $maxAttempts -and (Test-IsRetryablePortalRequestError -ErrorRecord $_) -and (Invoke-PortalRequestSelfHeal)) {
