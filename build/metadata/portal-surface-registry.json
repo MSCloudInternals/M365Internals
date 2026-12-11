@@ -98,6 +98,24 @@
       "ApiUri": "https://admin.cloud.microsoft/admin/api/Intune/devices"
     },
     {
+      "Cmdlet": "Get-M365AdminDomain",
+      "ApiUri": "https://admin.cloud.microsoft/admin/api/Domains/Verified",
+      "Method": "GET",
+      "Parameters": { "Verified": "fixed:true" },
+      "SwitchParameters": [ "Verified" ]
+    },
+    {
+      "Cmdlet": "Get-M365AdminUserSetting",
+      "ApiUri": "https://admin.cloud.microsoft/admin/api/Users/getunlicenseduserscount",
+      "Method": "GET",
+      "Parameters": { "Name": "fixed:UnlicensedUserCount" }
+    },
+    {
+      "Cmdlet": "Get-M365AdminNotification",
+      "ApiUri": "https://admin.cloud.microsoft/admin/api/notifications",
+      "Method": "GET"
+    },
+    {
       "Cmdlet": "Get-M365AdminEnhancedRestoreStatus",
       "ApiUri": "https://admin.cloud.microsoft/fd/msgraph/beta/$batch",
       "Method": "POST",

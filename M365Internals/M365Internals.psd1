@@ -63,6 +63,7 @@
         'Get-M365AdminNavigation',
         'Get-M365AdminNeptuneConfigurationPlan',
         'Get-M365AdminNeptuneCreditRequest',
+        'Get-M365AdminNotification',
         'Get-M365AdminPartnerClient',
         'Get-M365AdminPartnerRelationship',
         'Get-M365AdminPayAsYouGoService',

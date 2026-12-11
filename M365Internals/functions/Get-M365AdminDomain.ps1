@@ -10,6 +10,9 @@
     .PARAMETER List
         Retrieves the domain list payload.
 
+    .PARAMETER Verified
+        Retrieves the verified domains used by the Active users view. RawJson returns a JSON array.
+
     .PARAMETER Customization
         Retrieves the domain customization payload.
 
@@ -79,6 +82,11 @@
         Retrieves the current domain list.
 
     .EXAMPLE
+        Get-M365AdminDomain -Verified -RawJson
+
+        Retrieves verified domains as a JSON array.
+
+    .EXAMPLE
         Get-M365AdminDomain -Records -DomainName contoso.com
 
         Retrieves DNS records for contoso.com.
@@ -97,6 +105,9 @@
     param (
         [Parameter(ParameterSetName = 'List')]
         [switch]$List,
+
+        [Parameter(ParameterSetName = 'Verified')]
+        [switch]$Verified,
 
         [Parameter(ParameterSetName = 'Customization')]
         [switch]$Customization,
@@ -173,6 +184,7 @@
     process {
         $escapedDomainName = if ($PSBoundParameters.ContainsKey('DomainName')) { [uri]::EscapeDataString($DomainName) } else { $null }
         $path = switch ($PSCmdlet.ParameterSetName) {
+            'Verified' { '/admin/api/Domains/Verified' }
             'Customization' { '/admin/api/DomainList/Customization' }
             'BuyModel' { '/admin/api/Domains/GetDomainBuyModel' }
             'RegistrarsHelpInfo' { '/admin/api/Domains/GetRegistrarsHelpInfo' }
@@ -214,8 +226,13 @@
             return Resolve-M365AdminOutput -DefaultValue $result -RawValue $rawResult -Raw:$Raw -RawJson:$RawJson
         }
 
-        $rawResult = Get-M365AdminPortalData -Path $path -CacheKey $cacheKey -Force:$Force
-        $result = ConvertTo-M365AdminResult -InputObject $rawResult -TypeName ("M365Admin.Domain.{0}" -f $PSCmdlet.ParameterSetName) -Category 'Domains' -ItemName $PSCmdlet.ParameterSetName -Endpoint $path -AdditionalProperties @{ DomainName = $DomainName }
+        $rawResult = Get-M365AdminPortalData -Path $path -CacheKey $cacheKey -Force:$Force -PreserveJsonArray:($PSCmdlet.ParameterSetName -eq 'Verified')
+        $additionalProperties = @{ DomainName = $DomainName }
+        if ($PSCmdlet.ParameterSetName -eq 'Verified' -and $rawResult -is [array]) {
+            $additionalProperties.Items = $rawResult
+        }
+
+        $result = ConvertTo-M365AdminResult -InputObject $rawResult -TypeName ("M365Admin.Domain.{0}" -f $PSCmdlet.ParameterSetName) -Category 'Domains' -ItemName $PSCmdlet.ParameterSetName -Endpoint $path -AdditionalProperties $additionalProperties
         return Resolve-M365AdminOutput -DefaultValue $result -RawValue $rawResult -Raw:$Raw -RawJson:$RawJson
     }
 }
