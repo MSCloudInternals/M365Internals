@@ -171,6 +171,63 @@
         }
     }
 
+    Context 'GallerySettings failures' {
+        BeforeEach {
+            Mock -ModuleName M365Internals Get-M365AdminPortalData {
+                throw 'Failed to retrieve M365 admin portal data for the requested endpoint. HTTP 500 (InternalServerError).'
+            } -ParameterFilter { $Path -eq $script:gallerySettingsPath }
+            Mock -ModuleName M365Internals Get-M365AdminPortalData {
+                [pscustomobject]@{ connectorSummary = @() }
+            } -ParameterFilter { $Path -eq '/admin/api/searchadminapi/UDTConnectorsSummary' }
+            Mock -ModuleName M365Internals Get-M365AdminPortalData {
+                [pscustomobject]@{ experience = 'Connectors' }
+            } -ParameterFilter { $Path -eq '/fd/mssearchconnectors/v1.0/admin/AdminUxOptionsV2/Connectors?query=Connectors' }
+        }
+
+        It 'keeps the available connector data in <Name> with <Mode> output' -ForEach @(
+            @{ Name = 'Gallery'; Mode = 'Default'; Parameters = @{} }
+            @{ Name = 'Gallery'; Mode = 'Raw'; Parameters = @{ Raw = $true } }
+            @{ Name = 'Gallery'; Mode = 'RawJson'; Parameters = @{ RawJson = $true } }
+            @{ Name = 'All'; Mode = 'Default'; Parameters = @{} }
+            @{ Name = 'All'; Mode = 'Raw'; Parameters = @{ Raw = $true } }
+            @{ Name = 'All'; Mode = 'RawJson'; Parameters = @{ RawJson = $true } }
+        ) {
+            $result = Get-M365AdminCopilotConnector -Name $Name -Force @Parameters
+            if ($Mode -eq 'RawJson') {
+                $result = $result | ConvertFrom-Json -ErrorAction Stop
+            }
+
+            $gallery = $result
+            if ($Name -eq 'All' -and $Mode -eq 'Default') {
+                $gallery = $result.Gallery
+                $result.YourConnections.Connections.connections[0].VisibilityState | Should -BeExactly 'Unknown'
+                $result.YourConnections.Connections.connections[0].EnabledForUsers | Should -BeNullOrEmpty
+            }
+            elseif ($Name -eq 'All') {
+                $result.Connections.connections[0].connectionId | Should -BeExactly 'LSEGMCP01'
+            }
+
+            $gallery.Summary.connectorSummary | Should -BeNullOrEmpty
+            $gallery.Summary.PSObject.Properties.Name | Should -Contain 'connectorSummary'
+            $gallery.AdminUxOptions.experience | Should -BeExactly 'Connectors'
+            $gallery.GallerySettings.Status | Should -BeExactly 'Unavailable'
+            $gallery.GallerySettings.Reason | Should -BeExactly 'Transient'
+            $gallery.GallerySettings.HttpStatusCode | Should -Be 500
+        }
+
+        It 'surfaces the server error for an explicit settings read' {
+            { Get-M365AdminCopilotConnector -Name GallerySettings -Raw } | Should -Throw '*HTTP 500*'
+        }
+
+        It 'surfaces an authorization error in the Gallery bundle' {
+            Mock -ModuleName M365Internals Get-M365AdminPortalData {
+                throw 'HTTP 403 (Forbidden).'
+            } -ParameterFilter { $Path -eq $script:gallerySettingsPath }
+
+            { Get-M365AdminCopilotConnector -Name Gallery } | Should -Throw '*HTTP 403*'
+        }
+    }
+
     Context 'Recommendations' {
         BeforeAll {
             $script:recommendationsPath = '/fd/mssearchconnectors/v1.0/admin/connector-recommendations'
