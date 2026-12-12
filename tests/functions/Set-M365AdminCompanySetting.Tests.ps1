@@ -1,6 +1,8 @@
 ﻿Describe 'Set-M365AdminCompanySetting' {
+    . "$PSScriptRoot/SettingsWriteConnection.ps1"
+
     BeforeEach {
-        Mock -ModuleName M365Internals Get-M365AdminCompanySetting {
+        Mock -ModuleName M365Internals Get-M365AdminSettingsWriteBaseline {
             [pscustomobject]@{
                 Existing = 'KeepMe'
                 Enabled  = $false
@@ -21,8 +23,8 @@
             Added   = 'NewValue'
         } -Confirm:$false | Out-Null
 
-        Should -Invoke Get-M365AdminCompanySetting -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
-            $Name -eq 'Profile' -and $Raw.IsPresent -and -not $Force.IsPresent
+        Should -Invoke Get-M365AdminSettingsWriteBaseline -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
+            $Path -eq '/admin/api/Settings/company/profile'
         }
 
         Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
@@ -50,22 +52,13 @@
     }
 
     It 'returns refreshed data when PassThru is used' {
-        $script:getCallCount = 0
         Mock -ModuleName M365Internals Get-M365AdminCompanySetting {
-            $script:getCallCount++
-            if ($script:getCallCount -eq 1) {
-                [pscustomobject]@{ Enabled = $false }
-            }
-            else {
-                [pscustomobject]@{ Enabled = $true }
-            }
+            [pscustomobject]@{ Enabled = $true }
         }
 
         $result = Set-M365AdminCompanySetting -Name HelpDesk -Settings @{ Enabled = $true } -PassThru -Confirm:$false
 
         $result.Enabled | Should -Be $true
-        Should -Invoke Get-M365AdminCompanySetting -ModuleName M365Internals -Times 2 -Exactly
-        Should -Invoke Get-M365AdminCompanySetting -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $Raw.IsPresent }
-        Should -Invoke Get-M365AdminCompanySetting -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { -not $Raw.IsPresent }
+        Should -Invoke Get-M365AdminCompanySetting -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $Force.IsPresent }
     }
 }

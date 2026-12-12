@@ -183,7 +183,7 @@
                 return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
             }
             'Connections' {
-                $result = Get-M365AdminPortalData -Path '/fd/mssearchconnectors/v1.0/admin/connections/v2?filterActive=false&useCachedRead=true&includeFederatedConnections=true' -CacheKey 'M365AdminCopilotConnector:Connections' -Force:$Force
+                $result = Get-M365AdminPortalData -Path (Get-M365AdminCopilotConnectorPath -Name Connections) -CacheKey 'M365AdminCopilotConnector:Connections' -Force:$Force
                 $defaultValue = if ($Raw -or $RawJson) {
                     $result
                 }
@@ -198,7 +198,7 @@
                 return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
             }
             'GallerySettings' {
-                $result = Get-M365AdminPortalData -Path "/fd/ssms/api/v1.0/'MSS'/Collection('VT')/Settings(Path='',LogicalId='all')" -CacheKey 'M365AdminCopilotConnector:GallerySettings' -Force:$Force
+                $result = Get-M365AdminPortalData -Path (Get-M365AdminCopilotConnectorPath -Name GallerySettings) -CacheKey 'M365AdminCopilotConnector:GallerySettings' -Force:$Force
                 return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
             }
             'Recommendations' {

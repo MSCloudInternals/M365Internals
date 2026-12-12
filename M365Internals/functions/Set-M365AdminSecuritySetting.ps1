@@ -14,7 +14,7 @@
         The setting values to merge into the current payload before submitting the update.
 
     .PARAMETER Force
-        Bypasses the cache when retrieving the current payload before the update.
+        Retained for compatibility. The baseline read always bypasses the cache.
 
     .PARAMETER PassThru
         Retrieves and returns the updated payload after the write succeeds.
@@ -34,6 +34,7 @@
         Object
         Returns the admin-center write response, or the refreshed payload when `-PassThru` is used.
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'Force is retained for callers that still pass it. Baseline reads always bypass the cache.')]
     [CmdletBinding(SupportsShouldProcess)]
     param (
         [Parameter(Mandatory)]
@@ -51,7 +52,8 @@
     )
 
     process {
-        $tenantId = Get-M365PortalTenantId
+        $writeContext = Get-M365AdminSettingsWriteContext
+        $tenantId = $writeContext.TenantId
         $path = switch ($Name) {
             'BaselineSecurityMode' { '/admin/api/identitysecurity/securitydefaults' }
             'BingDataCollection' { '/admin/api/settings/security/bingdatacollection' }
@@ -72,18 +74,24 @@
         }
 
         $method = if ($Name -in @('BaselineSecurityMode', 'NamePronunciation', 'Pronouns', 'SecurityDefaults')) { 'Patch' } else { 'Post' }
-        $currentSettings = Get-M365AdminSecuritySetting -Name $Name -Force:$Force -Raw
+        $currentSettings = Get-M365AdminSettingsWriteBaseline -Path $path
+        Assert-M365PortalConnectionGeneration @writeContext
         $body = Merge-M365AdminSettingsPayload -CurrentSettings $currentSettings -Settings $Settings
 
         if ($PSCmdlet.ShouldProcess("Security setting '$Name'", "$method $path")) {
-            $result = Invoke-M365AdminRestMethod -Path $path -Method $method -Body $body
-            Clear-M365Cache -TenantId (Get-M365PortalTenantId)
+            Assert-M365PortalConnectionGeneration @writeContext
+            $result = Invoke-M365AdminRestMethod -Path $path -Method $method -Body $body -ExpectedConnection $writeContext -ErrorAction Stop
+            Clear-M365Cache -TenantId $writeContext.TenantId
 
             if ($PassThru) {
-                return Get-M365AdminSecuritySetting -Name $Name -Force
+                return Invoke-M365AdminSettingsReadback -ExpectedConnection $writeContext -RequestPath $path -WriteResult $result -Readback {
+                    Get-M365AdminSecuritySetting -Name $Name -Force
+                }
             }
 
-            return $result
+            if ($null -ne $result) {
+                $PSCmdlet.WriteObject($result, $false)
+            }
         }
     }
 }

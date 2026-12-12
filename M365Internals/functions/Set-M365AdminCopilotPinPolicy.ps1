@@ -11,7 +11,7 @@
         The Copilot pin policy values to merge into the current payload before posting the update.
 
     .PARAMETER Force
-        Bypasses the cache when retrieving the current policy before the update.
+        Retained for compatibility. The baseline read always bypasses the cache.
 
     .PARAMETER PassThru
         Retrieves and returns the updated policy after the write succeeds.
@@ -31,6 +31,7 @@
         Object
         Returns the admin-center write response, or the refreshed policy when `-PassThru` is used.
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'Force is retained for callers that still pass it. Baseline reads always bypass the cache.')]
     [CmdletBinding(SupportsShouldProcess)]
     param (
         [Parameter(Mandatory)]
@@ -45,21 +46,25 @@
 
     process {
         $path = '/admin/api/settings/company/copilotpolicy/pin'
-        $connectionGeneration = $script:m365PortalConnectionGeneration
-        $currentSettings = Get-M365AdminCopilotPinPolicy -Force:$Force
-        Assert-M365PortalConnectionGeneration -Generation $connectionGeneration
+        $writeContext = Get-M365AdminSettingsWriteContext
+        $currentSettings = Get-M365AdminSettingsWriteBaseline -Path $path
+        Assert-M365PortalConnectionGeneration @writeContext
         $body = Merge-M365AdminSettingsPayload -CurrentSettings $currentSettings -Settings $Settings
 
         if ($PSCmdlet.ShouldProcess('Copilot pin policy', "POST $path")) {
-            Assert-M365PortalConnectionGeneration -Generation $connectionGeneration
-            $result = Invoke-M365AdminRestMethod -Path $path -Method Post -Body $body -ErrorAction Stop
-            Clear-M365Cache -TenantId (Get-M365PortalTenantId)
+            Assert-M365PortalConnectionGeneration @writeContext
+            $result = Invoke-M365AdminRestMethod -Path $path -Method Post -Body $body -ExpectedConnection $writeContext -ErrorAction Stop
+            Clear-M365Cache -TenantId $writeContext.TenantId
 
             if ($PassThru) {
-                return Get-M365AdminCopilotPinPolicy -Force
+                return Invoke-M365AdminSettingsReadback -ExpectedConnection $writeContext -RequestPath $path -WriteResult $result -Readback {
+                    Get-M365AdminCopilotPinPolicy -Force
+                }
             }
 
-            return $result
+            if ($null -ne $result) {
+                $PSCmdlet.WriteObject($result, $false)
+            }
         }
     }
 }

@@ -5,10 +5,12 @@
     #>
     [CmdletBinding()]
     param (
-        [guid]$Generation
+        [guid]$Generation,
+
+        [string]$TenantId
     )
 
-    if ($Generation -ne ([guid]$script:m365PortalConnectionGeneration)) {
+    if (-not (Test-M365PortalConnectionGeneration @PSBoundParameters)) {
         throw 'The Microsoft 365 admin portal connection changed. Start a new invocation before updating settings.'
     }
 }

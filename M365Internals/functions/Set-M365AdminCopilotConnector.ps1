@@ -19,7 +19,7 @@
         Specifies whether the connector should be enabled for users.
 
     .PARAMETER Force
-        Bypasses the cache when retrieving the current connector inventory and gallery settings.
+        Bypasses the cache when retrieving the current connector inventory. The gallery settings baseline is always fetched fresh.
 
     .PARAMETER PassThru
         Retrieves and returns the refreshed connector inventory record after the update succeeds.
@@ -103,21 +103,26 @@
             return $connectorMatches[0]
         }
 
-        function Get-ParsedGallerySettingsRecord {
-            $settingsRecord = Get-M365AdminCopilotConnector -Name GallerySettings -Force:$Force -Raw
-            if ($null -eq $settingsRecord) {
-                throw 'The Copilot connector gallery settings payload was empty.'
+        function Get-ParsedGallerySettingsPayload {
+            $settingsRecord = Get-M365AdminSettingsWriteBaseline -Path (Get-M365AdminCopilotConnectorPath -Name GallerySettings)
+            if (($settingsRecord.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject] -and $settingsRecord -isnot [System.Collections.IDictionary]) -or
+                $settingsRecord.PSObject.TypeNames -contains 'M365Admin.UnavailableResult' -or
+                $settingsRecord.Payload -isnot [string] -or [string]::IsNullOrWhiteSpace($settingsRecord.Payload)) {
+                throw 'The Copilot connector gallery settings response must be an object with a JSON Payload string.'
             }
 
-            $payloadText = [string]$settingsRecord.Payload
-            if ([string]::IsNullOrWhiteSpace($payloadText)) {
-                throw 'The Copilot connector gallery settings payload did not include a Payload value.'
+            try {
+                $payload = ConvertFrom-Json -InputObject $settingsRecord.Payload -Depth 50 -NoEnumerate -ErrorAction Stop
+            }
+            catch {
+                throw 'The Copilot connector gallery settings Payload contains invalid JSON.'
             }
 
-            return [pscustomobject]@{
-                SettingsRecord = $settingsRecord
-                Payload        = $payloadText | ConvertFrom-Json -Depth 50
+            if ($payload.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject] -or $payload.Entities -isnot [array]) {
+                throw 'The Copilot connector gallery settings Payload must be a JSON object with an Entities array.'
             }
+
+            return $payload
         }
 
         function Test-ConnectorExternalEntityRemovable {
@@ -185,13 +190,12 @@
                 [bool]$DesiredEnabledState
             )
 
-            $updatedPayload = $GalleryPayload | ConvertTo-Json -Depth 50 | ConvertFrom-Json -Depth 50
             $entities = [System.Collections.ArrayList]::new()
-            foreach ($entity in @($updatedPayload.Entities)) {
+            foreach ($entity in @($GalleryPayload.Entities)) {
                 [void]$entities.Add($entity)
             }
 
-            $updatedPayload.Entities = $entities
+            $GalleryPayload.Entities = $entities
             $externalEntity = @($entities | Where-Object { $_.EntityType -eq 'External' }) | Select-Object -First 1
 
             if ($null -eq $externalEntity -and -not $DesiredEnabledState) {
@@ -205,7 +209,7 @@
             }
 
             if ($null -eq $externalEntity) {
-                return $updatedPayload
+                return $GalleryPayload
             }
 
             $excludedContentSources = [System.Collections.ArrayList]::new()
@@ -235,8 +239,8 @@
                 [void]$entities.Remove($externalEntity)
             }
 
-            $updatedPayload.Entities = @($entities)
-            return $updatedPayload
+            $GalleryPayload.Entities = @($entities)
+            return $GalleryPayload
         }
 
         function Get-RefreshedConnectorRecord {
@@ -249,20 +253,25 @@
             return @($connectionsResult.connections | Where-Object { [string]$_.connectionId -ieq $TargetConnectionId }) | Select-Object -First 1
         }
 
-        $connectionGeneration = $script:m365PortalConnectionGeneration
+        $writeContext = Get-M365AdminSettingsWriteContext
         $connectionsPayload = Get-M365AdminCopilotConnector -Name Connections -Force:$Force -Raw
-        Assert-M365PortalConnectionGeneration -Generation $connectionGeneration
+        Assert-M365PortalConnectionGeneration @writeContext
         $lookupValue = if ($PSCmdlet.ParameterSetName -eq 'ById') { $ConnectionId } else { $ConnectionName }
         $targetConnector = Resolve-TargetConnector -ConnectionsPayload $connectionsPayload -LookupValue $lookupValue -LookupMode $PSCmdlet.ParameterSetName
-        $gallerySettings = Get-ParsedGallerySettingsRecord
-        Assert-M365PortalConnectionGeneration -Generation $connectionGeneration
-        $updatedPayload = Get-UpdatedConnectorGallerySettingsPayload -GalleryPayload $gallerySettings.Payload -TargetConnectionId ([string]$targetConnector.connectionId) -DesiredEnabledState $Enabled
-
-        $currentPayloadJson = $gallerySettings.Payload | ConvertTo-Json -Depth 50 -Compress
-        $updatedPayloadJson = $updatedPayload | ConvertTo-Json -Depth 50 -Compress
+        $galleryPayload = Get-ParsedGallerySettingsPayload
+        Assert-M365PortalConnectionGeneration @writeContext
+        $currentPayloadJson = ConvertTo-Json -InputObject $galleryPayload -Depth 50 -Compress -WarningAction Stop -ErrorAction Stop
+        $updatedPayload = Get-UpdatedConnectorGallerySettingsPayload -GalleryPayload $galleryPayload -TargetConnectionId ([string]$targetConnector.connectionId) -DesiredEnabledState $Enabled
+        $updatedPayloadJson = ConvertTo-Json -InputObject $updatedPayload -Depth 50 -Compress -WarningAction Stop -ErrorAction Stop
+        $readbackPaths = if ($PassThru) {
+            Get-M365AdminCopilotConnectorPath -Name Connections
+            Get-M365AdminCopilotConnectorPath -Name GallerySettings
+        }
         if ($currentPayloadJson -eq $updatedPayloadJson) {
             if ($PassThru) {
-                return Get-RefreshedConnectorRecord -TargetConnectionId ([string]$targetConnector.connectionId)
+                return Invoke-M365AdminSettingsReadback -ExpectedConnection $writeContext -RequestPath $readbackPaths -Readback {
+                    Get-RefreshedConnectorRecord -TargetConnectionId ([string]$targetConnector.connectionId)
+                }
             }
 
             return
@@ -278,15 +287,19 @@
         $action = if ($Enabled) { 'Enable' } else { 'Disable' }
         $targetLabel = '{0} ({1})' -f ([string]$targetConnector.connectionName), ([string]$targetConnector.connectionId)
         if ($PSCmdlet.ShouldProcess($targetLabel, "$action Copilot connector visibility")) {
-            Assert-M365PortalConnectionGeneration -Generation $connectionGeneration
-            $result = Invoke-M365AdminRestMethod -Path $path -Method Post -Body $writeBody -ErrorAction Stop
-            Clear-M365Cache -TenantId (Get-M365PortalTenantId)
+            Assert-M365PortalConnectionGeneration @writeContext
+            $result = Invoke-M365AdminRestMethod -Path $path -Method Post -Body $writeBody -ExpectedConnection $writeContext -ErrorAction Stop
+            Clear-M365Cache -TenantId $writeContext.TenantId
 
             if ($PassThru) {
-                return Get-RefreshedConnectorRecord -TargetConnectionId ([string]$targetConnector.connectionId)
+                return Invoke-M365AdminSettingsReadback -ExpectedConnection $writeContext -RequestPath (@($path) + $readbackPaths) -WriteResult $result -Readback {
+                    Get-RefreshedConnectorRecord -TargetConnectionId ([string]$targetConnector.connectionId)
+                }
             }
 
-            return $result
+            if ($null -ne $result) {
+                $PSCmdlet.WriteObject($result, $false)
+            }
         }
     }
 }
