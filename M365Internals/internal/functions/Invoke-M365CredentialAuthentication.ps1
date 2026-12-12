@@ -202,11 +202,16 @@ function Resolve-M365AuthAbsoluteUri {
 function Get-M365BestEstsCookieValue {
     param(
         [Parameter(Mandatory)]
-        [Microsoft.PowerShell.Commands.WebRequestSession]$Session
+        [Microsoft.PowerShell.Commands.WebRequestSession]$Session,
+
+        [string[]]$ExcludeValue
     )
 
     $cookie = $Session.Cookies.GetCookies('https://login.microsoftonline.com/') |
-        Where-Object { $_.Name -in 'ESTSAUTH', 'ESTSAUTHPERSISTENT', 'ESTSAUTHLIGHT' -and -not [string]::IsNullOrWhiteSpace($_.Value) } |
+        Where-Object {
+            $_.Name -in 'ESTSAUTH', 'ESTSAUTHPERSISTENT', 'ESTSAUTHLIGHT' -and
+                -not [string]::IsNullOrWhiteSpace($_.Value) -and $ExcludeValue -cnotcontains $_.Value
+        } |
         Sort-Object { $_.Value.Length } -Descending |
         Select-Object -First 1
 
@@ -604,7 +609,7 @@ function Invoke-M365CredentialAuthentication {
 
     #region Submit credentials (type=11 = password)
     Write-Host "Submitting credentials for $Username..."
-    $preSubmissionCookie = Get-M365BestEstsCookieValue -Session $session
+    $preSubmissionCookieValues = @($session.Cookies.GetAllCookies() | ForEach-Object Value)
     $passwordHandle = [IntPtr]::Zero
     $plainPassword = $null
 
@@ -640,8 +645,15 @@ function Invoke-M365CredentialAuthentication {
     $authState = $credOutcome.AuthState
     if (-not $authState) {
         $statusCode = [int]$credOutcome.Response.StatusCode
-        $terminalCookie = Get-M365BestEstsCookieValue -Session $session
-        if ($statusCode -ge 200 -and $statusCode -lt 300 -and $terminalCookie -and $terminalCookie -cne $preSubmissionCookie) {
+        $terminalCookie = Get-M365BestEstsCookieValue -Session $session -ExcludeValue $preSubmissionCookieValues
+        if ($statusCode -ge 200 -and $statusCode -lt 300 -and $terminalCookie) {
+            # The portal bootstrap reuses the session, so do not forward older auth cookies alongside the new one.
+            foreach ($cookie in $session.Cookies.GetAllCookies()) {
+                if ($cookie.Name -in 'ESTSAUTH', 'ESTSAUTHPERSISTENT', 'ESTSAUTHLIGHT' -and
+                    $preSubmissionCookieValues -ccontains $cookie.Value) {
+                    $cookie.Expired = $true
+                }
+            }
             return New-M365EstsAuthenticationResult -WebSession $session -EstsAuthCookieValue $terminalCookie
         }
         throw "Unexpected response after credential submission."

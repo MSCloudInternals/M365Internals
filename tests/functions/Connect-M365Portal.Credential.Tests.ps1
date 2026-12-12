@@ -55,6 +55,42 @@
         Should -Invoke Connect-M365AuthArtifactSet -ModuleName M365Internals -Exactly -Times 0
     }
 
+    It 'rejects an older shorter cookie if the longer bootstrap cookie disappears' {
+        Mock Get-M365AdminLoginState -ModuleName M365Internals {
+            $WebSession.Cookies.Add([System.Net.Cookie]::new('ESTSAUTH', 'older-shorter-cookie', '/', 'login.microsoftonline.com'))
+            $WebSession.Cookies.Add([System.Net.Cookie]::new('ESTSAUTHPERSISTENT', 'older-much-longer-cookie', '/', 'login.microsoftonline.com'))
+            [pscustomobject]@{ Config = [pscustomobject]@{ urlPost = 'https://login.microsoftonline.com/common/login' } }
+        }
+        Mock Invoke-WebRequest -ModuleName M365Internals {
+            $expired = [System.Net.Cookie]::new('ESTSAUTHPERSISTENT', '', '/', 'login.microsoftonline.com')
+            $expired.Expired = $true
+            $WebSession.Cookies.Add($expired)
+            [pscustomobject]@{ StatusCode = 200; Content = '<html>fixture</html>' }
+        }
+
+        { Connect-M365Portal -Username 'fixture@example.test' -Password $password } |
+            Should -Throw '*Unexpected response after credential submission*'
+        Should -Invoke Connect-M365AuthArtifactSet -ModuleName M365Internals -Exactly -Times 0
+    }
+
+    It 'uses a fresh cookie even if an older longer cookie is still present' {
+        Mock Get-M365AdminLoginState -ModuleName M365Internals {
+            $WebSession.Cookies.Add([System.Net.Cookie]::new('ESTSAUTHPERSISTENT', 'older-much-longer-cookie', '/', 'login.microsoftonline.com'))
+            [pscustomobject]@{ Config = [pscustomobject]@{ urlPost = 'https://login.microsoftonline.com/common/login' } }
+        }
+        Mock Invoke-WebRequest -ModuleName M365Internals {
+            $WebSession.Cookies.Add([System.Net.Cookie]::new('ESTSAUTH', 'fresh-cookie', '/', 'login.microsoftonline.com'))
+            [pscustomobject]@{ StatusCode = 200; Content = '<html>fixture</html>' }
+        }
+
+        Connect-M365Portal -Username 'fixture@example.test' -Password $password |
+            Should -Be 'synthetic portal connection'
+        Should -Invoke Connect-M365AuthArtifactSet -ModuleName M365Internals -Exactly -Times 1 -ParameterFilter {
+            $EstsAuthCookieValue -eq 'fresh-cookie' -and
+            -not $EstsWebSession.Cookies.GetCookies('https://login.microsoftonline.com/')['ESTSAUTHPERSISTENT']
+        }
+    }
+
     It 'rejects an unchanged auth cookie from the pre-sign-in bootstrap' {
         Mock Get-M365AdminLoginState -ModuleName M365Internals {
             $WebSession.Cookies.Add([System.Net.Cookie]::new('ESTSAUTH', 'synthetic-previous-ests', '/', 'login.microsoftonline.com'))
