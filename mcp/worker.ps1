@@ -189,11 +189,25 @@ function Get-AuditHistory($Arguments) {
         $size = Get-Limit $Arguments 25
         $page = Get-PurviewAuditSearchResult -PageSize $size
     }
+    if ($page.HasMorePages -isnot [bool] -or $page.Records -isnot [array] -or $page.Records.Count -gt $size) {
+        throw 'response_invalid'
+    }
+    # The provider derives RecordCount from Records. The service's advisory
+    # CurrentPageResultCount can be zero on a nonempty page.
+    $reportedCount = $page.RecordCount
+    if ($null -ne $reportedCount -and
+        (($reportedCount -isnot [int] -and $reportedCount -isnot [long]) -or $reportedCount -ne $page.Records.Count)) {
+        throw 'response_invalid'
+    }
     $hasMore = $page.HasMorePages
     if ($hasMore -and ($page.ContinuationToken -isnot [string] -or [string]::IsNullOrWhiteSpace($page.ContinuationToken))) {
         throw 'response_invalid'
     }
-    $items = @($page.Records | Select-Object -First $size | ForEach-Object {
+    $items = @($page.Records | ForEach-Object {
+            if ($null -eq $_ -or ($_ -isnot [System.Collections.IDictionary] -and
+                    $_.GetType() -ne [System.Management.Automation.PSCustomObject])) {
+                throw 'response_invalid'
+            }
             @{
                 id = Get-Text ($_.jobId ?? $_.requestId ?? $_.id ?? $_.searchId) 128
                 name = Get-Text ($_.searchName ?? $_.name)
@@ -330,7 +344,12 @@ while ($null -ne ($line = [Console]::ReadLine())) {
         $response = @{ id = $id; ok = $true; data = $result }
     }
     catch {
-        $code = $_.Exception.Message
+        $code = if ($_.FullyQualifiedErrorId -like 'PurviewAuditSearchResponseInvalid*') {
+            'response_invalid'
+        }
+        else {
+            $_.Exception.Message
+        }
         if ($code -cnotin $errors) { $code = 'request_failed' }
         $response = @{ id = $id; ok = $false; error = $code }
     }

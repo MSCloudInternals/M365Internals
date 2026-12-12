@@ -38,10 +38,22 @@ function Get-PurviewAuditSearchResult {
     if ($ContinuationToken -and ($ContinuationToken -cne 'fixture-secret+/%=' -or $PageSize -ne 1)) { throw 'fixture request mismatch' }
     if ($ContinuationToken) {
         $script:fixtureAuditContinuationReads++
-        if ($script:fixtureAuditContinuationReads -eq 1) {
-            return @{ Records=@();HasMorePages=$true;PageNumber=0 }
+        switch ($script:fixtureAuditContinuationReads) {
+            1 { return @{ Records=@();HasMorePages=$true;PageNumber=0 } }
+            2 { return $null }
+            3 { return @{ Records=@();HasMorePages='false' } }
+            4 { return @{ HasMorePages=$false } }
+            5 { return @{ Records=@(@{jobId='extra'}, @{jobId='unexpected'});HasMorePages=$false } }
+            6 { return @{ Records=@('invalid record');HasMorePages=$false } }
+            7 { return @{ Records=@();HasMorePages=$false;RecordCount=1 } }
+            8 {
+                throw [System.Management.Automation.ErrorRecord]::new(
+                    [System.IO.InvalidDataException]::new('fixture invalid page canary'),
+                    'PurviewAuditSearchResponseInvalid', 'InvalidData', $null
+                )
+            }
         }
-        @{ Records=@(@{jobId='second';searchName='second';createdTimeUtc='2026-01-01';Raw='fixture-secret'});HasMorePages=$false;PageNumber=0 }
+        @{ Records=@(@{jobId='second';searchName='second';createdTimeUtc='2026-01-01';Raw='fixture-secret'});HasMorePages=$false;PageNumber=0;RecordCount=1;CurrentPageResultCount=0 }
     } else {
         @{ Records=@(@{jobId='first';searchName='first';createdTimeUtc='2026-01-02';Raw='fixture-secret'});HasMorePages=$true;ContinuationToken='fixture-secret+/%=';PageNumber=0 }
     }
