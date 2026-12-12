@@ -154,6 +154,146 @@ InModuleScope M365Internals {
             $identity.ResourceTenantVerification | Should -Be Verified
         }
 
+        It 'rejects reset when <Cookie> <Change> during <Probe>' -ForEach @(
+            @{ Cookie = 'RootAuthToken'; Change = 'expires'; Probe = '/admin/api/features/all' }
+            @{ Cookie = 'SPAAuthCookie'; Change = 'rotates'; Probe = '/admin/api/navigation' }
+            @{ Cookie = 'OIDCAuthCookie'; Change = 'rotates'; Probe = '/admin/api/coordinatedbootstrap/shellinfo' }
+            @{ Cookie = 'RootAuthToken'; Change = 'is shadowed'; Probe = '/admin/api/features/all' }
+        ) {
+            $original = Set-M365PortalConnectionSettings -WebSession $session -AuthFlow BrowserSignIn -RetainedProfilePath $profile -SkipValidation
+            $generation = $script:m365PortalConnectionGeneration
+            $headers = $script:m365PortalHeaders
+            $client = @{ TID = $original.TenantId } | ConvertTo-Json -Compress
+            $nav = @{ ClientData = $client } | ConvertTo-Json -Compress
+            $shellJson = @{ shellInfo = @{ navBarJson = $nav } } | ConvertTo-Json -Compress
+            Mock Set-M365Cache {}
+            Mock Invoke-M365PortalRequest {
+                if ($Path -eq $Probe) {
+                    $item = $WebSession.Cookies.GetCookies('https://admin.cloud.microsoft/')[$Cookie]
+                    switch ($Change) {
+                        'expires' { $item.Expired = $true }
+                        'rotates' { $item.Value = $item.Value.ToUpperInvariant() }
+                        'is shadowed' {
+                            $WebSession.Cookies.Add([Net.Cookie]::new($Cookie, 'private-fixture', '/admin/api', 'admin.cloud.microsoft'))
+                        }
+                    }
+                }
+                @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $shellJson }
+            }
+
+            { Connect-M365Portal -ResetWebSession } | Should -Throw '*authentication cookies*'
+            [object]::ReferenceEquals($script:m365PortalSession, $session) | Should -BeTrue
+            [object]::ReferenceEquals($script:m365PortalConnection, $original) | Should -BeTrue
+            [object]::ReferenceEquals($script:m365PortalHeaders, $headers) | Should -BeTrue
+            $script:m365PortalConnectionGeneration | Should -Be $generation
+            (Get-M365PortalConnectionStatus).RetainedBrowserProfile | Should -BeTrue
+            Should -Invoke Clear-M365Cache -Exactly -Times 1
+            Should -Invoke Set-M365Cache -Times 0
+        }
+
+        It 'checks the requested tenant before publishing <Mode> with <Evidence>' -ForEach @(
+            @{ Mode = 'SSO'; Evidence = 'wrong tenant'; WrongCookie = $true }
+            @{ Mode = 'SSO'; Evidence = 'wrong tenant' }
+            @{ Mode = 'SSO'; Evidence = 'missing tenant' }
+            @{ Mode = 'SSO'; Evidence = 'wrong tenant'; Skip = $true }
+            @{ Mode = 'SSO'; Evidence = 'matching tenant'; Success = $true }
+            @{ Mode = 'SSO'; Evidence = 'matching tenant'; Skip = $true; Success = $true }
+            @{ Mode = 'Browser'; Evidence = 'wrong tenant' }
+            @{ Mode = 'Passkey'; Evidence = 'missing tenant' }
+            @{ Mode = 'ESTS'; Evidence = 'wrong tenant' }
+            @{ Mode = 'Phone'; Evidence = 'wrong tenant' }
+            @{ Mode = 'TAP'; Evidence = 'wrong tenant' }
+            @{ Mode = 'Credential'; Evidence = 'wrong tenant' }
+            @{ Mode = 'SSO fallback'; Evidence = 'wrong tenant' }
+            @{ Mode = 'SSO fallback'; Evidence = 'matching tenant'; Success = $true }
+        ) {
+            $original = Set-M365PortalConnectionSettings -WebSession $session -AuthFlow BrowserSignIn -RetainedProfilePath $profile -SkipValidation
+            $generation = $script:m365PortalConnectionGeneration
+            $headers = $script:m365PortalHeaders
+            $expected = '22222222-2222-2222-2222-222222222222'
+            $candidate = Copy-M365PortalWebSession -WebSession $session
+            if (-not $WrongCookie) {
+                $candidate.Cookies.Add([Net.Cookie]::new('s.UserTenantId', $expected, '/', 'admin.cloud.microsoft'))
+            }
+            $tenant = if ($Success) { $expected } elseif ($Evidence -eq 'wrong tenant') { $original.TenantId }
+            $client = @{ TID = $tenant } | ConvertTo-Json -Compress
+            $nav = @{ ClientData = $client } | ConvertTo-Json -Compress
+            $shellJson = @{ shellInfo = @{ navBarJson = $nav } } | ConvertTo-Json -Compress
+            Mock Set-M365Cache {}
+            Mock Invoke-M365SsoAuthentication {
+                if ($Mode -eq 'SSO fallback') {
+                    return @{ PortalWebSession = $sessionCopy; EstsAuthCookieValue = 'fixture' }
+                }
+                @{ PortalWebSession = $candidate }
+            }
+            Mock Invoke-M365BrowserAuthentication { @{ PortalWebSession = $candidate } }
+            Mock Invoke-M365PasskeyAuthentication { $candidate }
+            Mock Invoke-M365PhoneSignInAuthentication { 'fixture' }
+            Mock Invoke-M365TemporaryAccessPassAuthentication { 'fixture' }
+            Mock Invoke-M365CredentialAuthentication { [pscustomobject]@{ WebSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new() } }
+            Mock Get-M365BestEstsCookieValue { $null }
+            Mock Invoke-WebRequest {}
+            Mock Complete-M365AdminPortalSignIn { $candidate }
+            Mock Invoke-M365PortalRequest {
+                if ($Path -like '*/shellinfo') {
+                    $content = if ([object]::ReferenceEquals($WebSession, $candidate)) { $shellJson } else { '{}' }
+                }
+                else {
+                    $content = '{"TID":"22222222-2222-2222-2222-222222222222"}'
+                }
+                @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $content }
+            }
+            $options = switch ($Mode) {
+                'Browser' { @{ Browser = $true } }
+                'Passkey' { @{ Passkey = $true; KeyFilePath = 'fixture' } }
+                'ESTS' { @{ EstsAuthCookieValue = 'fixture' } }
+                'Phone' { @{ PhoneSignIn = $true; Username = 'fixture@example.test' } }
+                'TAP' { @{ TAP = [securestring]::new(); Username = 'fixture@example.test' } }
+                'Credential' { @{ Credential = [pscredential]::new('fixture@example.test', [securestring]::new()) } }
+                default { @{ SSO = $true } }
+            }
+            $sessionCopy = Copy-M365PortalWebSession -WebSession $session
+            if ($Success) {
+                $result = Connect-M365Portal @options -TenantId $expected -SkipValidation:$Skip
+                $result.TenantId | Should -Be $expected
+                $result.AuthFlow | Should -Be SSO
+                $result.Validated | Should -Be (-not $Skip)
+                [object]::ReferenceEquals($script:m365PortalSession, $candidate) | Should -BeTrue
+                $script:m365PortalConnectionGeneration | Should -Not -Be $generation
+            }
+            else {
+                { Connect-M365Portal @options -TenantId $expected -SkipValidation:$Skip } | Should -Throw '*failed*'
+                [object]::ReferenceEquals($script:m365PortalSession, $session) | Should -BeTrue
+                [object]::ReferenceEquals($script:m365PortalConnection, $original) | Should -BeTrue
+                [object]::ReferenceEquals($script:m365PortalHeaders, $headers) | Should -BeTrue
+                $script:m365PortalConnectionGeneration | Should -Be $generation
+                (Get-M365PortalConnectionStatus).RetainedBrowserProfile | Should -BeTrue
+                Should -Invoke Clear-M365Cache -Exactly -Times 1
+                Should -Invoke Set-M365Cache -Times 0
+            }
+            Should -Invoke Invoke-M365PortalRequest -Times 1 -Exactly -ParameterFilter {
+                $Path -like '*/shellinfo' -and [object]::ReferenceEquals($WebSession, $candidate) -and
+                $SkipConnectionRefresh -and $SkipAutoHeal -and $ValidationHeaders
+            }
+        }
+
+        It 'treats TenantId as metadata only with direct cookie input' {
+            Mock Invoke-M365PortalPostLandingBootstrap {}
+            Mock Invoke-M365PortalRequest { throw 'Unexpected validation probe' }
+            $metadata = '11111111-1111-1111-1111-111111111111'
+            $result = Connect-M365Portal -RootAuthToken root -SPAAuthCookie spa -OIDCAuthCookie oidc -AjaxSessionKey ajax -TenantId $metadata -SkipValidation
+            $result.TenantId | Should -Be $metadata
+            $result.AuthFlow | Should -Be PortalCookies
+            $result.Validated | Should -BeFalse
+            Should -Invoke Invoke-M365PortalRequest -Times 0
+        }
+
+        It 'rejects an invalid tenant constraint before sign-in' {
+            { Connect-M365Portal -Browser -TenantId 'invalid' } | Should -Throw '*tenant GUID*'
+            { Connect-M365Portal -Browser -TenantId ([guid]::Empty) } | Should -Throw '*tenant GUID*'
+            Should -Invoke Invoke-M365BrowserAuthentication -Times 0
+        }
+
         It 'keeps the browser session after failed passkey validation and replaces it on success' {
             $original = Set-M365PortalConnectionSettings -WebSession $session -AuthFlow BrowserSignIn -RetainedProfilePath $profile -SkipValidation
             Mock Invoke-M365PasskeyAuthentication { Copy-M365PortalWebSession -WebSession $session }

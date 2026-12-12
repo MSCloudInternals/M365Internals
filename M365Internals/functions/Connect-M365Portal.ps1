@@ -42,8 +42,9 @@
         The optional s.SessID cookie value from admin.cloud.microsoft.
 
     .PARAMETER TenantId
-        Tenant hint for supported sign-in flows or s.UserTenantId for portal cookies.
-        This input does not verify the resource tenant.
+        Required resource tenant GUID when supplied for sign-in. The authenticated shell
+        must confirm it before the connection is stored. With direct portal cookies this
+        supplies only s.UserTenantId metadata.
 
     .PARAMETER PortalRouteKey
         The optional x-portal-routekey cookie value from admin.cloud.microsoft.
@@ -133,7 +134,8 @@
         The user agent string used for bootstrap requests.
 
     .PARAMETER SkipValidation
-        Skips the admin portal validation probes after the session is prepared.
+        Skips optional portal validation probes. Sign-in with an explicit TenantId
+        still requires the shell tenant check.
 
     .PARAMETER BrowserPath
         Optional Chromium-based browser executable path or command name used by the browser
@@ -471,6 +473,13 @@
             $session
         }
 
+        if ($PSCmdlet.ParameterSetName -ne 'PortalCookies' -and $PSBoundParameters.ContainsKey('TenantId')) {
+            $resourceTenant = [guid]::Empty
+            if (-not [guid]::TryParseExact($TenantId, 'D', [ref]$resourceTenant) -or $resourceTenant -eq [guid]::Empty) {
+                throw 'Specify a nonempty resource tenant GUID.'
+            }
+        }
+
         try {
             switch ($PSCmdlet.ParameterSetName) {
                 'ResetWebSession' {
@@ -550,9 +559,10 @@
                         throw 'No username provided.'
                     }
 
+                    # Domain discovery selects the TAP authority. Only an explicit TenantId pins the resource tenant.
                     $resolvedTenantId = if ($TenantId) { $TenantId } else { Resolve-M365TenantIdFromUsername -Username $resolvedUsername -UserAgent $UserAgent }
                     $estsAuth = Resolve-EstsAuthenticationArtifact -Artifact (Invoke-M365TemporaryAccessPassAuthentication -Username $resolvedUsername -TemporaryAccessPass $TemporaryAccessPass -TenantId $resolvedTenantId -UserAgent $UserAgent)
-                    return Connect-M365AuthArtifactSet -EstsAuthCookieValue $estsAuth.EstsAuthCookieValue -EstsWebSession $estsAuth.WebSession -TenantId $resolvedTenantId -UserAgent $UserAgent -SkipValidation:$SkipValidation -AuthFlow 'TemporaryAccessPass' -FailureLabel 'Temporary Access Pass authentication'
+                    return Connect-M365AuthArtifactSet -EstsAuthCookieValue $estsAuth.EstsAuthCookieValue -EstsWebSession $estsAuth.WebSession -TenantId $TenantId -UserAgent $UserAgent -SkipValidation:$SkipValidation -AuthFlow 'TemporaryAccessPass' -FailureLabel 'Temporary Access Pass authentication'
                 }
                 'PhoneSignIn' {
                     $resolvedUsername = $Username

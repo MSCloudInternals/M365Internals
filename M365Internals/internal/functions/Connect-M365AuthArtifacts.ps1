@@ -50,7 +50,7 @@
             [Microsoft.PowerShell.Commands.WebRequestSession]$WebSession
         )
 
-        $connection = Set-M365PortalConnectionSettings -WebSession $WebSession -AuthSource 'WebSession' -AuthFlow 'WebSession' -RetainedProfilePath $RetainedProfilePath -UserAgent $UserAgent -SkipValidation:$SkipValidation
+        $connection = Set-M365PortalConnectionSettings -WebSession $WebSession -AuthSource 'WebSession' -AuthFlow 'WebSession' -ExpectedTenantId $TenantId -RetainedProfilePath $RetainedProfilePath -UserAgent $UserAgent -SkipValidation:$SkipValidation
         Set-ResolvedAuthFlow -Connection $connection
     }
 
@@ -65,7 +65,7 @@
         }
 
         $portalSession = Complete-M365AdminPortalSignIn -WebSession $WebSession -UserAgent $UserAgent
-        $connection = Set-M365PortalConnectionSettings -WebSession $portalSession -AuthSource 'ESTSAUTHPERSISTENT' -AuthFlow 'EstsCookie' -RetainedProfilePath $RetainedProfilePath -UserAgent $UserAgent -SkipValidation:$SkipValidation
+        $connection = Set-M365PortalConnectionSettings -WebSession $portalSession -AuthSource 'ESTSAUTHPERSISTENT' -AuthFlow 'EstsCookie' -ExpectedTenantId $TenantId -RetainedProfilePath $RetainedProfilePath -UserAgent $UserAgent -SkipValidation:$SkipValidation
         Set-ResolvedAuthFlow -Connection $connection
     }
 

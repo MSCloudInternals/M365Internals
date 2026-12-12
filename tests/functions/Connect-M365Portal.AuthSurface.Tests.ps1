@@ -458,7 +458,7 @@ $Config = {"pgid":"ConvergedSignIn","arrSessions":[{"id":"session-123"}],"urlLog
             @{ Selector = 'SoftwarePasskey' }
         ) {
             $options = @{ $Selector = $true }
-            $result = Connect-M365Portal @options -KeyFilePath 'local.passkey' -TenantId 'target'
+            $result = Connect-M365Portal @options -KeyFilePath 'local.passkey' -TenantId '11111111-2222-3333-4444-555555555555'
 
             $result.Connected | Should -BeTrue
             Should -Invoke Invoke-M365PasskeyAuthentication -Times 1 -Exactly -ParameterFilter {
@@ -466,7 +466,7 @@ $Config = {"pgid":"ConvergedSignIn","arrSessions":[{"id":"session-123"}],"urlLog
                 -not $KeyVaultTenantId -and -not $KeyVaultClientId
             }
             Should -Invoke Connect-M365AuthArtifactSet -Times 1 -Exactly -ParameterFilter {
-                $PortalWebSession -and $TenantId -eq 'target' -and $AuthFlow -eq 'SoftwarePasskey' -and
+                $PortalWebSession -and $TenantId -eq '11111111-2222-3333-4444-555555555555' -and $AuthFlow -eq 'SoftwarePasskey' -and
                 $ConnectionPreference -eq 'PreferPortal' -and -not $SkipValidation
             }
         }
