@@ -88,12 +88,17 @@ test('isolates services, opaque cursors, failed reconnects and session drift ove
   assert.deepEqual((await call(client, 'purview_status')).structuredContent, verified);
   assert.equal((await call(client, 'purview_audit_history', { cursor: first.nextCursor, limit: 1 })).isError, true);
   const continuation = { cursor: first.nextCursor };
-  const incomplete = await call(client, 'purview_audit_history', continuation);
-  assert.equal(incomplete.isError, true);
-  assert.deepEqual(JSON.parse(incomplete.content[0].text), {
-    code: 'response_invalid',
-    message: 'The audit page was incomplete. Retry the same cursor while the connection remains active.',
-  });
+  for (const malformed of [
+    'missing token', 'null response', 'non-boolean page flag', 'missing records',
+    'oversized page', 'non-object record', 'provider rejects response',
+  ]) {
+    const incomplete = await call(client, 'purview_audit_history', continuation);
+    assert.equal(incomplete.isError, true, malformed);
+    assert.deepEqual(JSON.parse(incomplete.content[0].text), {
+      code: 'response_invalid',
+      message: 'The audit page was incomplete. Retry the same cursor while the connection remains active.',
+    }, malformed);
+  }
   const retry = await call(client, 'purview_audit_history', continuation);
   assert.ok(!retry.isError, JSON.stringify(retry.content));
   const next = retry.structuredContent;
