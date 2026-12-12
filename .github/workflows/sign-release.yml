@@ -15,6 +15,8 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 25
     environment: artifact-signing
+    outputs:
+      artifact-name: ${{ steps.stage.outputs.artifact-name }}
     permissions:
       contents: read
       id-token: write
@@ -63,6 +65,7 @@ jobs:
           $stage = Join-Path $env:RUNNER_TEMP 'm365-release'
           ./build/Stage-M365Release.ps1 -Commit $env:GITHUB_SHA -Destination $stage
           "root=$stage" >> $env:GITHUB_OUTPUT
+          "artifact-name=M365Internals-signed-$env:GITHUB_SHA-$env:GITHUB_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT
 
       - name: Authenticate the dedicated signer with OIDC
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
@@ -108,7 +111,45 @@ jobs:
       - name: Retain the verified candidate
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: M365Internals-signed-${{ github.sha }}-${{ github.run_attempt }}
+          name: ${{ steps.stage.outputs.artifact-name }}
           path: ${{ steps.stage.outputs.root }}/
           if-no-files-found: error
           retention-days: 14
+
+  smoke-test:
+    needs: sign
+    runs-on: windows-2025
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Check out the smoke test at the dispatched commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Download the verified candidate
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_ARTIFACT_NAME: ${{ needs.sign.outputs.artifact-name }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:CANDIDATE_ARTIFACT_NAME)) { throw 'Signing job did not identify its candidate artifact.' }
+          $destination = Join-Path $env:RUNNER_TEMP 'signed-candidate'
+          gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY `
+              --name $env:CANDIDATE_ARTIFACT_NAME `
+              --dir $destination
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify that the signed artifact imports and builds its command catalog
+        shell: pwsh
+        working-directory: ${{ runner.temp }}
+        run: |
+          #Requires -Version 7.6
+          $ErrorActionPreference = 'Stop'
+          $script = Join-Path $env:GITHUB_WORKSPACE 'build/Test-M365ReleaseImport.ps1'
+          $module = Join-Path $env:RUNNER_TEMP 'signed-candidate/M365Internals'
+          pwsh -NoProfile -NonInteractive -File $script -ModulePath $module
+          exit $LASTEXITCODE

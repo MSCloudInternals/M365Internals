@@ -64,7 +64,10 @@ gh workflow run sign-release.yml --repo MSCloudInternals/M365Internals --ref mai
 ```
 
 A successful run retains `M365Internals-signed-<commit>-<attempt>` as a
-14-day Actions artifact. Download and extract it, then use Windows PowerShell
+14-day Actions artifact. A separate Windows job without signing access downloads
+the artifact and checks that it imports and builds its command catalog. Use only
+candidates from successful workflow runs. Download and extract the candidate,
+then use Windows PowerShell
 7.6 or later to independently verify the extracted module against the approved
 publisher subject.
 
