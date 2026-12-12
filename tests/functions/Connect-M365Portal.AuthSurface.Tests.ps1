@@ -709,6 +709,7 @@ $Config = {"pgid":"ConvergedSignIn","arrSessions":[{"id":"session-123"}],"urlLog
                     webSocketDebuggerUrl = 'ws://127.0.0.1:9222/devtools/browser/test'
                 }
             }
+            Mock Invoke-M365BrowserCdpCommand { [pscustomobject]@{ targetId = 'launched' } }
             Mock Get-M365BrowserTargetList {
                 [pscustomobject]@{
                     id                   = 'launched'

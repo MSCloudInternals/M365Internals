@@ -65,13 +65,14 @@ InModuleScope M365Internals {
             Mock Start-M365BrowserProcess { $script:fakeBrowser }
             Mock Stop-M365BrowserProcess {}
             Mock Remove-M365BrowserProcessRedirectFiles {}
-            Mock Get-M365BrowserCdpVersion { [pscustomobject]@{ webSocketDebuggerUrl = 'ws://127.0.0.1/test' } }
+            Mock Get-M365BrowserCdpVersion { [pscustomobject]@{ webSocketDebuggerUrl = 'ws://127.0.0.1:1234/devtools/browser/test' } }
             Mock Get-M365BrowserTargetList {
-                @{ type = 'page'; id = 'flow'; url = 'https://admin.cloud.microsoft/adminportal'; webSocketDebuggerUrl = 'ws://127.0.0.1/test' }
+                @{ type = 'page'; id = 'flow'; url = 'https://admin.cloud.microsoft/adminportal'; webSocketDebuggerUrl = 'ws://127.0.0.1:1234/devtools/browser/test' }
             }
             Mock Start-Sleep { $script:clock = $script:clock.AddSeconds(15) }
             Mock Get-Date { $script:clock }
             Mock Invoke-M365BrowserCdpCommand { [pscustomobject]@{ cookies = @() } }
+            Mock Invoke-M365BrowserCdpCommand { [pscustomobject]@{ targetId = 'flow' } } -ParameterFilter { $Method -eq 'Target.createTarget' }
             Mock New-M365BrowserPortalWebSession { $null }
         }
 
@@ -89,14 +90,14 @@ InModuleScope M365Internals {
             Mock Get-M365BrowserTargetList {
                 @{ type = 'page'; id = 'flow'; url = $Url; webSocketDebuggerUrl = 'ws://localhost/flow' }
             }
-            (Get-M365BrowserPreferredTargetContext -Port 1234).IsAdminApplication | Should -BeFalse
+            (Get-M365BrowserPreferredTargetContext -Port 1234 -TargetId 'flow').IsAdminApplication | Should -BeFalse
         }
 
         It 'requires a stable page identity and a fresh target list' {
             Mock Get-M365BrowserTargetList {
                 @{ type = 'page'; url = 'https://admin.cloud.microsoft/adminportal'; webSocketDebuggerUrl = 'ws://localhost/test' }
             }
-            (Get-M365BrowserPreferredTargetContext -Port 1234).IsAdminApplication | Should -BeFalse
+            (Get-M365BrowserPreferredTargetContext -Port 1234 -TargetId 'flow').IsAdminApplication | Should -BeFalse
             Mock Get-M365BrowserTargetList { throw 'unavailable' }
             Test-M365BrowserSignInCompletion -Port 1234 -TargetId 'flow' -Deadline $script:clock.AddSeconds(5) | Should -BeFalse
         }
@@ -110,6 +111,36 @@ InModuleScope M365Internals {
             Should -Invoke Get-M365BrowserTargetList -Times 1 -Exactly
         }
 
+        It 'rejects <Endpoint> before sending the sign-in address' -ForEach @(
+            @{ Endpoint = 'ws://example.invalid:1234/devtools/browser/test' }
+            @{ Endpoint = 'ws://127.0.0.1:4321/devtools/browser/test' }
+            @{ Endpoint = 'ws://127.0.0.1:1234/devtools/page/test' }
+            @{ Endpoint = 'ws://private-marker@localhost:1234/devtools/browser/test' }
+        ) {
+            Mock Get-M365BrowserCdpVersion { @{ webSocketDebuggerUrl = $Endpoint } }
+            $failure = { Invoke-M365BrowserAuthentication -TimeoutSeconds 30 } |
+                Should -Throw -ExpectedMessage '*startup failed*' -PassThru
+            $failure.Exception.Message | Should -Not -Match 'ws://|private-marker'
+            Should -Invoke Invoke-M365BrowserCdpCommand -Times 0
+            Should -Invoke Stop-M365BrowserProcess -Exactly -Times 1 -ParameterFilter { -not $BrowserWebSocketUrl }
+        }
+
+        It 'rejects a sign-in destination outside the approved origins' {
+            Mock Get-M365BrowserInteractiveStartUrl { 'https://admin.cloud.microsoft.example.invalid/authorize?state=private-marker' }
+            $failure = { Invoke-M365BrowserAuthentication -TimeoutSeconds 30 } |
+                Should -Throw -ExpectedMessage '*sign-in address*' -PassThru
+            $failure.Exception.Message | Should -Not -Match 'private-marker|example.invalid'
+            Should -Invoke Invoke-M365BrowserCdpCommand -Times 0
+        }
+
+        It 'redacts tab creation failures without falling back to another tab' {
+            Mock Invoke-M365BrowserCdpCommand { throw 'private-marker' } -ParameterFilter { $Method -eq 'Target.createTarget' }
+            $failure = { Invoke-M365BrowserAuthentication -TimeoutSeconds 30 } |
+                Should -Throw -ExpectedMessage '*could not open the sign-in tab*' -PassThru
+            $failure.Exception.Message | Should -Not -Match 'private-marker'
+            Should -Invoke Get-M365BrowserTargetList -Times 0
+        }
+
         It 'reports a sanitized launch failure' {
             Mock Start-M365BrowserProcess { throw 'private launch details' }
             { Invoke-M365BrowserAuthentication -TimeoutSeconds 30 } | Should -Throw '*launch failed*could not be started*'
@@ -118,7 +149,7 @@ InModuleScope M365Internals {
         It 'reports a lost browser connection rather than a sign-in timeout' {
             Mock Invoke-M365BrowserCdpCommand { throw 'private connection details' }
             { Invoke-M365BrowserAuthentication -TimeoutSeconds 30 } | Should -Throw '*lost its browser connection*'
-            Should -Invoke Invoke-M365BrowserCdpCommand -Times 3 -Exactly
+            Should -Invoke Invoke-M365BrowserCdpCommand -Times 3 -Exactly -ParameterFilter { $Method -ne 'Target.createTarget' }
         }
 
         It 'reports an invalid DevTools response as a startup failure' {

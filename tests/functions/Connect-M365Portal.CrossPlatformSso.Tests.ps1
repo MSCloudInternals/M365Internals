@@ -16,7 +16,11 @@ InModuleScope M365Internals {
             Mock Stop-M365BrowserProcess {}
             Mock Start-Sleep {}
             Mock Get-M365BrowserFreeTcpPort { 9333 }
-            Mock Get-M365BrowserCdpVersion { @{ webSocketDebuggerUrl = 'ws://localhost/browser' } }
+            Mock Get-M365BrowserCdpVersion { @{ webSocketDebuggerUrl = 'ws://127.0.0.1:9333/devtools/browser/test' } }
+            Mock Invoke-M365BrowserCdpCommand {
+                if ($Method -ne 'Target.createTarget') { throw 'Unexpected debugger command' }
+                [pscustomobject]@{ targetId = 'launched' }
+            }
             Mock Get-M365BrowserTargetList {
                 @{ id = 'launched'; type = 'page'; url = 'https://admin.cloud.microsoft/adminportal?code=query-marker#/private-marker'; webSocketDebuggerUrl = 'ws://localhost/page' }
             }
@@ -37,7 +41,11 @@ InModuleScope M365Internals {
             $script:launch.ArgumentList | Should -Contain ('--user-data-dir="{0}"' -f $script:profileRoot)
             $script:launch.ArgumentList | Should -Contain '--user-agent="Offline Agent"'
             $script:launch.ArgumentList | Should -Not -Contain '--headless=new'
-            $script:launch.ArgumentList[-1] | Should -Be "https://login.microsoftonline.com/$script:tenant/authorize?state=login-marker"
+            $script:launch.ArgumentList[-1] | Should -Be 'about:blank'
+            ($script:launch.ArgumentList -join ' ') | Should -Not -Match 'login-marker|authorize'
+            Should -Invoke Invoke-M365BrowserCdpCommand -Times 1 -Exactly -ParameterFilter {
+                $Method -eq 'Target.createTarget' -and $Params.url -eq "https://login.microsoftonline.com/$script:tenant/authorize?state=login-marker"
+            }
             Should -Invoke Connect-M365AuthArtifactSet -Exactly -Times 1 -ParameterFilter {
                 $TenantId -eq $script:tenant -and $AuthFlow -eq 'SSO' -and $ConnectionPreference -eq 'PreferPortal' -and
                 $PortalWebSession -and -not $EstsAuthCookieValue -and -not $EstsWebSession -and $RetainedProfilePath -eq $script:profileRoot -and $SkipValidation
@@ -93,7 +101,8 @@ InModuleScope M365Internals {
             @{ Scenario = 'SSO at Entra'; Options = @{ SSO = $true; Visible = $true } }
             @{ Scenario = 'restored portal and pending Entra'; Options = @{ SSO = $true }; Restored = $true }
             @{ Scenario = 'restored portal after the launched tab closed'; Options = @{ Browser = $true }; Restored = $true; Closed = $true }
-            @{ Scenario = 'ambiguous admin tabs reduced to one'; Options = @{ SSO = $true }; Restored = $true; Closed = $true; Ambiguous = $true }
+            @{ Scenario = 'only a restored tab in SSO'; Options = @{ SSO = $true }; Restored = $true; Absent = $true }
+            @{ Scenario = 'only a restored tab in Browser'; Options = @{ Browser = $true }; Restored = $true; Absent = $true }
             @{ Scenario = 'navigation back to Entra during polling'; Options = @{ SSO = $true }; Navigated = $true }
             @{ Scenario = 'Browser late poll'; Options = @{ Browser = $true }; Late = $true }
             @{ Scenario = 'SSO late poll'; Options = @{ SSO = $true }; Late = $true }
@@ -108,8 +117,8 @@ InModuleScope M365Internals {
                 if ($Restored) {
                     @{ id = 'old'; type = 'page'; url = 'https://admin.cloud.microsoft/adminportal'; webSocketDebuggerUrl = 'ws://localhost/old' }
                 }
-                if (-not $Closed -or $script:observations -eq 1) {
-                    $url = if ($Ambiguous -or $Late -or ($Navigated -and $script:observations -eq 1)) {
+                if (-not $Absent -and (-not $Closed -or $script:observations -eq 1)) {
+                    $url = if ($Late -or ($Navigated -and $script:observations -eq 1)) {
                         'https://admin.cloud.microsoft/adminportal'
                     } else { 'https://login.microsoftonline.com/authorize' }
                     @{ id = 'launched'; type = 'page'; url = $url; webSocketDebuggerUrl = 'ws://localhost/current' }
@@ -128,21 +137,47 @@ InModuleScope M365Internals {
             Should -Invoke Stop-M365BrowserProcess -Times 1 -Exactly
         }
 
-        It 'waits for the same sign-in tab to redirect even when the restored admin tab is first' {
+        It 'tracks only the created <Flow> tab across a lone restored tab, redirects and an unrelated Entra tab' -ForEach @(
+            @{ Flow = 'Browser'; Options = @{ Browser = $true } }
+            @{ Flow = 'SSO'; Options = @{ SSO = $true; Visible = $true } }
+        ) {
+            Mock Get-M365BrowserInteractiveStartUrl { 'https://login.microsoftonline.com/authorize?prompt=select_account' }
             $script:now = [datetime]'2026-01-01'
             $script:step = 0
             Mock Get-Date { $script:now }
             Mock Start-Sleep { $script:step++; $script:now = $script:now.AddSeconds(5) }
             Mock Get-M365BrowserTargetList {
                 @{ id = 'old'; type = 'page'; url = 'https://admin.cloud.microsoft/adminportal'; webSocketDebuggerUrl = 'ws://localhost/old' }
+                if ($script:step -eq 1) { return }
+                @{ id = 'unrelated'; type = 'page'; url = 'https://login.microsoftonline.com/prompt'; webSocketDebuggerUrl = 'ws://localhost/unrelated' }
                 $url = if ($script:step -lt 3) { 'https://login.microsoftonline.com/prompt' } else { 'https://admin.cloud.microsoft/AdminPortal/#/homepage' }
                 @{ id = 'launched'; type = 'page'; url = $url; webSocketDebuggerUrl = 'ws://localhost/current' }
             }
-            Connect-M365Portal -SSO -Visible -BrowserPath $script:browserFile -ProfilePath (Join-Path $TestDrive 'Two tabs') -TimeoutSeconds 30 -SkipValidation | Should -Be 'connected'
+            Connect-M365Portal @Options -BrowserPath $script:browserFile -ProfilePath (Join-Path $TestDrive "Restored $Flow") -TimeoutSeconds 30 -SkipValidation | Should -Be 'connected'
             $script:step | Should -Be 3
+            $script:launch.ArgumentList[-1] | Should -Be 'about:blank'
+            $expectedStart = if ($Flow -eq 'Browser') { 'https://login.microsoftonline.com/authorize?prompt=select_account' } else { 'https://admin.cloud.microsoft/' }
+            Should -Invoke Invoke-M365BrowserCdpCommand -Exactly -Times 1 -ParameterFilter {
+                $Method -eq 'Target.createTarget' -and $WebSocketUrl -eq 'ws://127.0.0.1:9333/devtools/browser/test' -and $Params.url -eq $expectedStart
+            }
             Should -Invoke Get-M365BrowserCookieJar -Times 1 -Exactly -ParameterFilter { $WebSocketUrl -eq 'ws://localhost/current' }
             Should -Invoke Get-M365BrowserCookieJar -Times 0 -ParameterFilter { $WebSocketUrl -eq 'ws://localhost/old' }
             Should -Invoke Connect-M365AuthArtifactSet -Times 1 -Exactly
+        }
+
+        It 'rejects a missing target identity for <Flow> without consulting restored tabs' -ForEach @(
+            @{ Flow = 'Browser'; Options = @{ Browser = $true } }
+            @{ Flow = 'SSO'; Options = @{ SSO = $true } }
+        ) {
+            Mock Get-M365BrowserInteractiveStartUrl { 'https://login.microsoftonline.com/authorize?state=private-marker' }
+            Mock Invoke-M365BrowserCdpCommand { [pscustomobject]@{ targetId = ' ' } }
+            $failure = { Connect-M365Portal @Options -BrowserPath $script:browserFile -ProfilePath (Join-Path $TestDrive "Missing $Flow") } |
+                Should -Throw -ExpectedMessage '*sign-in tab*' -PassThru
+            $failure.Exception.Message | Should -Not -Match 'private-marker|login.microsoftonline.com|ws://'
+            Should -Invoke Get-M365BrowserTargetList -Times 0
+            Should -Invoke Get-M365BrowserCookieJar -Times 0
+            Should -Invoke Connect-M365AuthArtifactSet -Times 0
+            Should -Invoke Stop-M365BrowserProcess -Times 1 -Exactly
         }
 
         It 'uses the dedicated default headlessly without a tenant override' {
@@ -151,7 +186,10 @@ InModuleScope M365Internals {
             $script:launch.ArgumentList | Should -Contain '--headless=new'
             $script:launch.ArgumentList | Should -Contain '--remote-debugging-port=9333'
             $script:launch.ArgumentList | Should -Contain ('--user-data-dir="{0}"' -f $script:profileRoot)
-            $script:launch.ArgumentList[-1] | Should -Be 'https://admin.cloud.microsoft/'
+            $script:launch.ArgumentList[-1] | Should -Be 'about:blank'
+            Should -Invoke Invoke-M365BrowserCdpCommand -Times 1 -Exactly -ParameterFilter {
+                $Method -eq 'Target.createTarget' -and $Params.url -eq 'https://admin.cloud.microsoft/'
+            }
             if ($IsWindows) {
                 $script:launch.WindowStyle | Should -Be 'Hidden'
                 $script:launch.RedirectStandardError | Should -Be 'NUL'

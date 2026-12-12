@@ -250,7 +250,7 @@ function Invoke-M365SsoAuthentication {
             'https://admin.cloud.microsoft/'
         }
         $privateModeArgument = if ($profileConfiguration.UsePrivateSession) { Get-M365BrowserPrivateModeArgument -Browser $browser } else { $null }
-        $arguments = Get-M365SsoLaunchArgumentList -ProfilePath $resolvedProfilePath -DebugPort $debugPort -StartUrl $startUrl -PrivateModeArgument $privateModeArgument -Visible:$Visible -UserAgent $UserAgent
+        $arguments = Get-M365SsoLaunchArgumentList -ProfilePath $resolvedProfilePath -DebugPort $debugPort -StartUrl 'about:blank' -PrivateModeArgument $privateModeArgument -Visible:$Visible -UserAgent $UserAgent
 
         Write-Host "Launching $($browser.Name) for SSO sign-in..."
         if ($Visible) {
@@ -262,13 +262,12 @@ function Invoke-M365SsoAuthentication {
         $browserProcess = Start-M365SsoBrowserProcess -BrowserPath $browser.Path -ArgumentList $arguments -Visible:$Visible
 
         $versionInfo = Get-M365BrowserCdpVersion -Port $debugPort -TimeoutSeconds 20 -Process $browserProcess
-        $browserWebSocketUrl = $versionInfo.webSocketDebuggerUrl
+        $browserWebSocketUrl = Get-M365BrowserDebuggerUrl -Port $debugPort -WebSocketUrl $versionInfo.webSocketDebuggerUrl
         $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
         $portalWebSession = $null
         $lastPollFailed = $false
         $lastObservedTargetDescription = $null
-        $signInTargetId = $null
-        $requireLaunchMatch = $false
+        $signInTargetId = Open-M365BrowserSignInTab -BrowserWebSocketUrl $browserWebSocketUrl -StartUrl $startUrl
 
         do {
             Start-Sleep -Seconds 2
@@ -296,11 +295,7 @@ function Invoke-M365SsoAuthentication {
             }
 
             try {
-                $targetContext = Get-M365BrowserPreferredTargetContext -Port $debugPort -TargetId $signInTargetId -StartUrl $startUrl -RequireLaunchMatch:$requireLaunchMatch
-                if (-not $signInTargetId) {
-                    $signInTargetId = $targetContext.TargetId
-                    $requireLaunchMatch = $targetContext.RequireLaunchMatch
-                }
+                $targetContext = Get-M365BrowserPreferredTargetContext -Port $debugPort -TargetId $signInTargetId
                 $lastPollFailed = $false
                 $currentTargetDescription = $targetContext.Description
                 if ($currentTargetDescription -and $currentTargetDescription -ne $lastObservedTargetDescription) {
@@ -308,7 +303,7 @@ function Invoke-M365SsoAuthentication {
                     Write-Verbose "Observed browser page: $currentTargetDescription"
                 }
 
-                if (-not $signInTargetId -or -not $targetContext.IsAdminApplication) { continue }
+                if (-not $targetContext.IsAdminApplication) { continue }
                 if ((Get-Date) -ge $deadline) { break }
                 $cookies = @(Get-M365BrowserCookieJar -WebSocketUrl $targetContext.WebSocketUrl)
             } catch {

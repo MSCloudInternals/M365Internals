@@ -189,13 +189,14 @@ InModuleScope M365Internals {
             Mock Get-M365BrowserTargetList {
                 [pscustomobject]@{
                     type = 'page'
+                    id = 'flow'
                     url = 'https://login.microsoftonline.com/synthetic-path?field=synthetic-query#synthetic-fragment'
                     title = 'synthetic-title'
                     webSocketDebuggerUrl = 'ws://127.0.0.1:1/devtools'
                 }
             }
 
-            $context = Get-M365BrowserPreferredTargetContext -Port 1
+            $context = Get-M365BrowserPreferredTargetContext -Port 1 -TargetId 'flow'
             $context.Description | Should -Be 'https://login.microsoftonline.com'
             $context.PSObject.Properties.Name | Should -Not -Contain 'Title'
             $context.PSObject.Properties.Name | Should -Not -Contain 'Url'
