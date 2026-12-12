@@ -111,7 +111,8 @@ function Connect-Portal {
         if ($service -ceq 'm365' -and $mode -ceq 'passkey') {
             $key = $env:MSCI_WORKER_PASSKEY
             if (-not [IO.Path]::IsPathFullyQualified($key)) { throw 'configuration_error' }
-            $null = Connect-M365PortalBySoftwarePasskey -KeyFilePath $key @params 3>$null 4>$null 5>$null 6>$null
+            # KeyFilePath also selects passkey mode on older operator-supplied modules.
+            $null = Connect-M365Portal -KeyFilePath $key @params 3>$null 4>$null 5>$null 6>$null
         }
         else {
             if ($env:MSCI_WORKER_PROFILE) { $params.ProfilePath = $env:MSCI_WORKER_PROFILE }
@@ -121,10 +122,10 @@ function Connect-Portal {
                 $null = Connect-PurviewPortal @params 3>$null 4>$null 5>$null 6>$null
             }
             elseif ($service -ceq 'm365' -and $mode -ceq 'sso') {
-                $null = Connect-M365PortalBySSO @params 3>$null 4>$null 5>$null 6>$null
+                $null = Connect-M365Portal -SSO @params 3>$null 4>$null 5>$null 6>$null
             }
             elseif ($service -ceq 'm365' -and $mode -ceq 'browser') {
-                $null = Connect-M365PortalByBrowser @params 3>$null 4>$null 5>$null 6>$null
+                $null = Connect-M365Portal -Browser @params 3>$null 4>$null 5>$null 6>$null
             }
             else { throw 'configuration_error' }
         }

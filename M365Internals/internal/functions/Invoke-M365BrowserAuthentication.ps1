@@ -190,7 +190,7 @@ function Resolve-M365BrowserPath {
         return Resolve-M365LinuxBrowserPath
     }
 
-    throw 'Connect-M365PortalByBrowser is not supported on this operating system.'
+    throw 'Connect-M365Portal -Browser is not supported on this operating system.'
 }
 
 function Get-M365BrowserDefaultProfilePath {
@@ -209,7 +209,7 @@ function Get-M365BrowserDefaultProfilePath {
         return Join-Path $HOME '.config/M365Internals/browser-profile'
     }
 
-    throw 'Connect-M365PortalByBrowser is not supported on this operating system.'
+    throw 'Connect-M365Portal -Browser is not supported on this operating system.'
 }
 
 function Get-M365BrowserProfileDirectoryName {
@@ -1120,7 +1120,7 @@ function Invoke-M365BrowserAuthentication {
         returned so the caller can connect directly through the normal portal bootstrap path.
         ESTS authentication cookies are also captured when available as a fallback path.
 
-        This is an internal function used by Connect-M365PortalByBrowser.
+        This is an internal function used by Connect-M365Portal -Browser.
 
     .PARAMETER Username
         Optional username to display to the user while they complete the sign-in.

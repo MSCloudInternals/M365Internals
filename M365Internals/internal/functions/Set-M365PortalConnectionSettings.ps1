@@ -23,6 +23,9 @@
     .PARAMETER SkipValidation
         Skips the bootstrap endpoint validation probes.
 
+    .PARAMETER ResetWebSession
+        Requires the candidate to validate against the active tenant before publication.
+
     .PARAMETER RequestHeadersOnly
         Prepare headers for a single request without validating or committing a connection.
 
@@ -48,6 +51,8 @@
         [string]$UserAgent,
 
         [switch]$SkipValidation,
+
+        [switch]$ResetWebSession,
 
         [switch]$RequestHeadersOnly
     )
@@ -222,6 +227,14 @@
     $previousSession = $script:m365PortalSession
     $previousConnection = $script:m365PortalConnection
     $isCurrentSessionRefresh = [object]::ReferenceEquals($WebSession, $previousSession)
+    if ($ResetWebSession) {
+        $expectedTenant = [string]$previousConnection.TenantId
+        $expectedUsername = [string]$previousConnection.Username
+        if ($SkipValidation -or $isCurrentSessionRefresh -or -not $previousSession -or
+            -not (Test-IsGuidValue -Value $expectedTenant)) {
+            throw 'Reset requires an independent session and a known active tenant. Run Connect-M365Portal again.'
+        }
+    }
     if ($null -ne $previousSession -and (
             ($isCurrentSessionRefresh -and -not $SkipValidation) -or
             (-not $isCurrentSessionRefresh -and (
@@ -417,6 +430,31 @@
     }
 
     $resolvedUsername = Resolve-UsernameFromCookieValue -Value $cookieValues['s.userid']
+
+    if ($ResetWebSession) {
+        # The copied tenant cookie alone cannot prove which tenant answered.
+        $shellIdentity = $null
+        if ($shellInfoContent) {
+            try {
+                $shell = ConvertFrom-Json -InputObject $shellInfoContent -NoEnumerate -Depth 30 -ErrorAction Stop
+                $shellIdentity = Get-M365PortalShellIdentity -Shell $shell
+            }
+            catch {
+                throw 'Unable to verify the portal shell during session reset.'
+            }
+        }
+        $streamTenant = Resolve-TenantIdFromContent -Content $classicModernResponse.Content
+        $cookieTenant = $cookieValues['s.UserTenantId']
+        if ($previousConnection.TenantId -ne $expectedTenant -or $resolvedTenantId -ne $expectedTenant -or
+            ($cookieTenant -and $cookieTenant -ne $expectedTenant) -or ($streamTenant -and $streamTenant -ne $expectedTenant) -or
+            $shellIdentity.TID -isnot [string] -or $shellIdentity.TID -ne $expectedTenant) {
+            throw 'Unable to verify the active tenant during session reset.'
+        }
+        if ($expectedUsername -and ($resolvedUsername -ne $expectedUsername -or
+            ($expectedUsername -like '*@*' -and $shellIdentity.UPN -and $shellIdentity.UPN -ne $expectedUsername))) {
+            throw 'The active account changed during session reset.'
+        }
+    }
 
     $connection = [System.Management.Automation.PSObject]::new()
     $connectedAt = if ($isCurrentSessionRefresh -and $previousConnection -and $previousConnection.PSObject.Properties['ConnectedAt']) {

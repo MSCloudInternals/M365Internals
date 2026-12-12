@@ -526,7 +526,7 @@ function Invoke-M365CredentialAuthentication {
         /authorize endpoint, handles MFA challenges via the SAS (Server Authentication State) endpoints,
         and processes interrupt pages (KMSI, CMSI, ConvergedSignIn).
 
-        This is an internal function used by Connect-M365PortalByCredential.
+        This is an internal function used by Connect-M365Portal -Credential.
 
         Supported MFA methods:
           - PhoneAppOTP: Authenticator app TOTP code (computed automatically from -TotpSecret)
@@ -676,7 +676,7 @@ function Invoke-M365CredentialAuthentication {
         if (-not $supportedMethods) {
             $offeredMethods = @($authState.arrUserProofs | ForEach-Object authMethodId | Sort-Object -Unique)
             $offeredMethodsText = if ($offeredMethods) { $offeredMethods -join ', ' } else { 'none returned by service' }
-            throw "No supported inline MFA methods were offered for this sign-in. Offered methods: $offeredMethodsText. Use Connect-M365PortalBySoftwarePasskey for passkey-based methods."
+            throw "No supported inline MFA methods were offered for this sign-in. Offered methods: $offeredMethodsText. Use Connect-M365Portal -Passkey -KeyFilePath for passkey-based methods."
         }
 
         $selectedMethod = Select-M365MfaMethod -SupportedMethods $supportedMethods -PreferredMethod $MfaMethod -TotpSecret $TotpSecret

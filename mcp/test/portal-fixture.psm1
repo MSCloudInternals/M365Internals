@@ -65,9 +65,12 @@ function Get-PurviewEDiscoveryCase {
     }
     @{id='case-one';displayName='Case One';status='Active';caseType='Standard';Raw='fixture-secret'}
 }
-function Connect-M365PortalBySoftwarePasskey {
-    param($KeyFilePath,$TenantId)
-    Write-Host 'fixture passkey canary'
+function Connect-M365Portal {
+    param($KeyFilePath,$TenantId,[switch]$Browser,[switch]$SSO,$BrowserPath,$ProfilePath,$TimeoutSeconds)
+    if ($env:MSCI_WORKER_AUTH -eq 'passkey' -and -not $KeyFilePath) { throw 'missing fixture key' }
+    if ($env:MSCI_WORKER_AUTH -eq 'browser' -and -not $Browser) { throw 'missing browser selector' }
+    if ($env:MSCI_WORKER_AUTH -eq 'sso' -and -not $SSO) { throw 'missing SSO selector' }
+    Write-Host 'fixture connection canary'
     $script:m365PortalSession = New-FixtureSession m365
     $script:m365PortalConnection = @{TenantId='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'}
 }

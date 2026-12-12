@@ -453,6 +453,24 @@ $Config = {"pgid":"ConvergedSignIn","arrSessions":[{"id":"session-123"}],"urlLog
             }
         }
 
+        It 'selects the same local flow with -<Selector> and preserves defaults' -ForEach @(
+            @{ Selector = 'Passkey' }
+            @{ Selector = 'SoftwarePasskey' }
+        ) {
+            $options = @{ $Selector = $true }
+            $result = Connect-M365Portal @options -KeyFilePath 'local.passkey' -TenantId 'target'
+
+            $result.Connected | Should -BeTrue
+            Should -Invoke Invoke-M365PasskeyAuthentication -Times 1 -Exactly -ParameterFilter {
+                $KeyFilePath -eq 'local.passkey' -and $KeyVaultApiVersion -eq '7.4' -and
+                -not $KeyVaultTenantId -and -not $KeyVaultClientId
+            }
+            Should -Invoke Connect-M365AuthArtifactSet -Times 1 -Exactly -ParameterFilter {
+                $PortalWebSession -and $TenantId -eq 'target' -and $AuthFlow -eq 'SoftwarePasskey' -and
+                $ConnectionPreference -eq 'PreferPortal' -and -not $SkipValidation
+            }
+        }
+
         It 'forwards Key Vault passkey parameters from the public wrapper' {
             Mock Connect-M365Portal {
                 [pscustomobject]@{

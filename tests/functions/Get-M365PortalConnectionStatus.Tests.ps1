@@ -26,6 +26,81 @@ InModuleScope M365Internals {
             $script:m365PortalRetainedProfilePath = $null
         }
 
+        It 'rejects a reset without a connection before authentication or validation' {
+            { Connect-M365Portal -ResetWebSession } | Should -Throw '*No active*'
+            Should -Invoke Invoke-WebRequest -Exactly -Times 0
+            Should -Invoke Invoke-M365BrowserAuthentication -Exactly -Times 0
+        }
+
+        It 'validates an independent reset candidate with <Evidence> tenant evidence' -ForEach @(
+            @{ Evidence = 'matching'; Tenant = '11111111-1111-1111-1111-111111111111' }
+            @{ Evidence = 'conflicting'; Tenant = '22222222-2222-2222-2222-222222222222' }
+            @{ Evidence = 'missing'; Tenant = $null }
+            @{ Evidence = 'account drift'; Tenant = '11111111-1111-1111-1111-111111111111'; Upn = 'other@example.test' }
+        ) {
+            $session.Cookies.Add([Net.Cookie]::new('s.userid', 'admin@example.test', '/', 'admin.cloud.microsoft'))
+            $original = Set-M365PortalConnectionSettings -WebSession $session -AuthFlow BrowserSignIn -RetainedProfilePath $profile -UserAgent 'fixture-agent' -SkipValidation
+            $generation = $script:m365PortalConnectionGeneration
+            $headers = $script:m365PortalHeaders
+            $clientData = @{ TID = $Tenant; UPN = $Upn } | ConvertTo-Json -Compress
+            $navigation = @{ ClientData = $clientData } | ConvertTo-Json -Compress
+            $content = @{ shellInfo = @{ navBarJson = $navigation } } | ConvertTo-Json -Compress
+            Mock Set-M365Cache {}
+            Mock Invoke-M365PortalRequest {
+                $WebSession.Headers['fixture'] = 'candidate'
+                $WebSession.Cookies.Add([Net.Cookie]::new('s.AjaxSessionKey', 'new-ajax', '/', 'admin.cloud.microsoft'))
+                @{
+                    StatusCode = 200
+                    Headers = @{ 'Content-Type' = 'application/json' }
+                    Content = if ($Path -like '*/shellinfo') { $content } else { '{}' }
+                }
+            }
+            if ($Evidence -eq 'matching') {
+                $result = Connect-M365Portal -ResetWebSession
+                $result.Validated | Should -BeTrue
+                $result.AuthFlow | Should -Be BrowserSignIn
+                $result.TenantId | Should -Be $original.TenantId
+                $script:m365PortalSession.UserAgent | Should -Be 'fixture-agent'
+                $script:m365PortalSession.Headers['fixture'] | Should -Be 'candidate'
+                $script:m365PortalHeaders.AjaxSessionKey | Should -Be 'new-ajax'
+                $script:m365PortalConnectionGeneration | Should -Not -Be $generation
+                Should -Invoke Clear-M365Cache -Exactly -Times 2
+            }
+            else {
+                $failure = if ($Evidence -eq 'account drift') { '*account changed*' } else { '*verify the active tenant*' }
+                { Connect-M365Portal -ResetWebSession } | Should -Throw $failure
+                [object]::ReferenceEquals($script:m365PortalSession, $session) | Should -BeTrue
+                [object]::ReferenceEquals($script:m365PortalConnection, $original) | Should -BeTrue
+                [object]::ReferenceEquals($script:m365PortalHeaders, $headers) | Should -BeTrue
+                $script:m365PortalConnectionGeneration | Should -Be $generation
+                Should -Invoke Clear-M365Cache -Exactly -Times 1
+                Should -Invoke Set-M365Cache -Exactly -Times 0
+            }
+            Should -Invoke Invoke-M365PortalRequest -Exactly -Times 4 -ParameterFilter {
+                $SkipConnectionRefresh -and $SkipAutoHeal -and $ValidationHeaders -and
+                -not [object]::ReferenceEquals($WebSession, $session)
+            }
+            $session.Headers.ContainsKey('fixture') | Should -BeFalse
+            $session.Cookies.GetCookies('https://admin.cloud.microsoft/')['s.AjaxSessionKey'].Value | Should -Be 'ajax'
+            (Get-M365PortalConnectionStatus).RetainedBrowserProfile | Should -BeTrue
+        }
+
+        It 'keeps the browser session after failed passkey validation and replaces it on success' {
+            $original = Set-M365PortalConnectionSettings -WebSession $session -AuthFlow BrowserSignIn -RetainedProfilePath $profile -SkipValidation
+            Mock Invoke-M365PasskeyAuthentication { Copy-M365PortalWebSession -WebSession $session }
+            Mock Invoke-M365PortalRequest { throw 'private-fixture' }
+            { Connect-M365Portal -Passkey -KeyFilePath fixture } | Should -Throw '*Software passkey authentication failed*'
+            [object]::ReferenceEquals($script:m365PortalConnection, $original) | Should -BeTrue
+            (Get-M365PortalConnectionStatus).RetainedBrowserProfile | Should -BeTrue
+
+            $result = Connect-M365Portal -Passkey -KeyFilePath fixture -SkipValidation
+            $result.AuthFlow | Should -Be SoftwarePasskey
+            $result.Source | Should -Be WebSession
+            $result.PSObject.TypeNames | Should -Contain 'M365Portal.Connection'
+            $result.PSObject.Properties.Name | Should -Not -Contain 'KeyFilePath'
+            (Get-M365PortalConnectionStatus).RetainedBrowserProfile | Should -BeFalse
+        }
+
         It 'reports only local flags when disconnected' {
             $status = Get-M365PortalConnectionStatus
             $status.ConnectionPresent | Should -BeFalse

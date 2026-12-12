@@ -22,7 +22,7 @@ USE AT YOUR OWN RISK. The authors and contributors are not responsible for any i
 
 The module follows the same high-level structure as XDRInternals, adapted for Microsoft 365 admin-center APIs:
 
-- `functions/` contains exported cmdlets such as `Connect-M365Portal`, the `Connect-M365PortalBy*` authentication helpers, the `Get-M365Admin*` family, and `Invoke-M365AdminRestMethod`
+- `functions/` contains exported cmdlets such as `Connect-M365Portal`, the `Connect-M365PortalBy*` compatibility wrappers, the `Get-M365Admin*` family, and `Invoke-M365AdminRestMethod`
 - `internal/functions/` contains helper functions for cache management, session state, portal request handling, Graph proxy access, and software-passkey authentication
 - `internal/scripts/` contains support script space for future initialization or helper workflows
 - `M365Internals.psd1` is the module manifest
@@ -66,32 +66,32 @@ Current validation work has confirmed the public cmdlet surface live by using so
 
 ### Authentication Notes
 
-- `Connect-M365Portal` defaults to the interactive browser sign-in flow for interactive use and remains the main umbrella entrypoint for the built-in auth methods.
-- `Connect-M365Portal -Credential` and `Connect-M365PortalByCredential` support username/password sign-in and optional Authenticator TOTP completion through `-TotpSecret`.
-- `Connect-M365PortalByPhoneSignIn` starts the Microsoft Authenticator phone sign-in flow for passwordless approval scenarios.
-- `Connect-M365PortalByTemporaryAccessPass` uses a Temporary Access Pass for bootstrap, recovery, or other short-lived sign-in scenarios.
-- M365Internals requires PowerShell 7.6 or later. `Connect-M365PortalBySoftwarePasskey` supports local or Azure Key Vault-backed passkeys.
-- `Connect-M365PortalByBrowser` and `Connect-M365PortalBySSO` use a dedicated Chromium profile directory to reduce session-restore friction during repeated sign-ins.
+- `Connect-M365Portal` opens a browser by default. Use `-Browser` to select it explicitly. The `-BrowserSignIn` alias and the `Connect-M365PortalBy*` wrappers remain available for existing scripts.
+- `-Passkey -KeyFilePath` supports local and Azure Key Vault-backed software passkeys. `-SoftwarePasskey` is an alias. A key file alone still selects this flow. `-KeyVaultTenantId` scopes vault access only.
+- Use `-Credential` with a PSCredential, `-Username` with a secure `-Password`, or `-PromptForCredential`. All three support `-TimeoutSeconds`, `-MfaMethod` and optional `-TotpSecret`.
+- `-Browser` and `-SSO` use dedicated Chromium profiles. Use `-PrivateSession` for a temporary profile.
+- `-ResetWebSession` revalidates an independent copy of the active session. Missing or conflicting tenant evidence leaves the original connection in place. Reset cannot be combined with `-SkipValidation`.
+- Use `Test-M365PortalIdentity` with trusted expected principal and resource tenant IDs after connecting or resetting. Require both verdicts to be `Verified` before using the session. A sign-in hint such as `-TenantId` alone cannot verify identity.
 - `Get-M365PortalConnectionStatus` reports whether this PowerShell session has a portal connection and whether its retained browser profile directory is available. It uses local state and makes no portal requests.
-- `Connect-M365PortalBySSO` currently supports Windows only.
-- Cookie reuse and `Connect-M365PortalByEstsCookie` remain best-effort because the admin portal can still reject stale bootstrap state.
+- `Connect-M365Portal -SSO` currently supports Windows only.
+- The portal can reject stale cookies. `-EstsCookie` (alias `-ESTS`) accepts plain or secure input through the pipeline. The named cookie parameters also work without the switch.
 
 ## Available Cmdlets
 
 ### Authentication
 
-Connection and sign-in helpers for establishing or reusing admin-center sessions.
+Use Connect-M365Portal for sign-in and session reuse. Connect-M365PortalBy* commands forward existing scripts to the same flows.
 
 | Cmdlet | Description |
 | --- | --- |
 | Connect-M365Portal | Connect to the Microsoft 365 admin center by using cookies, existing sessions, or built-in auth flows |
-| Connect-M365PortalByBrowser | Connect to the Microsoft 365 admin center by using an interactive browser sign-in |
-| Connect-M365PortalByCredential | Connect to the Microsoft 365 admin center by using username/password and optional MFA |
-| Connect-M365PortalByEstsCookie | Connect to the Microsoft 365 admin center by exchanging an ESTS authentication cookie |
-| Connect-M365PortalByPhoneSignIn | Connect to the Microsoft 365 admin center by using Microsoft Authenticator phone sign-in |
-| Connect-M365PortalBySoftwarePasskey | Connect to the Microsoft 365 admin center by using a local or Azure Key Vault-backed software passkey |
-| Connect-M365PortalBySSO | Connect to the Microsoft 365 admin center by using browser-based single sign-on |
-| Connect-M365PortalByTemporaryAccessPass | Connect to the Microsoft 365 admin center by using a Temporary Access Pass |
+| Connect-M365PortalByBrowser | Compatibility wrapper for `Connect-M365Portal -Browser` |
+| Connect-M365PortalByCredential | Compatibility wrapper for `Connect-M365Portal -Credential` or `-PromptForCredential` |
+| Connect-M365PortalByEstsCookie | Compatibility wrapper for `Connect-M365Portal -EstsCookie` |
+| Connect-M365PortalByPhoneSignIn | Compatibility wrapper for `Connect-M365Portal -PhoneSignIn` |
+| Connect-M365PortalBySoftwarePasskey | Compatibility wrapper for `Connect-M365Portal -Passkey -KeyFilePath` |
+| Connect-M365PortalBySSO | Compatibility wrapper for `Connect-M365Portal -SSO` |
+| Connect-M365PortalByTemporaryAccessPass | Compatibility wrapper for `Connect-M365Portal -TAP` |
 
 ### Agents & Copilot
 
@@ -250,37 +250,37 @@ Import-Module .\M365Internals.psd1
 
 ### Authentication examples
 
+Choose one method. Keep credentials, key files and cookies private.
+
 ```powershell
-# Preferred: connect by launching the interactive browser sign-in flow
+# Interactive browser (default) or a private browser session
 Connect-M365Portal
+Connect-M365Portal -Browser -PrivateSession
 
-# Connect by exchanging an ESTS authentication cookie
-Connect-M365Portal -EstsAuthCookieValue $estsCookie
+# Local or Azure Key Vault-backed software passkey
+Connect-M365Portal -Passkey -KeyFilePath '.\admin.passkey'
+Connect-M365Portal -Passkey -KeyFilePath '.\admin-kv.passkey' -KeyVaultTenantId $vaultTenantId
 
-# Connect by reusing core portal cookies and let bootstrap recover AjaxSessionKey when needed
+# Prompt for credentials or supply a PSCredential
+Connect-M365Portal -PromptForCredential -MfaMethod PhoneAppNotification
+Connect-M365Portal -Credential $credential
+
+# Temporary Access Pass or Microsoft Authenticator phone sign-in
+$tap = Read-Host 'Temporary Access Pass' -AsSecureString
+Connect-M365Portal -Username 'admin@contoso.com' -TAP $tap
+Connect-M365Portal -PhoneSignIn -Username 'admin@contoso.com'
+
+# Browser-based SSO on Windows
+Connect-M365Portal -SSO -Visible
+
+# Existing ESTS cookie, portal cookies or web session
+$secureCookie | Connect-M365Portal -EstsCookie
+Connect-M365Portal -EstsCookie -EstsAuthCookieValue $estsCookie
 Connect-M365Portal -RootAuthToken $root -SPAAuthCookie $spa -OIDCAuthCookie $oidc
+Connect-M365Portal -WebSession $session
 
-# Connect by using Entra credentials with automatic Authenticator OTP handling
-Connect-M365Portal -Credential (Get-Credential) -TotpSecret 'JBSWY3DPEHPK3PXP'
-
-# Connect by using a Temporary Access Pass
-$tap = ConvertTo-SecureString 'ABC12345' -AsPlainText -Force
-Connect-M365PortalByTemporaryAccessPass -Username 'admin@contoso.com' -TAP $tap
-
-# Connect by using Microsoft Authenticator phone sign-in
-Connect-M365PortalByPhoneSignIn -Username 'admin@contoso.com'
-
-# Connect by using an interactive browser session
-Connect-M365PortalByBrowser -PrivateSession
-
-# Connect by using browser-based SSO on Windows for now
-Connect-M365PortalBySSO -Visible
-
-# Connect by using a local software passkey file
-Connect-M365PortalBySoftwarePasskey -KeyFilePath '.\admin.passkey'
-
-# Connect by using an Azure Key Vault-backed software passkey file
-Connect-M365PortalBySoftwarePasskey -KeyFilePath '.\admin-kv.passkey' -KeyVaultTenantId '8612f621-73ca-4c12-973c-0da732bc44c2'
+# Revalidate a copy of the current session
+Connect-M365Portal -ResetWebSession
 ```
 
 ### Examples

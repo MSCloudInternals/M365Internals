@@ -1,7 +1,7 @@
 ﻿function Connect-M365Portal {
     <#
     .SYNOPSIS
-        Connects to the Microsoft 365 admin portal.
+        Connects to the Microsoft 365 admin portal with a browser (default), passkey, credentials, phone, TAP, SSO, cookies, or a session.
 
     .DESCRIPTION
         Establishes a reusable session for admin.cloud.microsoft by accepting either
@@ -22,7 +22,8 @@
 
         After the session is prepared, the cmdlet validates it against the same-origin
         portal bootstrap endpoints used by the admin experience and stores the live session
-        for later M365Internals cmdlets.
+        for later M365Internals cmdlets. Use Test-M365PortalIdentity with trusted
+        expected account and tenant IDs before relying on the connection.
 
     .PARAMETER RootAuthToken
         The RootAuthToken cookie value from admin.cloud.microsoft.
@@ -41,7 +42,8 @@
         The optional s.SessID cookie value from admin.cloud.microsoft.
 
     .PARAMETER TenantId
-        The optional s.UserTenantId cookie value from admin.cloud.microsoft.
+        Tenant hint for supported sign-in flows or s.UserTenantId for portal cookies.
+        This input does not verify the resource tenant.
 
     .PARAMETER PortalRouteKey
         The optional x-portal-routekey cookie value from admin.cloud.microsoft.
@@ -50,11 +52,22 @@
         An authenticated WebRequestSession that already contains the required admin portal cookies.
         Reconnecting with the active session stages an independent copy for validation.
 
+    .PARAMETER ResetWebSession
+        Revalidates an independent copy of the active session against its current tenant.
+        Requires a connected session and preserves the original on failure.
+
+    .PARAMETER EstsCookie
+        Selects ESTS cookie sign-in. Alias: ESTS. Supply a plain or secure cookie
+        by name or through the pipeline. The cookie alone also selects this flow.
+
     .PARAMETER EstsAuthCookieValue
         The ESTSAUTHPERSISTENT cookie value from login.microsoftonline.com as plain text.
 
     .PARAMETER SecureEstsAuthCookieValue
         The ESTSAUTHPERSISTENT cookie value from login.microsoftonline.com as a secure string.
+
+    .PARAMETER PromptForCredential
+        Prompts for an Entra credential, or just the password if Username is supplied.
 
     .PARAMETER Credential
         A PSCredential object containing the username and password to submit through the
@@ -88,13 +101,17 @@
     .PARAMETER PhoneSignIn
         Uses the Microsoft Authenticator phone sign-in flow to obtain an ESTS-authenticated session.
 
-    .PARAMETER BrowserSignIn
+    .PARAMETER Browser
         Uses an interactive Chromium-based browser sign-in flow and captures admin portal
-        or ESTS cookies from the completed session. Alias: Browser.
+        or ESTS cookies from the completed session. Alias: BrowserSignIn.
 
     .PARAMETER SSO
         Uses browser-based single sign-on to capture an authenticated admin portal session.
         This flow currently supports Windows only for now.
+
+    .PARAMETER Passkey
+        Selects software passkey sign-in. Alias: SoftwarePasskey.
+        Supplying KeyFilePath alone also selects this flow.
 
     .PARAMETER KeyFilePath
         Path to a software passkey JSON file used for native Entra FIDO sign-in.
@@ -151,12 +168,22 @@
         Connects by reusing an existing web session that already contains the required portal cookies.
 
     .EXAMPLE
-        Connect-M365Portal -EstsAuthCookieValue $estsCookie
+        Connect-M365Portal -ResetWebSession
+
+        Rebuilds the active web session and verifies its tenant before replacing it.
+
+    .EXAMPLE
+        $secureCookie | Connect-M365Portal -EstsCookie
 
         Connects by exchanging an ESTSAUTHPERSISTENT cookie through the admin portal sign-in flow.
 
     .EXAMPLE
-        Connect-M365Portal -Credential (Get-Credential) -TotpSecret 'JBSWY3DPEHPK3PXP'
+        Connect-M365Portal -PromptForCredential -MfaMethod PhoneAppNotification
+
+        Prompts for credentials and requests Authenticator notification.
+
+    .EXAMPLE
+        Connect-M365Portal -Credential $credential -TotpSecret $totpSecret
 
         Connects by using the programmatic Entra credential flow with automatic Authenticator OTP handling.
 
@@ -166,7 +193,12 @@
         Connects by using a Temporary Access Pass and then bootstraps the Microsoft 365 admin session.
 
     .EXAMPLE
-        Connect-M365Portal -BrowserSignIn -PrivateSession
+        Connect-M365Portal -PhoneSignIn -Username 'admin@contoso.com'
+
+        Requests phone sign-in through Microsoft Authenticator.
+
+    .EXAMPLE
+        Connect-M365Portal -Browser -PrivateSession
 
         Launches a private browser session, waits for interactive sign-in, and captures the
         resulting admin portal authentication artifacts.
@@ -178,7 +210,7 @@
         through browser-based single sign-on on Windows for now.
 
     .EXAMPLE
-        Connect-M365Portal -KeyFilePath '.\admin-kv.passkey' -KeyVaultTenantId '8612f621-73ca-4c12-973c-0da732bc44c2'
+        Connect-M365Portal -Passkey -KeyFilePath '.\admin-kv.passkey' -KeyVaultTenantId '8612f621-73ca-4c12-973c-0da732bc44c2'
 
         Connects by using an Azure Key Vault-backed software passkey.
 
@@ -213,6 +245,7 @@
         [Parameter(ParameterSetName = 'EstsSecureString')]
         [Parameter(ParameterSetName = 'Credential')]
         [Parameter(ParameterSetName = 'CredentialExplicit')]
+        [Parameter(ParameterSetName = 'PromptForCredential')]
         [Parameter(ParameterSetName = 'TemporaryAccessPass')]
         [Parameter(ParameterSetName = 'PhoneSignIn')]
         [Parameter(ParameterSetName = 'BrowserSignIn')]
@@ -226,11 +259,22 @@
         [Parameter(Mandatory, ParameterSetName = 'WebSession')]
         [Microsoft.PowerShell.Commands.WebRequestSession]$WebSession,
 
+        [Parameter(Mandatory, ParameterSetName = 'ResetWebSession')]
+        [switch]$ResetWebSession,
+
+        [Parameter(ParameterSetName = 'EstsPlainText')]
+        [Parameter(ParameterSetName = 'EstsSecureString')]
+        [Alias('ESTS')]
+        [switch]$EstsCookie,
+
         [Parameter(Mandatory, ParameterSetName = 'EstsPlainText', ValueFromPipeline)]
         [string]$EstsAuthCookieValue,
 
         [Parameter(Mandatory, ParameterSetName = 'EstsSecureString', ValueFromPipeline)]
         [System.Security.SecureString]$SecureEstsAuthCookieValue,
+
+        [Parameter(Mandatory, ParameterSetName = 'PromptForCredential')]
+        [switch]$PromptForCredential,
 
         [Parameter(Mandatory, ParameterSetName = 'Credential')]
         [PSCredential]$Credential,
@@ -240,6 +284,7 @@
 
         [Parameter(ParameterSetName = 'PortalCookies')]
         [Parameter(ParameterSetName = 'CredentialExplicit')]
+        [Parameter(ParameterSetName = 'PromptForCredential')]
         [Parameter(ParameterSetName = 'TemporaryAccessPass')]
         [Parameter(ParameterSetName = 'PhoneSignIn')]
         [Parameter(ParameterSetName = 'BrowserSignIn')]
@@ -248,10 +293,12 @@
 
         [Parameter(ParameterSetName = 'Credential')]
         [Parameter(ParameterSetName = 'CredentialExplicit')]
+        [Parameter(ParameterSetName = 'PromptForCredential')]
         [string]$TotpSecret,
 
         [Parameter(ParameterSetName = 'Credential')]
         [Parameter(ParameterSetName = 'CredentialExplicit')]
+        [Parameter(ParameterSetName = 'PromptForCredential')]
         [ValidateSet('PhoneAppOTP', 'PhoneAppNotification', 'OneWaySMS')]
         [string]$MfaMethod,
 
@@ -263,11 +310,15 @@
         [switch]$PhoneSignIn,
 
         [Parameter(ParameterSetName = 'BrowserSignIn')]
-        [Alias('Browser')]
-        [switch]$BrowserSignIn,
+        [Alias('BrowserSignIn')]
+        [switch]$Browser,
 
         [Parameter(Mandatory, ParameterSetName = 'SSO')]
         [switch]$SSO,
+
+        [Parameter(ParameterSetName = 'SoftwarePasskey')]
+        [Alias('SoftwarePasskey')]
+        [switch]$Passkey,
 
         [Parameter(Mandatory, ParameterSetName = 'SoftwarePasskey')]
         [string]$KeyFilePath,
@@ -281,17 +332,7 @@
         [Parameter(ParameterSetName = 'SoftwarePasskey')]
         [string]$KeyVaultApiVersion = '7.4',
 
-        [Parameter(ParameterSetName = 'PortalCookies')]
-        [Parameter(ParameterSetName = 'WebSession')]
-        [Parameter(ParameterSetName = 'EstsPlainText')]
-        [Parameter(ParameterSetName = 'EstsSecureString')]
-        [Parameter(ParameterSetName = 'Credential')]
-        [Parameter(ParameterSetName = 'CredentialExplicit')]
-        [Parameter(ParameterSetName = 'TemporaryAccessPass')]
-        [Parameter(ParameterSetName = 'PhoneSignIn')]
-        [Parameter(ParameterSetName = 'BrowserSignIn')]
-        [Parameter(ParameterSetName = 'SSO')]
-        [Parameter(ParameterSetName = 'SoftwarePasskey')]
+        [Parameter()]
         [string]$UserAgent = (Get-M365DefaultUserAgent),
 
         [Parameter(ParameterSetName = 'PortalCookies')]
@@ -300,6 +341,7 @@
         [Parameter(ParameterSetName = 'EstsSecureString')]
         [Parameter(ParameterSetName = 'Credential')]
         [Parameter(ParameterSetName = 'CredentialExplicit')]
+        [Parameter(ParameterSetName = 'PromptForCredential')]
         [Parameter(ParameterSetName = 'TemporaryAccessPass')]
         [Parameter(ParameterSetName = 'PhoneSignIn')]
         [Parameter(ParameterSetName = 'BrowserSignIn')]
@@ -312,6 +354,7 @@
         [Parameter(ParameterSetName = 'SSO')]
         [Parameter(ParameterSetName = 'Credential')]
         [Parameter(ParameterSetName = 'CredentialExplicit')]
+        [Parameter(ParameterSetName = 'PromptForCredential')]
         [ValidateRange(30, 1800)]
         [int]$TimeoutSeconds = 300,
 
@@ -427,58 +470,59 @@
             $session
         }
 
-        function New-PortalSessionFromEstsCookie {
-            param (
-                [Parameter(Mandatory)]
-                [string]$ResolvedEstsAuthCookieValue,
-
-                [Parameter(Mandatory)]
-                [string]$ResolvedUserAgent
-            )
-
-            $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
-            $session.UserAgent = $ResolvedUserAgent
-
-            $null = Invoke-WebRequest -Debug:$false -Verbose:$false -MaximumRedirection 10 -ErrorAction SilentlyContinue -WebSession $session -Method Get -Uri 'https://login.microsoftonline.com/error'
-            foreach ($cookieName in @('ESTSAUTH', 'ESTSAUTHPERSISTENT')) {
-                Add-CookieToSession -Session $session -Name $cookieName -Value $ResolvedEstsAuthCookieValue -Domain 'login.microsoftonline.com'
-            }
-            Complete-M365AdminPortalSignIn -WebSession $session -UserAgent $ResolvedUserAgent
-        }
-
         try {
             switch ($PSCmdlet.ParameterSetName) {
-                'Credential' {
-                    $credentialAuthParams = @{
-                        Username  = $Credential.UserName
-                        Password  = $Credential.Password
-                        UserAgent = $UserAgent
+                'ResetWebSession' {
+                    if (-not $ResetWebSession -or -not $script:m365PortalSession -or -not $script:m365PortalConnection) {
+                        throw 'No active Microsoft 365 portal session to reset. Run Connect-M365Portal first.'
                     }
-                    if ($PSBoundParameters.ContainsKey('TimeoutSeconds')) {
-                        $credentialAuthParams.TimeoutSeconds = $TimeoutSeconds
+                    $current = $script:m365PortalConnection
+                    $candidate = Copy-M365PortalWebSession -WebSession $script:m365PortalSession
+                    if (-not $PSBoundParameters.ContainsKey('UserAgent')) {
+                        $UserAgent = $candidate.UserAgent
                     }
-                    if (-not [string]::IsNullOrWhiteSpace($TotpSecret)) {
-                        $credentialAuthParams.TotpSecret = $TotpSecret
-                    }
-                    if (-not [string]::IsNullOrWhiteSpace($MfaMethod)) {
-                        $credentialAuthParams.MfaMethod = $MfaMethod
-                    }
-
-                    $estsAuth = Resolve-EstsAuthenticationArtifact -Artifact (Invoke-M365CredentialAuthentication @credentialAuthParams)
-                    return Connect-M365AuthArtifactSet -EstsAuthCookieValue $estsAuth.EstsAuthCookieValue -EstsWebSession $estsAuth.WebSession -TenantId $TenantId -UserAgent $UserAgent -SkipValidation:$SkipValidation -AuthFlow 'Credential' -FailureLabel 'Credential authentication'
+                    return Set-M365PortalConnectionSettings -WebSession $candidate -AuthSource $current.Source -AuthFlow $current.AuthFlow -RetainedProfilePath $script:m365PortalRetainedProfilePath -UserAgent $UserAgent -ResetWebSession
                 }
-                'CredentialExplicit' {
-                    $resolvedUsername = $Username
-                    if (-not $resolvedUsername) {
-                        $resolvedUsername = Read-Host 'Username'
+                { $_ -in 'EstsPlainText', 'EstsSecureString' } {
+                    $cookieValue = if ($_ -eq 'EstsSecureString') {
+                        ConvertTo-PlainText -SecureString $SecureEstsAuthCookieValue
                     }
-
-                    if (-not $resolvedUsername) {
+                    else {
+                        $EstsAuthCookieValue
+                    }
+                    return Connect-M365AuthArtifactSet -EstsAuthCookieValue $cookieValue -TenantId $TenantId -UserAgent $UserAgent -SkipValidation:$SkipValidation -AuthFlow 'EstsCookie' -FailureLabel 'ESTS authentication'
+                }
+                { $_ -in 'Credential', 'CredentialExplicit', 'PromptForCredential' } {
+                    if ($_ -eq 'PromptForCredential') {
+                        if (-not $PromptForCredential) {
+                            throw 'Specify -PromptForCredential to request interactive credentials.'
+                        }
+                        if ($Username) {
+                            $Password = Read-Host -AsSecureString "Password for $Username"
+                        }
+                        else {
+                            $Credential = Get-Credential -Message 'Enter your Entra ID credentials for the Microsoft 365 admin portal'
+                            if (-not $Credential) {
+                                throw 'No credentials provided.'
+                            }
+                        }
+                    }
+                    if ($Credential) {
+                        $Username = $Credential.UserName
+                        $Password = $Credential.Password
+                    }
+                    if (-not $Username) {
+                        $Username = Read-Host 'Username'
+                    }
+                    if (-not $Username) {
                         throw 'No username provided.'
                     }
+                    if (-not $Password) {
+                        throw 'No password provided.'
+                    }
 
                     $credentialAuthParams = @{
-                        Username  = $resolvedUsername
+                        Username  = $Username
                         Password  = $Password
                         UserAgent = $UserAgent
                     }
@@ -604,42 +648,14 @@
                 }
             }
 
-            $resolvedSession = switch ($PSCmdlet.ParameterSetName) {
-                'PortalCookies' {
-                    New-PortalCookieSession -ResolvedUserAgent $UserAgent
-                    break
-                }
-                'WebSession' {
-                    if ([object]::ReferenceEquals($WebSession, $script:m365PortalSession)) {
-                        $WebSession = Copy-M365PortalWebSession -WebSession $WebSession
-                    }
-                    $WebSession
-                    break
-                }
-                'EstsPlainText' {
-                    New-PortalSessionFromEstsCookie -ResolvedEstsAuthCookieValue $EstsAuthCookieValue -ResolvedUserAgent $UserAgent
-                    break
-                }
-                'EstsSecureString' {
-                    $resolvedEstsCookie = ConvertTo-PlainText -SecureString $SecureEstsAuthCookieValue
-                    New-PortalSessionFromEstsCookie -ResolvedEstsAuthCookieValue $resolvedEstsCookie -ResolvedUserAgent $UserAgent
-                    break
-                }
+            if ($PSCmdlet.ParameterSetName -eq 'PortalCookies') {
+                $WebSession = New-PortalCookieSession -ResolvedUserAgent $UserAgent
+            }
+            elseif ([object]::ReferenceEquals($WebSession, $script:m365PortalSession)) {
+                $WebSession = Copy-M365PortalWebSession -WebSession $WebSession
             }
 
-            $authSource = switch ($PSCmdlet.ParameterSetName) {
-                'PortalCookies' { 'PortalCookies' }
-                'WebSession' { 'WebSession' }
-                default { 'ESTSAUTHPERSISTENT' }
-            }
-
-            $authFlow = switch ($PSCmdlet.ParameterSetName) {
-                'PortalCookies' { 'PortalCookies' }
-                'WebSession' { 'WebSession' }
-                default { 'EstsCookie' }
-            }
-
-            Set-M365PortalConnectionSettings -WebSession $resolvedSession -AuthSource $authSource -AuthFlow $authFlow -UserAgent $UserAgent -SkipValidation:$SkipValidation
+            Set-M365PortalConnectionSettings -WebSession $WebSession -AuthSource $PSCmdlet.ParameterSetName -AuthFlow $PSCmdlet.ParameterSetName -UserAgent $UserAgent -SkipValidation:$SkipValidation
         }
         catch [Microsoft.PowerShell.Commands.HttpResponseException], [System.Net.Http.HttpRequestException], [System.UriFormatException] {
             throw "Microsoft 365 portal sign-in request failed. $(Get-M365SafeFailureDetail -ErrorRecord $_)"

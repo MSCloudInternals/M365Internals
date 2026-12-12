@@ -712,7 +712,7 @@ function Invoke-M365PhoneSignInAuthentication {
         branch used for phone sign-in, shows the number returned by Entra ID when available, waits for the
         approval to complete, and returns the resulting ESTS authentication cookie.
 
-        This is an internal function used by Connect-M365PortalByPhoneSignIn.
+        This is an internal function used by Connect-M365Portal -PhoneSignIn.
 
     .PARAMETER Username
         Username to display to the user while they complete the sign-in. This parameter is required.
@@ -886,7 +886,7 @@ function Invoke-M365PhoneSignInAuthentication {
     }
 
     if (Test-M365PhoneSignInNativeBridgeFlow -AuthState $fidoBootstrap.AuthState) {
-        throw "Phone sign-in reached the login.microsoft.com FIDO/passkey interstitial, but that branch requires the browser-native passkey/Auth App bridge before the resume URL becomes inline PhoneAppNotification. Use Connect-M365PortalByBrowser for this account or tenant."
+        throw "Phone sign-in reached the login.microsoft.com FIDO/passkey interstitial, but that branch requires the browser-native passkey/Auth App bridge before the resume URL becomes inline PhoneAppNotification. Use Connect-M365Portal -Browser for this account or tenant."
     }
 
     $supportedMethods = @()
