@@ -22,6 +22,20 @@ jobs:
         run: '"${{ steps.powershell.outputs.executable }}" -NoProfile -File ./build/vsts-validate.ps1'
         shell: bash
 
+  m365ray-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: node --test tests/m365ray/*.test.cjs
+
   windows-signature-check:
     runs-on: windows-2025
     timeout-minutes: 10
@@ -59,14 +73,15 @@ jobs:
   # Keep the exact status check required by the main branch ruleset.
   validate:
     if: always()
-    needs: [validate-matrix, windows-signature-check]
+    needs: [validate-matrix, windows-signature-check, m365ray-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Require PowerShell and Windows signature checks to pass
+      - name: Require PowerShell, Windows signature, and M365Ray checks to pass
         shell: bash
         env:
           MATRIX_RESULT: ${{ needs.validate-matrix.result }}
           SIGNATURE_RESULT: ${{ needs.windows-signature-check.result }}
-        run: test "$MATRIX_RESULT" = success && test "$SIGNATURE_RESULT" = success
+          M365RAY_RESULT: ${{ needs.m365ray-tests.result }}
+        run: test "$MATRIX_RESULT" = success && test "$SIGNATURE_RESULT" = success && test "$M365RAY_RESULT" = success
