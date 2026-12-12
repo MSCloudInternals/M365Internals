@@ -21,7 +21,13 @@
         The user agent to set on the session when provided.
 
     .PARAMETER SkipValidation
-        Skips the bootstrap endpoint validation probes.
+        Skips optional probes. An expected tenant still requires fresh shell evidence.
+
+    .PARAMETER ExpectedTenantId
+        Resource tenant GUID that must match fresh portal shell evidence before publication.
+
+    .PARAMETER ResetWebSession
+        Requires the candidate to validate against the active tenant before publication.
 
     .PARAMETER RequestHeadersOnly
         Prepare headers for a single request without validating or committing a connection.
@@ -49,6 +55,10 @@
 
         [switch]$SkipValidation,
 
+        [string]$ExpectedTenantId,
+
+        [switch]$ResetWebSession,
+
         [switch]$RequestHeadersOnly
     )
 
@@ -70,6 +80,76 @@
     function Sync-PortalCookieValues {
         foreach ($cookieName in @('RootAuthToken', 'SPAAuthCookie', 'OIDCAuthCookie', 's.AjaxSessionKey', 's.SessID', 's.UserTenantId', 's.userid', 'x-portal-routekey', 'UserLoginRef')) {
             $cookieValues[$cookieName] = Get-PortalCookieValue -Name $cookieName
+        }
+    }
+
+    function Assert-RequiredPortalCookies {
+        $missingCookies = @($requiredCookieNames | Where-Object { [string]::IsNullOrWhiteSpace($cookieValues[$_]) })
+        if ($missingCookies.Count -gt 0) {
+            throw "The web session is missing required admin.cloud.microsoft cookies: $($missingCookies -join ', ')."
+        }
+    }
+
+    function Get-PortalAuthenticationState {
+        # Ask CookieContainer which scopes actually apply to the HTTPS admin origin.
+        # Looking up only the root misses cookies sent first on deeper API paths.
+        $paths = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        $null = $paths.Add('/')
+        foreach ($cookie in $WebSession.Cookies.GetAllCookies()) {
+            if ($cookie.Expired -or ($cookie.Name -notin $requiredCookieNames -and $cookie.Name -notin 's.UserTenantId', 's.userid')) {
+                continue
+            }
+            $scope = $cookie.Path.Trim('"')
+            if ($scope.StartsWith('/')) { $null = $paths.Add($scope) }
+        }
+
+        $auth = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+        $account = $null
+        $tenantConflict = $false
+        foreach ($path in $paths) {
+            foreach ($cookie in $WebSession.Cookies.GetCookies("https://admin.cloud.microsoft$path")) {
+                if ($cookie.Name -in $requiredCookieNames) {
+                    if ($requireTenant -and -not [string]::Equals($cookie.Value, $cookieValues[$cookie.Name], [StringComparison]::Ordinal)) {
+                        throw 'Portal authentication cookies conflict across request paths. Reconnect and retry.'
+                    }
+                    $key = "$($cookie.Domain)`n$($cookie.Path)`n$($cookie.Name)"
+                    $auth[$key] = $cookie.Value
+                }
+                elseif ($requireTenant -and $cookie.Name -eq 's.UserTenantId') {
+                    # A scoped GUID can contradict the shell. Metadata alone never proves a tenant.
+                    if ((Test-IsGuidValue -Value $cookie.Value) -and [guid]$cookie.Value -ne [guid]$expectedTenant) {
+                        $tenantConflict = $true
+                    }
+                }
+                elseif ($requireTenant -and $cookie.Name -eq 's.userid') {
+                    $username = Resolve-UsernameFromCookieValue -Value $cookie.Value
+                    if ($account -and $username -and $account -ne $username) {
+                        throw 'The active account changed across portal request paths.'
+                    }
+                    if ($username) { $account = $username }
+                }
+            }
+        }
+        return @{ Auth = $auth; Account = $account; TenantConflict = $tenantConflict }
+    }
+
+    function Assert-PortalAuthenticationState {
+        $currentState = Get-PortalAuthenticationState
+        if ($shellAuthState.TenantConflict -or $currentState.TenantConflict) {
+            throw 'Unable to verify the active tenant during connection validation. A tenant cookie conflicts with the requested tenant.'
+        }
+        if ($currentState.Account -ne $shellAuthState.Account) {
+            throw 'The active account changed during connection validation.'
+        }
+        $changed = $currentState.Auth.Count -ne $shellAuthState.Auth.Count
+        foreach ($key in $shellAuthState.Auth.Keys) {
+            if (-not [string]::Equals($currentState.Auth[$key], $shellAuthState.Auth[$key], [StringComparison]::Ordinal)) {
+                $changed = $true
+                break
+            }
+        }
+        if ($changed) {
+            throw 'Portal authentication cookies changed during validation. Reconnect and retry.'
         }
     }
 
@@ -214,16 +294,27 @@
     $cookieValues = @{}
     Sync-PortalCookieValues
 
-    $missingCookies = @($requiredCookieNames | Where-Object { [string]::IsNullOrWhiteSpace($cookieValues[$_]) })
-    if ($missingCookies.Count -gt 0) {
-        throw "The web session is missing required admin.cloud.microsoft cookies: $($missingCookies -join ', ')."
-    }
+    Assert-RequiredPortalCookies
 
     $previousSession = $script:m365PortalSession
     $previousConnection = $script:m365PortalConnection
     $isCurrentSessionRefresh = [object]::ReferenceEquals($WebSession, $previousSession)
+    $expectedTenant = $ExpectedTenantId
+    $expectedUsername = $null
+    if ($ResetWebSession) {
+        $expectedTenant = [string]$previousConnection.TenantId
+        $expectedUsername = [string]$previousConnection.Username
+        if ($SkipValidation -or $isCurrentSessionRefresh -or -not $previousSession -or
+            -not (Test-IsGuidValue -Value $expectedTenant)) {
+            throw 'Reset requires an independent session and a known active tenant. Run Connect-M365Portal again.'
+        }
+    }
+    $requireTenant = -not [string]::IsNullOrEmpty($expectedTenant)
+    if ($requireTenant -and -not (Test-IsGuidValue -Value $expectedTenant)) {
+        throw 'Specify a nonempty resource tenant GUID.'
+    }
     if ($null -ne $previousSession -and (
-            ($isCurrentSessionRefresh -and -not $SkipValidation) -or
+            ($isCurrentSessionRefresh -and (-not $SkipValidation -or $requireTenant)) -or
             (-not $isCurrentSessionRefresh -and (
                     [object]::ReferenceEquals($WebSession.Cookies, $previousSession.Cookies) -or
                     [object]::ReferenceEquals($WebSession.Headers, $previousSession.Headers)
@@ -326,7 +417,8 @@
     }
     if (-not $SkipValidation) {
         $classicModernResponse = Invoke-ValidatedBootstrapProbe -ProbeName 'ClassicModernAdminDataStream' -Path '/adminportal/home/ClassicModernAdminDataStream?ref=/homepage' -Headers (Get-M365PortalContextHeaders -Context Homepage) -RetryOnHtmlShell
-        if ([string]::IsNullOrWhiteSpace($resolvedTenantId)) {
+        # Bootstrap text can contain unrelated TIDs. Only use this fallback for initial discovery.
+        if (-not $requireTenant -and [string]::IsNullOrWhiteSpace($resolvedTenantId)) {
             $resolvedTenantId = Resolve-TenantIdFromContent -Content $classicModernResponse.Content
         }
 
@@ -342,10 +434,16 @@
             Path       = '/adminportal/home/ClassicModernAdminDataStream?ref=/homepage'
             StatusCode = [int]$classicModernResponse.StatusCode
         })
+    }
 
+    # A requested tenant is a publication constraint, even when optional probes are skipped.
+    $shellAuthState = $null
+    if (-not $SkipValidation -or $requireTenant) {
+        Assert-RequiredPortalCookies
+        $shellAuthState = Get-PortalAuthenticationState
         try {
             $shellInfoResponse = Invoke-ValidatedBootstrapProbe -ProbeName 'ShellInfo' -Path '/admin/api/coordinatedbootstrap/shellinfo' -Headers (Get-M365PortalContextHeaders -Context Homepage) -RetryOnHtmlShell
-            if ([string]::IsNullOrWhiteSpace($resolvedTenantId)) {
+            if (-not $requireTenant -and [string]::IsNullOrWhiteSpace($resolvedTenantId)) {
                 $resolvedTenantId = Resolve-TenantIdFromContent -Content $shellInfoResponse.Content
             }
             $validationResults.Add([pscustomobject]@{
@@ -355,7 +453,7 @@
             })
 
             # Match Invoke-M365PortalRequest's JSON handling when seeding the cache.
-            if ($shellInfoResponse.Headers -and $shellInfoResponse.Headers['Content-Type'] -match 'json') {
+            if ($shellInfoResponse.StatusCode -eq 200 -and $shellInfoResponse.Headers -and $shellInfoResponse.Headers['Content-Type'] -match 'json') {
                 $shellInfoContent = $shellInfoResponse.Content
             }
         }
@@ -368,6 +466,10 @@
             })
         }
 
+        Assert-PortalAuthenticationState
+    }
+
+    if (-not $SkipValidation) {
         foreach ($validationProbe in @(
             @{ Name = 'Navigation'; Path = '/admin/api/navigation' },
             @{ Name = 'FeatureAll'; Path = '/admin/api/features/all' }
@@ -388,9 +490,10 @@
                     Error      = Get-M365SafeFailureDetail -ErrorRecord $_
                 })
             }
+            Assert-PortalAuthenticationState
         }
 
-        if ([string]::IsNullOrWhiteSpace($resolvedTenantId)) {
+        if (-not $requireTenant -and [string]::IsNullOrWhiteSpace($resolvedTenantId)) {
             throw 'Connected to admin.cloud.microsoft, but failed to resolve the active tenant ID from the validated portal bootstrap responses.'
         }
     }
@@ -418,6 +521,40 @@
 
     $resolvedUsername = Resolve-UsernameFromCookieValue -Value $cookieValues['s.userid']
 
+    if ($requireTenant) {
+        # The copied tenant cookie alone cannot prove which tenant answered.
+        $shellIdentity = $null
+        if ($shellInfoContent) {
+            try {
+                $shell = ConvertFrom-Json -InputObject $shellInfoContent -NoEnumerate -Depth 30 -ErrorAction Stop
+                if ($shell.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject]) {
+                    $shellIdentity = Get-M365PortalShellIdentity -Shell $shell
+                }
+            }
+            catch {
+                throw 'Unable to verify the portal shell during connection validation.'
+            }
+        }
+        # Require the fresh, structured shell tenant even when the stream and cookies agree.
+        if ($shellIdentity.TID -isnot [string] -or -not (Test-IsGuidValue -Value $shellIdentity.TID) -or
+            [guid]$shellIdentity.TID -ne [guid]$expectedTenant -or
+            ($ResetWebSession -and $previousConnection.TenantId -ne $expectedTenant)) {
+            throw 'Unable to verify the active tenant during connection validation.'
+        }
+
+        # As in discovery and refresh, opaque cookie values and the empty GUID are not tenant IDs.
+        foreach ($tenantHint in @($resolvedTenantId, $cookieValues['s.UserTenantId'])) {
+            if ((Test-IsGuidValue -Value $tenantHint) -and [guid]$tenantHint -ne [guid]$expectedTenant) {
+                throw 'Unable to verify the active tenant during connection validation. A tenant cookie conflicts with the portal shell.'
+            }
+        }
+        $resolvedTenantId = $expectedTenant
+        if (($expectedUsername -and $resolvedUsername -ne $expectedUsername) -or
+            ($shellAuthState.Account -like '*@*' -and $shellIdentity.UPN -and $shellIdentity.UPN -ne $shellAuthState.Account)) {
+            throw 'The active account changed during connection validation.'
+        }
+    }
+
     $connection = [System.Management.Automation.PSObject]::new()
     $connectedAt = if ($isCurrentSessionRefresh -and $previousConnection -and $previousConnection.PSObject.Properties['ConnectedAt']) {
         $previousConnection.ConnectedAt
@@ -443,6 +580,12 @@
     $null = Set-M365PortalConnectionFreshness -Connection $connection -TokenMetadata $tokenMetadata
     $connection.PSObject.TypeNames.Insert(0, 'M365Portal.Connection')
 
+    # Recheck at the publication boundary, including candidates that skipped optional probes.
+    if ($null -ne $shellAuthState) {
+        Assert-PortalAuthenticationState
+    }
+    Sync-PortalCookieValues
+    Assert-RequiredPortalCookies
     if (-not [object]::ReferenceEquals($previousSession, $script:m365PortalSession) -or
         -not [object]::ReferenceEquals($previousConnection, $script:m365PortalConnection)) {
         throw 'The active Microsoft 365 portal connection changed during validation. Run Connect-M365Portal again.'
