@@ -264,9 +264,8 @@ function Invoke-M365SsoAuthentication {
         $versionInfo = Get-M365BrowserCdpVersion -Port $debugPort -TimeoutSeconds 20 -Process $browserProcess
         $browserWebSocketUrl = $versionInfo.webSocketDebuggerUrl
         $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
-        $estsAuthCookieValue = $null
         $portalWebSession = $null
-        $firstEstsCookieObservedAt = $null
+        $lastPollFailed = $false
         $lastObservedTargetDescription = $null
 
         do {
@@ -275,10 +274,6 @@ function Invoke-M365SsoAuthentication {
             if ($browserProcess) {
                 $browserProcess.Refresh()
                 if ($browserProcess.HasExited) {
-                    if ($portalWebSession -or $estsAuthCookieValue) {
-                        break
-                    }
-
                     if ($Visible) {
                         $message = 'The browser window closed before SSO authentication completed.'
                         if ($lastObservedTargetDescription) {
@@ -307,41 +302,28 @@ function Invoke-M365SsoAuthentication {
                 }
 
                 $cookies = @(Get-M365BrowserCookieJar -WebSocketUrl $browserWebSocketUrl)
+                $lastPollFailed = $false
             } catch {
+                $lastPollFailed = $true
                 Write-Verbose "Cookie polling failed: $(Get-M365SafeFailureDetail -ErrorRecord $_)"
                 continue
             }
 
-            $currentEstsCookie = Get-M365BestBrowserEstsCookie -Cookies $cookies
-            if ($currentEstsCookie) {
-                $estsAuthCookieValue = $currentEstsCookie.value
-                if (-not $firstEstsCookieObservedAt) {
-                    $firstEstsCookieObservedAt = Get-Date
-                    Write-Verbose 'Captured ESTS authentication cookie. Waiting briefly for the admin portal cookie set to appear before falling back to ESTS bootstrap.'
-                }
-            }
-
             $portalWebSession = New-M365BrowserPortalWebSession -Cookies $cookies -UserAgent $UserAgent
 
-            if (Test-M365BrowserAuthenticationCompletion -PortalWebSession $portalWebSession -EstsCookie $currentEstsCookie -FirstEstsCookieObservedAt $firstEstsCookieObservedAt -Deadline $deadline) {
+            if ($portalWebSession) {
                 break
             }
         } while ((Get-Date) -lt $deadline)
 
-        if (-not $portalWebSession -and -not $estsAuthCookieValue) {
-            $message = 'SSO authentication did not produce admin portal or ESTS cookies before the timeout expired.'
-            if (-not $IsWindows -and -not $Visible) {
-                $message += ' Retry with -Visible to sign in using a dedicated Chromium profile.'
+        if (-not $portalWebSession) {
+            if ($lastPollFailed) {
+                throw 'SSO lost its browser connection before completion. Check that the browser is running and retry.'
             }
-            if ($lastObservedTargetDescription) {
-                $message += " Last observed browser page: $lastObservedTargetDescription"
-            }
-
-            throw $message
+            throw (Get-M365BrowserSignInTimeoutError -Sso -Visible:$Visible)
         }
 
         return [pscustomobject]@{
-            EstsAuthCookieValue = $estsAuthCookieValue
             PortalWebSession    = $portalWebSession
             TenantId            = $TenantId
             ProfilePath         = $resolvedProfilePath

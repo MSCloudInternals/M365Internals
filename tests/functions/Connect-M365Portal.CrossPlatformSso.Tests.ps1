@@ -21,7 +21,6 @@ InModuleScope M365Internals {
                 @{ type = 'page'; url = 'https://admin.cloud.microsoft/private-marker?code=query-marker'; webSocketDebuggerUrl = 'ws://localhost/page' }
             }
             Mock Get-M365BrowserCookieJar { @{ value = 'artifact-marker' } }
-            Mock Get-M365BestBrowserEstsCookie { $Cookies[0] }
             Mock New-M365BrowserPortalWebSession { [Microsoft.PowerShell.Commands.WebRequestSession]::new() }
             Mock Invoke-WebRequest {
                 @{ Content = "var loginURL = 'https://login.microsoftonline.com/common/authorize?state=login-marker'" }
@@ -41,8 +40,52 @@ InModuleScope M365Internals {
             $script:launch.ArgumentList[-1] | Should -Be "https://login.microsoftonline.com/$script:tenant/authorize?state=login-marker"
             Should -Invoke Connect-M365AuthArtifactSet -Exactly -Times 1 -ParameterFilter {
                 $TenantId -eq $script:tenant -and $AuthFlow -eq 'SSO' -and $ConnectionPreference -eq 'PreferPortal' -and
-                $PortalWebSession -and $EstsAuthCookieValue -eq 'artifact-marker' -and $RetainedProfilePath -eq $script:profileRoot -and $SkipValidation
+                $PortalWebSession -and -not $EstsAuthCookieValue -and -not $EstsWebSession -and $RetainedProfilePath -eq $script:profileRoot -and $SkipValidation
             }
+            Should -Invoke Stop-M365BrowserProcess -Exactly -Times 1
+        }
+
+        It 'requires portal completion in <Flow> with <First> first' -ForEach @(
+            @{ Flow = 'Browser'; First = 'ESTSAUTHPERSISTENT'; Options = @{ Browser = $true } }
+            @{ Flow = 'Browser'; First = 'ESTSAUTH'; Options = @{ Browser = $true } }
+            @{ Flow = 'SSO'; First = 'ESTSAUTHPERSISTENT'; Options = @{ SSO = $true } }
+            @{ Flow = 'SSO'; First = 'ESTSAUTH'; Options = @{ SSO = $true } }
+        ) {
+            $script:pollCount = 0
+            $script:now = [datetime]'2026-01-01'
+            Mock Get-Date { $script:now }
+            Mock Start-Sleep { $script:now = $script:now.AddSeconds(10) }
+            Mock Get-M365BrowserCookieJar {
+                $script:pollCount++
+                $names = if ($First -eq 'ESTSAUTH') { 'ESTSAUTH', 'ESTSAUTHPERSISTENT' } else { 'ESTSAUTHPERSISTENT', 'ESTSAUTH' }
+                foreach ($name in $names) {
+                    if ($script:pollCount -gt 1 -or $name -eq $First) {
+                        [pscustomobject]@{ name = $name; value = "private-marker-$name"; domain = 'login.microsoftonline.com' }
+                    }
+                }
+            }
+            Mock New-M365BrowserPortalWebSession {}
+            Mock Get-M365BrowserInteractiveStartUrl { 'https://admin.cloud.microsoft/' }
+            Mock Complete-M365AdminPortalSignIn { throw 'Unexpected bootstrap' }
+            $failure = { Connect-M365Portal @Options -BrowserPath $script:browserFile -ProfilePath (Join-Path $TestDrive "Dedicated Profile $Flow $First") -TimeoutSeconds 30 } |
+                Should -Throw -ErrorId 'M365PortalBrowserTimeout*' -PassThru
+            $failure.Exception.Message | Should -Not -Match 'private-marker|query-marker|Dedicated Profile'
+            $failure.Exception.Message | Should -Match 'account.*MFA'
+            $script:pollCount | Should -Be 3
+            Should -Invoke Connect-M365AuthArtifactSet -Times 0
+            Should -Invoke Complete-M365AdminPortalSignIn -Times 0
+            Should -Invoke Stop-M365BrowserProcess -Exactly -Times 1
+        }
+
+        It 'distinguishes a lost SSO browser connection from a timeout without exposing details' {
+            $script:now = [datetime]'2026-01-01'
+            Mock Get-Date { $script:now }
+            Mock Start-Sleep { $script:now = $script:now.AddSeconds(31) }
+            Mock Get-M365BrowserCookieJar { throw 'private-marker' }
+            $failure = { Connect-M365Portal -SSO -BrowserPath $script:browserFile -ProfilePath (Join-Path $TestDrive 'Lost connection') -TimeoutSeconds 30 } |
+                Should -Throw -ExpectedMessage '*lost its browser connection*' -PassThru
+            $failure.Exception.Message | Should -Not -Match 'private-marker|query-marker|MFA'
+            Should -Invoke Connect-M365AuthArtifactSet -Times 0
             Should -Invoke Stop-M365BrowserProcess -Exactly -Times 1
         }
 
@@ -220,7 +263,6 @@ InModuleScope M365Internals {
                 $script:now = $script:now.AddSeconds(31)
                 $script:now
             }
-            Mock Get-M365BestBrowserEstsCookie {}
             Mock New-M365BrowserPortalWebSession {}
             $failure = { Connect-M365Portal -SSO -BrowserPath $script:browserFile -ProfilePath $script:profileRoot -TimeoutSeconds 30 } |
                 Should -Throw -ExpectedMessage '*timeout expired*retry with -Visible*' -PassThru

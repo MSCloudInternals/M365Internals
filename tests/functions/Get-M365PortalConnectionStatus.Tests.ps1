@@ -285,8 +285,8 @@ InModuleScope M365Internals {
             @{ Mode = 'Phone'; Evidence = 'wrong tenant' }
             @{ Mode = 'TAP'; Evidence = 'wrong tenant' }
             @{ Mode = 'Credential'; Evidence = 'wrong tenant' }
-            @{ Mode = 'SSO fallback'; Evidence = 'wrong tenant' }
-            @{ Mode = 'SSO fallback'; Evidence = 'matching tenant'; Success = $true }
+            @{ Mode = 'Browser'; Evidence = 'missing tenant' }
+            @{ Mode = 'Browser'; Evidence = 'matching tenant'; Success = $true }
         ) {
             $original = Set-M365PortalConnectionSettings -WebSession $session -AuthFlow BrowserSignIn -RetainedProfilePath $profile -SkipValidation
             $generation = $script:m365PortalConnectionGeneration
@@ -301,13 +301,10 @@ InModuleScope M365Internals {
             $nav = @{ ClientData = $client } | ConvertTo-Json -Compress
             $shellJson = @{ shellInfo = @{ navBarJson = $nav } } | ConvertTo-Json -Compress
             Mock Set-M365Cache {}
-            Mock Invoke-M365SsoAuthentication {
-                if ($Mode -eq 'SSO fallback') {
-                    return @{ PortalWebSession = $sessionCopy; EstsAuthCookieValue = 'fixture' }
-                }
-                @{ PortalWebSession = $candidate }
-            }
-            Mock Invoke-M365BrowserAuthentication { @{ PortalWebSession = $candidate } }
+            # Even a legacy helper result must not trigger a second sign-in on validation failure.
+            $browserResult = @{ PortalWebSession = $candidate; EstsAuthCookieValue = 'fixture' }
+            Mock Invoke-M365SsoAuthentication { $browserResult }
+            Mock Invoke-M365BrowserAuthentication { $browserResult }
             Mock Invoke-M365PasskeyAuthentication { $candidate }
             Mock Invoke-M365PhoneSignInAuthentication { 'fixture' }
             Mock Invoke-M365TemporaryAccessPassAuthentication { 'fixture' }
@@ -333,11 +330,11 @@ InModuleScope M365Internals {
                 'Credential' { @{ Credential = [pscredential]::new('fixture@example.test', [securestring]::new()) } }
                 default { @{ SSO = $true } }
             }
-            $sessionCopy = Copy-M365PortalWebSession -WebSession $session
             if ($Success) {
                 $result = Connect-M365Portal @options -TenantId $expected -SkipValidation:$Skip
                 $result.TenantId | Should -Be $expected
-                $result.AuthFlow | Should -Be SSO
+                $expectedFlow = if ($Mode -eq 'Browser') { 'BrowserSignIn' } else { 'SSO' }
+                $result.AuthFlow | Should -Be $expectedFlow
                 $result.Validated | Should -Be (-not $Skip)
                 [object]::ReferenceEquals($script:m365PortalSession, $candidate) | Should -BeTrue
                 $script:m365PortalConnectionGeneration | Should -Not -Be $generation
@@ -351,6 +348,10 @@ InModuleScope M365Internals {
                 (Get-M365PortalConnectionStatus).RetainedBrowserProfile | Should -BeTrue
                 Should -Invoke Clear-M365Cache -Exactly -Times 1
                 Should -Invoke Set-M365Cache -Times 0
+            }
+            if ($Mode -in 'Browser', 'SSO') {
+                Should -Invoke Complete-M365AdminPortalSignIn -Times 0
+                Should -Invoke Invoke-WebRequest -Times 0
             }
             Should -Invoke Invoke-M365PortalRequest -Times 1 -Exactly -ParameterFilter {
                 $Path -like '*/shellinfo' -and [object]::ReferenceEquals($WebSession, $candidate) -and

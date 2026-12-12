@@ -70,9 +70,7 @@ InModuleScope M365Internals {
             Mock Start-Sleep {}
             Mock Get-Date { $script:clock = $script:clock.AddSeconds(31); $script:clock }
             Mock Invoke-M365BrowserCdpCommand { [pscustomobject]@{ cookies = @() } }
-            Mock Get-M365BestBrowserEstsCookie { $null }
             Mock New-M365BrowserPortalWebSession { $null }
-            Mock Test-M365BrowserAuthenticationCompletion { $false }
         }
 
         It 'reports a sanitized launch failure' {
@@ -100,7 +98,6 @@ InModuleScope M365Internals {
 
         It 'returns the captured session after successful polling' {
             Mock New-M365BrowserPortalWebSession { [Microsoft.PowerShell.Commands.WebRequestSession]::new() }
-            Mock Test-M365BrowserAuthenticationCompletion { $true }
             $result = Invoke-M365BrowserAuthentication -TimeoutSeconds 30
             $result.PortalWebSession | Should -Not -BeNullOrEmpty
         }

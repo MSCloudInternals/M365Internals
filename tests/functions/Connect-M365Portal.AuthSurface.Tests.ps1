@@ -738,10 +738,11 @@ $Config = {"pgid":"ConvergedSignIn","arrSessions":[{"id":"session-123"}],"urlLog
             }
         }
 
-        It 'keeps polling briefly after ESTS appears so portal cookies can win' {
+        It 'returns only the completed portal session after an incomplete sign-in' {
             $result = Invoke-M365BrowserAuthentication -TimeoutSeconds 30 -UserAgent 'UnitTestAgent/1.0'
 
-            $result.EstsAuthCookieValue | Should -Be 'ests-cookie'
+            $result.PSObject.Properties.Name | Should -Not -Contain 'EstsAuthCookieValue'
+            $result.PSObject.Properties.Name | Should -Not -Contain 'EstsWebSession'
             $result.PortalWebSession | Should -Not -BeNullOrEmpty
             $script:browserCookiePollCount | Should -Be 2
         }

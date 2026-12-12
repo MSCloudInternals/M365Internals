@@ -799,35 +799,31 @@ function Test-M365BrowserProcessOutputSuppression {
     return (-not $IsWindows) -and ($VerbosePreference -ne [System.Management.Automation.ActionPreference]::Continue)
 }
 
-function Test-M365BrowserAuthenticationCompletion {
-    [OutputType([bool])]
+function Get-M365BrowserSignInTimeoutError {
+    [OutputType([System.Management.Automation.ErrorRecord])]
     [CmdletBinding()]
     param(
-        [Microsoft.PowerShell.Commands.WebRequestSession]$PortalWebSession,
-
-        [object]$EstsCookie,
-
-        [Nullable[datetime]]$FirstEstsCookieObservedAt,
-
-        [datetime]$Deadline,
-
-        [int]$PortalCookieGracePeriodSeconds = 10
+        [switch]$Sso,
+        [switch]$Visible
     )
 
-    if ($PortalWebSession) {
-        return $true
+    $message = if ($Sso) {
+        'SSO authentication did not complete before the timeout expired.'
+    } else {
+        'Browser sign-in timed out before authentication completed.'
     }
-
-    if (-not $EstsCookie -or -not $FirstEstsCookieObservedAt) {
-        return $false
+    if ($Sso -and -not $Visible) {
+        $message += ' Retry with -Visible using the same profile and tenant.'
+    } else {
+        $message += ' Retry in the browser using the same profile and tenant.'
     }
-
-    $portalCookieGraceDeadline = ([datetime]$FirstEstsCookieObservedAt).AddSeconds($PortalCookieGracePeriodSeconds)
-    if ($portalCookieGraceDeadline -gt $Deadline) {
-        $portalCookieGraceDeadline = $Deadline
-    }
-
-    return (Get-Date) -ge $portalCookieGraceDeadline
+    $message += ' Select the intended account and complete any MFA prompts.'
+    return [System.Management.Automation.ErrorRecord]::new(
+        [System.TimeoutException]::new($message),
+        'M365PortalBrowserTimeout',
+        [System.Management.Automation.ErrorCategory]::OperationTimeout,
+        $null
+    )
 }
 
 function Get-M365BrowserFreeTcpPort {
@@ -1087,35 +1083,6 @@ function Get-M365BrowserCookieJar {
     return @($cookieResult.cookies)
 }
 
-function Get-M365BestBrowserEstsCookie {
-    [CmdletBinding()]
-    param(
-        [object[]]$Cookies
-    )
-
-    if ($null -eq $Cookies -or $Cookies.Count -eq 0) {
-        return $null
-    }
-
-    $estsCookies = @($Cookies | Where-Object { $_.name -like 'ESTS*' -and $_.value })
-    if (-not $estsCookies) {
-        return $null
-    }
-
-    $preferenceRank = @{
-        ESTSAUTH           = 0
-        ESTSAUTHPERSISTENT = 1
-        ESTSAUTHLIGHT      = 2
-    }
-
-    return $estsCookies |
-        Sort-Object -Property @(
-            @{ Expression = { if ($preferenceRank.ContainsKey([string]$_.name)) { $preferenceRank[[string]$_.name] } else { 99 } } },
-            @{ Expression = { $_.value.Length }; Descending = $true }
-        ) |
-        Select-Object -First 1
-}
-
 function Get-M365BrowserCookieValue {
     [CmdletBinding()]
     param(
@@ -1187,7 +1154,7 @@ function New-M365BrowserPortalWebSession {
 function Invoke-M365BrowserAuthentication {
     <#
     .SYNOPSIS
-        Launches a browser-driven sign-in flow and returns captured authentication artifacts.
+        Waits for the browser to complete admin portal sign-in.
 
     .DESCRIPTION
         This helper launches a dedicated Chromium-based browser profile, waits for the user to
@@ -1195,7 +1162,7 @@ function Invoke-M365BrowserAuthentication {
 
         When the Microsoft 365 admin portal session cookies are already present, those are
         returned so the caller can connect directly through the normal portal bootstrap path.
-        ESTS authentication cookies are also captured when available as a fallback path.
+        Account selection and MFA remain in the browser until sign-in completes or times out.
 
         This is an internal function used by Connect-M365Portal -Browser.
 
@@ -1289,9 +1256,7 @@ function Invoke-M365BrowserAuthentication {
         }
 
         $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
-        $selectedEstsCookie = $null
         $selectedPortalWebSession = $null
-        $firstEstsCookieObservedAt = $null
         $lastObservedTargetDescription = $null
         $lastPollFailed = $false
 
@@ -1301,10 +1266,6 @@ function Invoke-M365BrowserAuthentication {
             if ($browserProcess) {
                 $browserProcess.Refresh()
                 if ($browserProcess.HasExited) {
-                    if ($selectedPortalWebSession -or $selectedEstsCookie) {
-                        break
-                    }
-
                     throw 'Browser sign-in stopped because the browser closed before authentication completed. Retry sign-in.'
                 }
             }
@@ -1326,37 +1287,21 @@ function Invoke-M365BrowserAuthentication {
                 continue
             }
 
-            $currentEstsCookie = Get-M365BestBrowserEstsCookie -Cookies $cookies
-            if ($currentEstsCookie) {
-                $selectedEstsCookie = $currentEstsCookie
-                if (-not $firstEstsCookieObservedAt) {
-                    $firstEstsCookieObservedAt = Get-Date
-                    Write-Verbose 'Captured ESTS authentication cookie. Waiting briefly for the admin portal cookie set to appear before falling back to ESTS bootstrap.'
-                }
-            }
-
             $selectedPortalWebSession = New-M365BrowserPortalWebSession -Cookies $cookies -UserAgent $UserAgent
 
-            if (Test-M365BrowserAuthenticationCompletion -PortalWebSession $selectedPortalWebSession -EstsCookie $selectedEstsCookie -FirstEstsCookieObservedAt $firstEstsCookieObservedAt -Deadline $deadline) {
+            if ($selectedPortalWebSession) {
                 break
             }
         } while ((Get-Date) -lt $deadline)
 
-        if (-not $selectedPortalWebSession -and -not $selectedEstsCookie) {
+        if (-not $selectedPortalWebSession) {
             if ($lastPollFailed) {
                 throw 'Browser sign-in lost its browser connection before completion. Check that the browser is running and retry.'
             }
-            throw 'Browser sign-in timed out before authentication completed. Retry and complete sign-in in the browser.'
-        }
-
-        if ($selectedPortalWebSession) {
-            Write-Verbose 'Captured admin portal session cookies from the signed-in browser session.'
-        } elseif ($selectedEstsCookie) {
-            Write-Verbose 'Captured ESTS authentication cookie before the admin portal cookie set appeared. Continuing with ESTS cookie bootstrap.'
+            throw (Get-M365BrowserSignInTimeoutError)
         }
 
         return [pscustomobject]@{
-            EstsAuthCookieValue = if ($selectedEstsCookie) { $selectedEstsCookie.value } else { $null }
             PortalWebSession    = $selectedPortalWebSession
             RetainedProfilePath = if (-not $profileConfiguration.CleanupProfileOnExit) { $profileDirectory }
         }

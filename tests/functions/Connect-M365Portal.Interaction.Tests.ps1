@@ -6,9 +6,7 @@
             $script:m365PortalSession = $script:originalSession
             $script:m365PortalConnection = $script:originalConnection
             $script:authorizationPage = ''
-            Mock Invoke-M365SsoAuthentication {
-                [pscustomobject]@{ PortalWebSession = $null; EstsAuthCookieValue = 'fixture-marker' }
-            }
+            Mock Invoke-M365SsoAuthentication { throw 'Unexpected automatic SSO' }
             Mock Invoke-M365BrowserAuthentication { throw 'Unexpected automatic sign-in' }
             Mock Set-M365PortalConnectionSettings { throw 'Unexpected publication' }
             Mock Invoke-M365PortalPostLandingBootstrap { throw 'Unexpected landing' }
@@ -36,8 +34,8 @@
         }
 
         It 'reports a safe interactive retry on <Route> and preserves the original connection' -ForEach @(
-            @{ Route = 'default SSO'; Code = 160011; Options = @{} }
-            @{ Route = 'tenant-specific SSO'; Code = '160011'; Options = @{ TenantId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb' } }
+            @{ Route = 'default explicit ESTS'; Code = 160011; Options = @{} }
+            @{ Route = 'tenant-specific explicit ESTS'; Code = '160011'; Options = @{ TenantId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb' } }
         ) {
             $config = @{
                 pgid = 'ConvergedSignIn'
@@ -46,7 +44,7 @@
                 urlLogin = '/unexpected?value=private-url-marker'
             }
             $script:authorizationPage = '$Config = ' + ($config | ConvertTo-Json -Compress)
-            $failure = { Connect-M365Portal -SSO @Options } |
+            $failure = { Connect-M365Portal -EstsAuthCookieValue fixture-marker @Options } |
                 Should -Throw -ErrorId 'M365PortalInteractionRequired*' -PassThru
             $failure.Exception.Message | Should -Match '160011.*Connect-M365Portal -Browser'
             $failure.Exception.Message | Should -Not -Match 'private-|fixture-marker|bbbbbbbb|https:'
@@ -75,7 +73,7 @@
             @{ Scenario = 'text with a numeric prefix'; Page = '$Config = {"sErrorCode":"160011-private-marker"}' }
         ) {
             $script:authorizationPage = $Page
-            $failure = { Connect-M365Portal -SSO } | Should -Throw -ExpectedMessage 'SSO authentication failed*' -PassThru
+            $failure = { Connect-M365Portal -EstsAuthCookieValue fixture-marker } | Should -Throw -ExpectedMessage 'ESTS authentication failed*' -PassThru
             $failure.Exception.Message | Should -Not -Match '160011|private-marker|fixture-marker'
             Should -Invoke Set-M365PortalConnectionSettings -Times 0
         }

@@ -60,6 +60,8 @@
     .PARAMETER EstsCookie
         Selects ESTS cookie sign-in. Alias: ESTS. Supply a plain or secure cookie
         by name or through the pipeline. The cookie alone also selects this flow.
+        If Entra rejects account selection (160011), retry with -Browser and keep
+        any requested -TenantId.
 
     .PARAMETER EstsAuthCookieValue
         The ESTSAUTHPERSISTENT cookie value from login.microsoftonline.com as plain text.
@@ -103,15 +105,15 @@
         Uses the Microsoft Authenticator phone sign-in flow to obtain an ESTS-authenticated session.
 
     .PARAMETER Browser
-        Uses an interactive Chromium-based browser sign-in flow and captures admin portal
-        or ESTS cookies from the completed session. Alias: BrowserSignIn.
+        Waits for a complete admin portal session in a dedicated Chromium browser.
+        Select the intended account and complete any MFA prompts. Alias: BrowserSignIn.
 
     .PARAMETER SSO
         Uses browser-based single sign-on to capture an authenticated admin portal session.
         Windows can use native device sign-in. Linux and macOS reuse sign-in state
         in a dedicated Chromium profile. Use Visible to sign in to that profile.
-        If Entra rejects an account selection (160011), retry with -Browser and
-        the same tenant constraint. Verify the new connection with Test-M365PortalIdentity.
+        If headless sign-in times out, retry with -Visible using the same profile
+        and tenant. Verify the new connection with Test-M365PortalIdentity.
 
     .PARAMETER Passkey
         Selects software passkey sign-in. Alias: SoftwarePasskey.
@@ -614,7 +616,7 @@
                     }
 
                     $browserAuth = Invoke-M365BrowserAuthentication @browserParams
-                    return Connect-M365AuthArtifactSet -EstsAuthCookieValue $browserAuth.EstsAuthCookieValue -PortalWebSession $browserAuth.PortalWebSession -TenantId $TenantId -UserAgent $UserAgent -SkipValidation:$SkipValidation -AuthFlow 'BrowserSignIn' -RetainedProfilePath $browserAuth.RetainedProfilePath -ConnectionPreference PreferPortal -FailureLabel 'Browser sign-in'
+                    return Connect-M365AuthArtifactSet -PortalWebSession $browserAuth.PortalWebSession -TenantId $TenantId -UserAgent $UserAgent -SkipValidation:$SkipValidation -AuthFlow 'BrowserSignIn' -RetainedProfilePath $browserAuth.RetainedProfilePath -ConnectionPreference PreferPortal -FailureLabel 'Browser sign-in'
                 }
                 'SSO' {
                     $ssoParams = @{
@@ -641,7 +643,7 @@
                     }
 
                     $ssoAuth = Invoke-M365SsoAuthentication @ssoParams
-                    return Connect-M365AuthArtifactSet -EstsAuthCookieValue $ssoAuth.EstsAuthCookieValue -PortalWebSession $ssoAuth.PortalWebSession -TenantId $TenantId -UserAgent $UserAgent -SkipValidation:$SkipValidation -AuthFlow 'SSO' -RetainedProfilePath $ssoAuth.RetainedProfilePath -ConnectionPreference PreferPortal -FailureLabel 'SSO authentication'
+                    return Connect-M365AuthArtifactSet -PortalWebSession $ssoAuth.PortalWebSession -TenantId $TenantId -UserAgent $UserAgent -SkipValidation:$SkipValidation -AuthFlow 'SSO' -RetainedProfilePath $ssoAuth.RetainedProfilePath -ConnectionPreference PreferPortal -FailureLabel 'SSO authentication'
                 }
                 'SoftwarePasskey' {
                     $passkeyParams = @{
