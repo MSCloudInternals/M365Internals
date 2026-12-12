@@ -1,5 +1,6 @@
 ﻿Describe 'Set-M365AdminCopilotConnector' {
     BeforeEach {
+        InModuleScope M365Internals { $script:m365PortalConnectionGeneration = [guid]::NewGuid() }
         $script:connectionsRawPayload = [pscustomobject]@{
             connections = @(
                 [pscustomobject]@{
@@ -60,17 +61,19 @@
 
                     return $script:refreshedConnections
                 }
-                'GallerySettings' {
-                    return $script:gallerySettingsRawPayload
-                }
                 default {
                     throw "Unexpected connector payload name: $Name"
                 }
             }
         }
 
+        Mock -ModuleName M365Internals Get-M365AdminSettingsWriteBaseline { $script:gallerySettingsRawPayload }
         Mock -ModuleName M365Internals Get-M365PortalTenantId { 'tenant-1234' }
         Mock -ModuleName M365Internals Clear-M365Cache { }
+    }
+
+    AfterEach {
+        InModuleScope M365Internals { $script:m365PortalConnectionGeneration = $null }
     }
 
     Context 'successful writes' {
@@ -135,6 +138,21 @@
             $result.connectionId | Should -Be 'LSEGMCP01'
             $result.EnabledForUsers | Should -BeFalse
         }
+    }
+
+    It 'rejects an invalid gallery document <Payload> before the write' -ForEach @(
+        @{ Payload = '<html>Sign in</html>' }
+        @{ Payload = 'false' }
+        @{ Payload = '[{"Entities":[]}]' }
+        @{ Payload = '{"Entities":{}}' }
+    ) {
+        $script:gallerySettingsRawPayload.Payload = $Payload
+        Mock -ModuleName M365Internals Invoke-M365AdminRestMethod {}
+
+        { Set-M365AdminCopilotConnector -ConnectionId 'LSEGMCP01' -Enabled $false -WhatIf -ErrorAction SilentlyContinue } |
+            Should -Throw '*gallery settings Payload*'
+
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 0 -Exactly
     }
 
     It 'stops before cache invalidation and readback after a redirected connector write' {

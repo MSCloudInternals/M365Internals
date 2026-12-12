@@ -16,7 +16,7 @@
         Only the supplied keys are overwritten; the remaining payload is preserved.
 
     .PARAMETER Force
-        Bypasses the cache when retrieving the current payload before the update.
+        Retained for compatibility. The baseline read always bypasses the cache.
 
     .PARAMETER PassThru
         Retrieves and returns the updated payload after the write succeeds.
@@ -41,6 +41,7 @@
         Object
         Returns the admin-center write response, or the refreshed payload when `-PassThru` is used.
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'Force is retained for callers that still pass it. Baseline reads always bypass the cache.')]
     [CmdletBinding(SupportsShouldProcess)]
     param (
         [Parameter(Mandatory)]
@@ -67,12 +68,12 @@
             "/fd/peopleadminservice/{0}/settings/pronouns" -f $tenantId
         }
 
-        $currentSettings = Get-M365AdminPeopleSetting -Name $Name -Force:$Force -Raw
+        $currentSettings = Get-M365AdminSettingsWriteBaseline -Path $path
         $body = Merge-M365AdminSettingsPayload -CurrentSettings $currentSettings -Settings $Settings
         $mergedKeys = @($Settings.Keys | Sort-Object) -join ', '
 
         if ($PSCmdlet.ShouldProcess("People setting '$Name'", "PATCH $path (merge keys: $mergedKeys)")) {
-            $result = Invoke-M365AdminRestMethod -Path $path -Method Patch -Body $body
+            $result = Invoke-M365AdminRestMethod -Path $path -Method Patch -Body $body -ErrorAction Stop
             Clear-M365Cache -TenantId (Get-M365PortalTenantId)
 
             if ($PassThru) {

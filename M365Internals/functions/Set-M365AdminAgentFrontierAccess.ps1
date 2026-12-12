@@ -11,7 +11,7 @@
         The Frontier access values to merge into the current payload before posting the update.
 
     .PARAMETER Force
-        Bypasses the cache when retrieving the current policy before the update.
+        Retained for compatibility. The baseline read always bypasses the cache.
 
     .PARAMETER PassThru
         Retrieves and returns the updated policy after the write succeeds.
@@ -31,6 +31,7 @@
         Object
         Returns the admin-center write response, or the refreshed policy when `-PassThru` is used.
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'Force is retained for callers that still pass it. Baseline reads always bypass the cache.')]
     [CmdletBinding(SupportsShouldProcess)]
     param (
         [Parameter(Mandatory)]
@@ -45,11 +46,11 @@
 
     process {
         $path = '/admin/api/settings/company/frontier/access'
-        $currentSettings = Get-M365AdminAgentFrontierAccess -Force:$Force
+        $currentSettings = Get-M365AdminSettingsWriteBaseline -Path $path
         $body = Merge-M365AdminSettingsPayload -CurrentSettings $currentSettings -Settings $Settings
 
         if ($PSCmdlet.ShouldProcess('Agent Frontier access policy', "POST $path")) {
-            $result = Invoke-M365AdminRestMethod -Path $path -Method Post -Body $body
+            $result = Invoke-M365AdminRestMethod -Path $path -Method Post -Body $body -ErrorAction Stop
             Clear-M365Cache -TenantId (Get-M365PortalTenantId)
 
             if ($PassThru) {

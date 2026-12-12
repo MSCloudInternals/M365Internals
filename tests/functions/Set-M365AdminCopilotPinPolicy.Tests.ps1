@@ -1,6 +1,7 @@
 ﻿Describe 'Set-M365AdminCopilotPinPolicy' {
     BeforeEach {
-        Mock -ModuleName M365Internals Get-M365AdminCopilotPinPolicy {
+        InModuleScope M365Internals { $script:m365PortalConnectionGeneration = [guid]::NewGuid() }
+        Mock -ModuleName M365Internals Get-M365AdminSettingsWriteBaseline {
             [pscustomobject]@{
                 PolicyConfigurationId = 'policy-123'
                 CopilotPinningPolicy = 1
@@ -20,11 +21,15 @@
         Mock -ModuleName M365Internals Clear-M365Cache { }
     }
 
+    AfterEach {
+        InModuleScope M365Internals { $script:m365PortalConnectionGeneration = $null }
+    }
+
     It 'posts a merged Copilot pin policy payload to the policy endpoint' {
         Set-M365AdminCopilotPinPolicy -Settings @{ CopilotPinningPolicy = 0 } -Confirm:$false | Out-Null
 
-        Should -Invoke Get-M365AdminCopilotPinPolicy -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
-            -not $Force.IsPresent
+        Should -Invoke Get-M365AdminSettingsWriteBaseline -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
+            $Path -eq '/admin/api/settings/company/copilotpolicy/pin'
         }
 
         Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
@@ -41,21 +46,14 @@
     }
 
     It 'returns refreshed data when PassThru is used' {
-        $script:getCallCount = 0
         Mock -ModuleName M365Internals Get-M365AdminCopilotPinPolicy {
-            $script:getCallCount++
-            if ($script:getCallCount -eq 1) {
-                [pscustomobject]@{ CopilotPinningPolicy = 1 }
-            }
-            else {
-                [pscustomobject]@{ CopilotPinningPolicy = 0 }
-            }
+            [pscustomobject]@{ CopilotPinningPolicy = 0 }
         }
 
         $result = Set-M365AdminCopilotPinPolicy -Settings @{ CopilotPinningPolicy = 0 } -PassThru -Confirm:$false
 
         $result.CopilotPinningPolicy | Should -Be 0
-        Should -Invoke Get-M365AdminCopilotPinPolicy -ModuleName M365Internals -Times 2 -Exactly
+        Should -Invoke Get-M365AdminCopilotPinPolicy -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $Force.IsPresent }
     }
 
     It 'does not clear cache or read back after a failed write with <Preference>' -TestCases @(
@@ -63,6 +61,7 @@
         @{ Preference = 'SilentlyContinue' }
     ) {
         param($Preference)
+        Mock -ModuleName M365Internals Get-M365AdminCopilotPinPolicy { throw 'Unexpected readback' }
         Mock -ModuleName M365Internals Invoke-M365AdminRestMethod { throw 'Synthetic write failure' }
         $result = $null
         $failure = $null
@@ -74,6 +73,6 @@
         $failure.Exception.Message | Should -Match 'Synthetic write failure'
         Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly
         Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 0 -Exactly
-        Should -Invoke Get-M365AdminCopilotPinPolicy -ModuleName M365Internals -Times 1 -Exactly
+        Should -Invoke Get-M365AdminCopilotPinPolicy -ModuleName M365Internals -Times 0 -Exactly
     }
 }

@@ -1,6 +1,6 @@
 ﻿Describe 'Set-M365AdminSecuritySetting' {
     BeforeEach {
-        Mock -ModuleName M365Internals Get-M365AdminSecuritySetting {
+        Mock -ModuleName M365Internals Get-M365AdminSettingsWriteBaseline {
             [pscustomobject]@{
                 Existing = 'KeepMe'
                 isEnabled = $false
@@ -20,8 +20,8 @@
     It 'posts merged security payloads for post-backed routes' {
         Set-M365AdminSecuritySetting -Name BingDataCollection -Settings @{ IsBingDataCollectionConsented = $false } -Confirm:$false | Out-Null
 
-        Should -Invoke Get-M365AdminSecuritySetting -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
-            $Name -eq 'BingDataCollection' -and $Raw.IsPresent -and -not $Force.IsPresent
+        Should -Invoke Get-M365AdminSettingsWriteBaseline -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
+            $Path -eq '/admin/api/settings/security/bingdatacollection'
         }
 
         Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
@@ -54,22 +54,13 @@
     }
 
     It 'returns refreshed data when PassThru is used' {
-        $script:getCallCount = 0
         Mock -ModuleName M365Internals Get-M365AdminSecuritySetting {
-            $script:getCallCount++
-            if ($script:getCallCount -eq 1) {
-                [pscustomobject]@{ IsBingDataCollectionConsented = $true }
-            }
-            else {
-                [pscustomobject]@{ IsBingDataCollectionConsented = $false }
-            }
+            [pscustomobject]@{ IsBingDataCollectionConsented = $false }
         }
 
         $result = Set-M365AdminSecuritySetting -Name BingDataCollection -Settings @{ IsBingDataCollectionConsented = $false } -PassThru -Confirm:$false
 
         $result.IsBingDataCollectionConsented | Should -Be $false
-        Should -Invoke Get-M365AdminSecuritySetting -ModuleName M365Internals -Times 2 -Exactly
-        Should -Invoke Get-M365AdminSecuritySetting -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $Raw.IsPresent }
-        Should -Invoke Get-M365AdminSecuritySetting -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { -not $Raw.IsPresent }
+        Should -Invoke Get-M365AdminSecuritySetting -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $Force.IsPresent }
     }
 }
