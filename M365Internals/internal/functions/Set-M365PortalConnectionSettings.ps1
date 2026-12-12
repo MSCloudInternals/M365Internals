@@ -91,22 +91,59 @@
     }
 
     function Get-PortalAuthenticationState {
-        # Snapshot values by scope so in-place changes and shadowing cookies are detectable.
-        $state = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+        # Ask CookieContainer which scopes actually apply to the HTTPS admin origin.
+        # Looking up only the root misses cookies sent first on deeper API paths.
+        $paths = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        $null = $paths.Add('/')
         foreach ($cookie in $WebSession.Cookies.GetAllCookies()) {
-            if ($cookie.Name -in $requiredCookieNames -and -not $cookie.Expired) {
-                $key = "$($cookie.Domain)`n$($cookie.Path)`n$($cookie.Name)"
-                $state[$key] = $cookie.Value
+            if ($cookie.Expired -or ($cookie.Name -notin $requiredCookieNames -and $cookie.Name -notin 's.UserTenantId', 's.userid')) {
+                continue
+            }
+            $scope = $cookie.Path.Trim('"')
+            if ($scope.StartsWith('/')) { $null = $paths.Add($scope) }
+        }
+
+        $auth = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+        $account = $null
+        $tenantConflict = $false
+        foreach ($path in $paths) {
+            foreach ($cookie in $WebSession.Cookies.GetCookies("https://admin.cloud.microsoft$path")) {
+                if ($cookie.Name -in $requiredCookieNames) {
+                    if ($requireTenant -and -not [string]::Equals($cookie.Value, $cookieValues[$cookie.Name], [StringComparison]::Ordinal)) {
+                        throw 'Portal authentication cookies conflict across request paths. Reconnect and retry.'
+                    }
+                    $key = "$($cookie.Domain)`n$($cookie.Path)`n$($cookie.Name)"
+                    $auth[$key] = $cookie.Value
+                }
+                elseif ($requireTenant -and $cookie.Name -eq 's.UserTenantId') {
+                    # A scoped GUID can contradict the shell. Metadata alone never proves a tenant.
+                    if ((Test-IsGuidValue -Value $cookie.Value) -and [guid]$cookie.Value -ne [guid]$expectedTenant) {
+                        $tenantConflict = $true
+                    }
+                }
+                elseif ($requireTenant -and $cookie.Name -eq 's.userid') {
+                    $username = Resolve-UsernameFromCookieValue -Value $cookie.Value
+                    if ($account -and $username -and $account -ne $username) {
+                        throw 'The active account changed across portal request paths.'
+                    }
+                    if ($username) { $account = $username }
+                }
             }
         }
-        return $state
+        return @{ Auth = $auth; Account = $account; TenantConflict = $tenantConflict }
     }
 
     function Assert-PortalAuthenticationState {
         $currentState = Get-PortalAuthenticationState
-        $changed = $currentState.Count -ne $shellAuthState.Count
-        foreach ($key in $shellAuthState.Keys) {
-            if (-not [string]::Equals($currentState[$key], $shellAuthState[$key], [StringComparison]::Ordinal)) {
+        if ($shellAuthState.TenantConflict -or $currentState.TenantConflict) {
+            throw 'Unable to verify the active tenant during connection validation. A tenant cookie conflicts with the requested tenant.'
+        }
+        if ($currentState.Account -ne $shellAuthState.Account) {
+            throw 'The active account changed during connection validation.'
+        }
+        $changed = $currentState.Auth.Count -ne $shellAuthState.Auth.Count
+        foreach ($key in $shellAuthState.Auth.Keys) {
+            if (-not [string]::Equals($currentState.Auth[$key], $shellAuthState.Auth[$key], [StringComparison]::Ordinal)) {
                 $changed = $true
                 break
             }
@@ -512,9 +549,9 @@
             }
         }
         $resolvedTenantId = $expectedTenant
-        if ($expectedUsername -and ($resolvedUsername -ne $expectedUsername -or
-            ($expectedUsername -like '*@*' -and $shellIdentity.UPN -and $shellIdentity.UPN -ne $expectedUsername))) {
-            throw 'The active account changed during session reset.'
+        if (($expectedUsername -and $resolvedUsername -ne $expectedUsername) -or
+            ($shellAuthState.Account -like '*@*' -and $shellIdentity.UPN -and $shellIdentity.UPN -ne $shellAuthState.Account)) {
+            throw 'The active account changed during connection validation.'
         }
     }
 

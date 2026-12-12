@@ -191,6 +191,87 @@ InModuleScope M365Internals {
             Should -Invoke Set-M365Cache -Times 0
         }
 
+        It '<Flow> handles <Scenario> on an admin API path' -ForEach @(
+            foreach ($flow in 'Reset', 'ExplicitTenant') {
+                foreach ($case in @(
+                    @{ Scenario = 'a conflicting tenant'; Name = 's.UserTenantId'; Value = '22222222-2222-2222-2222-222222222222' }
+                    @{ Scenario = 'an empty-path tenant'; Name = 's.UserTenantId'; Value = '22222222-2222-2222-2222-222222222222'; Scope = '' }
+                    @{ Scenario = 'a tenant scoped to CurrentUser'; Name = 's.UserTenantId'; Value = '22222222-2222-2222-2222-222222222222'; Scope = '/admin/api/users/currentUser' }
+                    @{ Scenario = 'a conflicting parent domain tenant'; Name = 's.UserTenantId'; Value = '22222222-2222-2222-2222-222222222222'; Domain = '.cloud.microsoft' }
+                    @{ Scenario = 'a rotated tenant'; Name = 's.UserTenantId'; Initial = '11111111-1111-1111-1111-111111111111'; Value = '22222222-2222-2222-2222-222222222222' }
+                    @{ Scenario = 'a changed account'; Name = 's.userid'; Value = 'other%40example.test' }
+                    @{ Scenario = 'a rotated account'; Name = 's.userid'; Initial = 'admin%40example.test'; Value = 'other%40example.test' }
+                    @{ Scenario = 'an existing account conflicting with the shell'; Name = 's.userid'; Initial = 'other%40example.test'; Unchanged = $true }
+                    @{ Scenario = 'a preexisting unrelated tenant on another API'; Name = 's.UserTenantId'; Initial = '22222222-2222-2222-2222-222222222222'; Scope = '/admin/api/settings/company'; Unchanged = $true }
+                    @{ Scenario = 'a removed account'; Name = 's.userid'; Initial = 'admin%40example.test'; RemoveCookie = $true }
+                    @{ Scenario = 'a removed auth cookie'; Name = 'SPAAuthCookie'; Initial = 'spa'; RemoveCookie = $true }
+                    @{ Scenario = 'a rotated auth cookie'; Name = 'OIDCAuthCookie'; Initial = 'oidc'; Value = 'new-fixture' }
+                    @{ Scenario = 'a preexisting auth conflict'; Name = 'RootAuthToken'; Initial = 'other-fixture'; Unchanged = $true }
+                    @{ Scenario = 'an equivalent account'; Name = 's.userid'; Initial = 'admin%40example.test'; Value = 'ADMIN@example.test'; Accept = $true }
+                    @{ Scenario = 'a matching tenant'; Name = 's.UserTenantId'; Value = '11111111-1111-1111-1111-111111111111'; Accept = $true }
+                    @{ Scenario = 'opaque metadata'; Name = 's.UserTenantId'; Value = 'opaque'; Accept = $true }
+                    @{ Scenario = 'opaque metadata without shell proof'; Name = 's.UserTenantId'; Value = 'opaque'; NoShell = $true }
+                    @{ Scenario = 'another host tenant'; Name = 's.UserTenantId'; Value = '22222222-2222-2222-2222-222222222222'; Domain = 'other.cloud.microsoft'; Accept = $true }
+                    @{ Scenario = 'another host auth cookie'; Name = 'RootAuthToken'; Value = 'other-fixture'; Domain = 'other.cloud.microsoft'; Accept = $true }
+                )) {
+                    $case + @{ Flow = $flow }
+                }
+            }
+        ) {
+            $cookiePath = if ($null -ne $Scope) { $Scope } else { '/admin/api' }
+            $cookieDomain = if ($Domain) { $Domain } else { 'admin.cloud.microsoft' }
+            $original = Set-M365PortalConnectionSettings -WebSession $session -AuthFlow BrowserSignIn -RetainedProfilePath $profile -SkipValidation
+            $generation = $script:m365PortalConnectionGeneration
+            $headers = $script:m365PortalHeaders
+            $candidate = Copy-M365PortalWebSession -WebSession $session
+            $client = @{ UPN = 'admin@example.test' }
+            if (-not $NoShell) { $client.TID = $original.TenantId }
+            $nav = @{ ClientData = ($client | ConvertTo-Json -Compress) } | ConvertTo-Json -Compress
+            $shellJson = @{ shellInfo = @{ navBarJson = $nav } } | ConvertTo-Json -Compress
+            Mock Invoke-M365PasskeyAuthentication { $candidate }
+            Mock Set-M365Cache {}
+            Mock Invoke-M365PortalRequest {
+                if ($Initial -and $Path -like '*/ClassicModernAdminDataStream*') {
+                    $WebSession.Cookies.Add([Net.Cookie]::new($Name, $Initial, $cookiePath, $cookieDomain))
+                }
+                if ($Path -eq '/admin/api/features/all' -and -not $Unchanged) {
+                    $update = [Net.Cookie]::new($Name, $Value, $cookiePath, $cookieDomain)
+                    $update.Expired = [bool]$RemoveCookie
+                    $WebSession.Cookies.Add($update)
+                }
+                @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $shellJson }
+            }
+            $options = if ($Flow -eq 'Reset') { @{ ResetWebSession = $true } }
+                else { @{ Passkey = $true; KeyFilePath = 'fixture'; TenantId = $original.TenantId } }
+
+            if ($Accept) {
+                $result = Connect-M365Portal @options
+                $result.Validated | Should -BeTrue
+                $result.TenantId | Should -Be $original.TenantId
+                $script:m365PortalConnectionGeneration | Should -Not -Be $generation
+                Should -Invoke Set-M365Cache -Exactly -Times 1
+            }
+            else {
+                $failure = if ($Flow -eq 'ExplicitTenant') { '*Software passkey authentication failed*' }
+                    elseif ($Name -eq 's.UserTenantId') { '*verify the active tenant*' }
+                    elseif ($Name -eq 's.userid') { '*account changed*' }
+                    else { '*authentication cookies*' }
+                { Connect-M365Portal @options } | Should -Throw $failure
+                [object]::ReferenceEquals($script:m365PortalSession, $session) | Should -BeTrue
+                [object]::ReferenceEquals($script:m365PortalConnection, $original) | Should -BeTrue
+                [object]::ReferenceEquals($script:m365PortalHeaders, $headers) | Should -BeTrue
+                $script:m365PortalConnectionGeneration | Should -Be $generation
+                (Get-M365PortalConnectionStatus).RetainedBrowserProfile | Should -BeTrue
+                Should -Invoke Clear-M365Cache -Exactly -Times 1
+                Should -Invoke Set-M365Cache -Times 0
+            }
+            if (-not $Unchanged) {
+                Should -Invoke Invoke-M365PortalRequest -Times 1 -Exactly -ParameterFilter {
+                    $Path -eq '/admin/api/features/all' -and -not [object]::ReferenceEquals($WebSession, $session)
+                }
+            }
+        }
+
         It 'checks the requested tenant before publishing <Mode> with <Evidence>' -ForEach @(
             @{ Mode = 'SSO'; Evidence = 'wrong tenant'; WrongCookie = $true }
             @{ Mode = 'SSO'; Evidence = 'wrong tenant' }
