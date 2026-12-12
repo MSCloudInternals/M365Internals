@@ -51,10 +51,31 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
         const second = groups({ ...defaults, PageToken: '00123' });
         assert.equal(panel.generatePowerShellCode({ ...second, ...panel.findCmdletMatch(second) }),
             "# Get-M365AdminGroup\nGet-M365AdminGroup -PageToken '00123'");
+        const quoted = groups({ ...defaults, PageToken: "ascii'left\u2018right\u2019" });
+        assert.equal(panel.generatePowerShellCode({ ...quoted, ...panel.findCmdletMatch(quoted) }),
+            "# Get-M365AdminGroup\nGet-M365AdminGroup -PageToken 'ascii''left\u2018\u2018right\u2019\u2019'");
 
         for (const unsupported of [null, { ...defaults, PageToken: '' }, { ...defaults, SearchString: 'test' },
             { ...defaults, PageSize: 5 }]) {
             assert.equal(panel.findCmdletMatch(groups(unsupported)).cmdlet, fallback);
+        }
+    });
+
+    test(packageName + ' retains POST-backed read mappings', async () => {
+        const panel = await loadPanel(packageName);
+        for (const [route, cmdlet, name] of [
+            ['/admin/api/searchadminapi/firstrunexperience/get', 'Get-M365AdminSearchSetting', 'FirstRunExperience'],
+            ['/admin/api/searchadminapi/Qnas', 'Get-M365AdminSearchSetting', 'Qnas'],
+            ['/admin/api/users/contextualalerts', 'Get-M365AdminUserSetting', 'ContextualAlerts'],
+            ['/admin/api/Users/ListUsers', 'Get-M365AdminUserSetting', 'ListUsers'],
+            ['/admin/api/users/getuserroles', 'Get-M365AdminUserSetting', 'Roles'],
+            ['/admin/api/users/tokenWithExpiry', 'Get-M365AdminUserSetting', 'TokenWithExpiry'],
+        ]) {
+            const url = 'https://admin.cloud.microsoft' + route;
+            const post = panel.findCmdletMatch({ url, method: 'POST' });
+            assert.equal(post.cmdlet, cmdlet, route);
+            assert.equal(post.parameters.Name, 'fixed:' + name, route);
+            assert.equal(panel.findCmdletMatch({ url, method: 'GET' }).cmdlet, fallback, route);
         }
     });
 

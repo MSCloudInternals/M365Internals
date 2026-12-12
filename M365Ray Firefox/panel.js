@@ -477,7 +477,7 @@ function formatPowerShellValue(value) {
 }
 
 function escapeForSingleQuotedPowerShellString(value) {
-    return String(value).replace(/'/g, "''");
+    return String(value).replace(/['\u2018-\u201B]/g, (quote) => quote + quote);
 }
 
 function addDisclaimerToUI() {
