@@ -54,6 +54,14 @@ and [Microsoft certificate and timestamp guidance](https://learn.microsoft.com/e
    Authentication uses the federated Azure CLI session.
    [Microsoft profile-level role assignment](https://learn.microsoft.com/en-us/azure/artifact-signing/tutorial-assign-roles).
 
+## Pull request handoff check
+
+Changes to release handoff files trigger a hosted check for branches in this
+repository. It stages and uploads an unsigned test package, then calls the same
+Windows download and clean-import workflow used by signed candidates. The test
+artifact expires after one day. The check uses neither the signing environment
+nor the publishing workflow.
+
 ## First signing control
 
 After setup and explicit approval to create production signatures, dispatch
@@ -64,7 +72,10 @@ gh workflow run sign-release.yml --repo MSCloudInternals/M365Internals --ref mai
 ```
 
 A successful run retains `M365Internals-signed-<commit>-<attempt>` as a
-14-day Actions artifact. Download and extract it, then use Windows PowerShell
+14-day Actions artifact. A separate Windows job without signing access downloads
+the artifact and checks that it imports and builds its command catalog. Use only
+candidates from successful workflow runs. Download and extract the candidate,
+then use Windows PowerShell
 7.6 or later to independently verify the extracted module against the approved
 publisher subject.
 
