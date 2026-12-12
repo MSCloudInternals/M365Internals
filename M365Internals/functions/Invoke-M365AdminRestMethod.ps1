@@ -35,7 +35,8 @@
 
     .PARAMETER ExpectedConnection
         For full-document settings writes on the active session, supplies the original Generation and TenantId.
-        Stops before dispatch if either changes or the JSON body exceeds depth 100.
+        Stops before dispatch if either changes, an applicable tenant cookie conflicts, or the JSON
+        body exceeds depth 100. Guarded writes use an independent snapshot of the session.
 
     .EXAMPLE
         Invoke-M365AdminRestMethod -Path '/admin/api/coordinatedbootstrap/shellinfo'
@@ -91,8 +92,13 @@
         }
         Assert-M365AdminPortalUri -Uri $requestUri
 
-        if ($ExpectedConnection -and -not [object]::ReferenceEquals($WebSession, $script:m365PortalSession)) {
-            throw 'Guarded settings writes require the active Microsoft 365 admin portal session.'
+        $guardConnection = [bool]$ExpectedConnection
+        if ($guardConnection) {
+            if (-not [object]::ReferenceEquals($WebSession, $script:m365PortalSession)) {
+                throw 'Guarded settings writes require the active Microsoft 365 admin portal session.'
+            }
+            $expectedGeneration = [guid]$ExpectedConnection.Generation
+            $expectedTenantId = [string]$ExpectedConnection.TenantId
         }
 
         if (-not $WebSession) {
@@ -125,7 +131,6 @@
         $invokeParams = @{
             Uri         = $requestUri
             Method      = $Method
-            WebSession  = $WebSession
             Headers     = $resolvedHeaders
             MaximumRedirection = 0
             ErrorAction = 'Stop'
@@ -137,7 +142,7 @@
 
         if ($PSBoundParameters.ContainsKey('Body')) {
             if (($Body -isnot [string]) -and $resolvedContentType -match 'json') {
-                if ($ExpectedConnection) {
+                if ($guardConnection) {
                     $invokeParams.Body = ConvertTo-Json -InputObject $Body -Depth 100 -WarningAction Stop -ErrorAction Stop
                 }
                 else {
@@ -149,21 +154,43 @@
             }
         }
 
-        $previousMaximumRedirection = $WebSession.MaximumRedirection
         $isWrite = $Method -ne 'Get'
-        $previousMaximumRetryCount = $WebSession.MaximumRetryCount
+        $writeSession = if ($guardConnection -and $isWrite) {
+            # Validate the same independent cookie jar that transport will use.
+            Copy-M365PortalWebSession -WebSession $WebSession -ErrorAction Stop
+        }
+        $dispatchSession = if ($writeSession) { $writeSession } else { $WebSession }
+        $invokeParams.WebSession = $dispatchSession
+        $previousMaximumRedirection = $dispatchSession.MaximumRedirection
+        $previousMaximumRetryCount = $dispatchSession.MaximumRetryCount
         try {
             if ($isWrite) {
                 # PowerShell applies only positive retry counts to an existing session.
                 $invokeParams.MaximumRetryCount = 0
-                $WebSession.MaximumRetryCount = 0
+                $dispatchSession.MaximumRetryCount = 0
             }
 
             $redirectCount = 0
             while ($true) {
                 # Check after refresh and serialization, outside the transport failure handler.
-                if ($ExpectedConnection) {
-                    Assert-M365PortalConnectionGeneration -Generation $ExpectedConnection.Generation -TenantId $ExpectedConnection.TenantId
+                if ($guardConnection) {
+                    Assert-M365PortalConnectionGeneration -Generation $expectedGeneration -TenantId $expectedTenantId
+                }
+                if ($writeSession) {
+                    if (-not [object]::ReferenceEquals($WebSession, $script:m365PortalSession)) {
+                        throw 'The Microsoft 365 admin portal connection changed. Start a new invocation before updating settings.'
+                    }
+
+                    foreach ($cookie in $writeSession.Cookies.GetCookies([uri]$invokeParams.Uri)) {
+                        # Missing and opaque tenant cookies are valid in sessions identified by bootstrap.
+                        $cookieTenant = [guid]::Empty
+                        if ($cookie.Name -eq 's.UserTenantId' -and
+                            [guid]::TryParseExact($cookie.Value, 'D', [ref]$cookieTenant) -and
+                            $cookieTenant -ne [guid]::Empty -and
+                            $cookieTenant.ToString('D') -ne $expectedTenantId) {
+                            throw 'The Microsoft 365 admin portal connection changed. A request tenant cookie conflicts with the settings baseline. Start a new invocation before updating settings.'
+                        }
+                    }
                 }
                 try {
                     return Invoke-RestMethod -Debug:$false -Verbose:$false @invokeParams
@@ -214,9 +241,14 @@
             }
         }
         finally {
-            $WebSession.MaximumRedirection = $previousMaximumRedirection
-            if ($isWrite) {
-                $WebSession.MaximumRetryCount = $previousMaximumRetryCount
+            if ($writeSession) {
+                $writeSession.Dispose()
+            }
+            else {
+                $WebSession.MaximumRedirection = $previousMaximumRedirection
+                if ($isWrite) {
+                    $WebSession.MaximumRetryCount = $previousMaximumRetryCount
+                }
             }
         }
     }

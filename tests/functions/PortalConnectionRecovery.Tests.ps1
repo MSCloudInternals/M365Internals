@@ -209,6 +209,50 @@ Describe 'Public portal connection recovery' {
         Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Exactly -Times 0
     }
 
+    It 'blocks serialization-time in-place tenant drift at cookie path <CookiePath>' -ForEach @(
+        @{ CookiePath = '/' }
+        @{ CookiePath = '/admin/api/settings/company/copilotpolicy' }
+    ) {
+        $generationBefore = InModuleScope M365Internals { $script:m365PortalConnectionGeneration }
+        $value = [pscustomobject]@{}
+        $value | Add-Member -MemberType ScriptProperty -Name Owner -Value {
+            $alice.Cookies.Add([Net.Cookie]::new('s.UserTenantId', '22222222-2222-2222-2222-222222222222', $CookiePath, 'admin.cloud.microsoft'))
+            'alice'
+        }.GetNewClosure()
+        Mock Clear-M365Cache -ModuleName M365Internals {}
+
+        { Set-M365AdminCopilotPinPolicy -Settings @{ Added = $value } -PassThru -Confirm:$false -ErrorAction SilentlyContinue } |
+            Should -Throw '*request tenant cookie conflicts*'
+        InModuleScope M365Internals { $script:m365PortalConnectionGeneration } | Should -Be $generationBefore
+        Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Exactly -Times 0
+        Should -Invoke Invoke-WebRequest -ModuleName M365Internals -Exactly -Times 1
+        Should -Invoke Clear-M365Cache -ModuleName M365Internals -Exactly -Times 0
+    }
+
+    It 'dispatches once from an isolated cookie jar and accepts opaque or out-of-scope cookies' {
+        Mock Invoke-RestMethod -ModuleName M365Internals {
+            [object]::ReferenceEquals($WebSession.Cookies, $alice.Cookies) | Should -BeFalse
+            $alice.Cookies.Add([Net.Cookie]::new('s.UserTenantId', '22222222-2222-2222-2222-222222222222', '/', 'admin.cloud.microsoft'))
+            $applicableCookies = $WebSession.Cookies.GetCookies([uri]$Uri)
+            @($applicableCookies | Where-Object Name -eq 's.UserTenantId' | ForEach-Object Value) |
+                Should -Contain 'opaque-tenant'
+            @($applicableCookies | Where-Object Name -eq 's.UserTenantId' | ForEach-Object Value) |
+                Should -Not -Contain '22222222-2222-2222-2222-222222222222'
+            $Headers['x-portal-routekey'] | Should -Be 'route-alice'
+            $WebSession.MaximumRetryCount | Should -Be 0
+            [pscustomobject]@{ Success = $true }
+        } -ParameterFilter { $Method -eq 'Post' }
+
+        $alice.Cookies.Add([Net.Cookie]::new('s.UserTenantId', 'opaque-tenant', '/admin/api/settings/company/copilotpolicy', 'admin.cloud.microsoft'))
+        $alice.Cookies.Add([Net.Cookie]::new('s.UserTenantId', '22222222-2222-2222-2222-222222222222', '/elsewhere', 'admin.cloud.microsoft'))
+        $alice.MaximumRetryCount = 2
+        $result = Set-M365AdminCopilotPinPolicy -Settings @{ CopilotPinningPolicy = 0 } -Confirm:$false
+
+        $result.Success | Should -BeTrue
+        $alice.MaximumRetryCount | Should -Be 2
+        Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Exactly -Times 1
+    }
+
     It 'terminates on final JSON depth warnings before dispatch' {
         $nested = @{ Leaf = 'keep' }
         foreach ($i in 1..102) { $nested = @{ Child = $nested } }
