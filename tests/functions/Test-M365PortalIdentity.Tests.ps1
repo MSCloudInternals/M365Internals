@@ -70,14 +70,34 @@
             { Test-M365PortalIdentity } | Should -Throw '*connection changed during identity verification*'
         }
 
-        It 'leaves both verdicts unknown when the shell returns malformed client data' {
+        It 'disregards an enclosing client variable when shell evidence is <Scenario>' -ForEach @(
+            @{ Scenario = 'unavailable'; ThrowShell = $true }
+            @{ Scenario = 'missing'; Navigation = '{}' }
+            @{ Scenario = 'malformed'; Navigation = '{"ClientData":"not JSON"}' }
+        ) {
+            $script:identityFixtureShellResponse = $Navigation
+            $script:identityFixtureThrowShell = $ThrowShell
             Mock Invoke-M365PortalRequest {
-                [pscustomobject]@{ shellInfo = [pscustomobject]@{ navBarJson = '{"ClientData":"not JSON"}' } }
+                if ($script:identityFixtureThrowShell) { throw 'Synthetic shell failure.' }
+                [pscustomobject]@{ shellInfo = [pscustomobject]@{ navBarJson = $script:identityFixtureShellResponse } }
             } -ParameterFilter { $Path -eq '/admin/api/coordinatedbootstrap/shellinfo' }
 
-            $status = Test-M365PortalIdentity
-            $status.AccountVerification | Should -BeExactly 'Unknown'
-            $status.ResourceTenantVerification | Should -BeExactly 'Unknown'
+            $previousClient = Get-Variable -Name client -Scope Global -ErrorAction SilentlyContinue
+            $previousValue = $previousClient.Value
+            try {
+                $global:client = [pscustomobject]@{
+                    UID = $script:identityFixtureShellPrincipal
+                    TID = $script:identityFixtureShellTenant
+                    UPN = $script:identityFixtureShellUpn
+                }
+                $status = Test-M365PortalIdentity -ExpectedPrincipalId $script:identityFixtureShellPrincipal -ExpectedTenantId $script:identityFixtureShellTenant
+                $status.AccountVerification | Should -BeExactly 'Unknown'
+                $status.ResourceTenantVerification | Should -BeExactly 'Unknown'
+            }
+            finally {
+                if ($null -ne $previousClient) { $global:client = $previousValue }
+                else { Remove-Variable -Name client -Scope Global }
+            }
         }
     }
 }

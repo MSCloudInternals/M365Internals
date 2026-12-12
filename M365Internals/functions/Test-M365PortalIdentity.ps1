@@ -77,28 +77,32 @@
         return [pscustomobject]$verdicts
     }
 
+    $shellClient = $null
     try {
         $shell = Invoke-M365PortalRequest -Path '/admin/api/coordinatedbootstrap/shellinfo' @portalRequest
         if ($shell.shellInfo.navBarJson -is [string]) {
-            $navigation = ConvertFrom-Json -InputObject $shell.shellInfo.navBarJson -Depth 30 -ErrorAction Stop
-            if ($navigation.ClientData -is [string]) {
-                $client = ConvertFrom-Json -InputObject $navigation.ClientData -Depth 30 -ErrorAction Stop
+            $navigation = ConvertFrom-Json -InputObject $shell.shellInfo.navBarJson -NoEnumerate -Depth 30 -ErrorAction Stop
+            if ($navigation -is [pscustomobject] -and $navigation.ClientData -is [string]) {
+                $shellClient = ConvertFrom-Json -InputObject $navigation.ClientData -NoEnumerate -Depth 30 -ErrorAction Stop
             }
         }
     }
     catch { Assert-ActiveSession }
 
     Assert-ActiveSession
+    if ($shellClient -isnot [pscustomobject]) {
+        return [pscustomobject]$verdicts
+    }
     $shellPrincipal = [guid]::Empty
     if ($portalPrincipal -ne [guid]::Empty -and
-        [guid]::TryParse([string]$client.UID, [ref]$shellPrincipal) -and $shellPrincipal -ne [guid]::Empty) {
-        $upnMatches = -not $currentUser.UserInfo.UserPrincipalName -or -not $client.UPN -or
-            $currentUser.UserInfo.UserPrincipalName -eq $client.UPN
+        [guid]::TryParse([string]$shellClient.UID, [ref]$shellPrincipal) -and $shellPrincipal -ne [guid]::Empty) {
+        $upnMatches = -not $currentUser.UserInfo.UserPrincipalName -or -not $shellClient.UPN -or
+            $currentUser.UserInfo.UserPrincipalName -eq $shellClient.UPN
         $expectedPrincipalMatches = -not $PSBoundParameters.ContainsKey('ExpectedPrincipalId') -or $portalPrincipal -eq $ExpectedPrincipalId
         $verdicts.AccountVerification = if ($portalPrincipal -eq $shellPrincipal -and $upnMatches -and $expectedPrincipalMatches) { 'Verified' } else { 'Mismatch' }
     }
     $shellTenant = [guid]::Empty
-    if ($hasTenant -and [guid]::TryParse([string]$client.TID, [ref]$shellTenant) -and $shellTenant -ne [guid]::Empty) {
+    if ($hasTenant -and [guid]::TryParse([string]$shellClient.TID, [ref]$shellTenant) -and $shellTenant -ne [guid]::Empty) {
         $expectedTenantMatches = -not $PSBoundParameters.ContainsKey('ExpectedTenantId') -or $tenantId -eq $ExpectedTenantId
         $verdicts.ResourceTenantVerification = if ($tenantId -eq $shellTenant -and $expectedTenantMatches) { 'Verified' } else { 'Mismatch' }
     }
