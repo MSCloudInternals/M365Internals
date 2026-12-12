@@ -20,6 +20,25 @@
         return $copy
     }
 
+    if ($Value -is [System.Collections.Specialized.OrderedDictionary]) {
+        # OrderedDictionary has no clone method or comparer property. Its serialization
+        # metadata lets us preserve the comparer without serializing the response values.
+        $info = [System.Runtime.Serialization.SerializationInfo]::new(
+            $Value.GetType(), [System.Runtime.Serialization.FormatterConverter]::new()
+        )
+        $context = [System.Runtime.Serialization.StreamingContext]::new([System.Runtime.Serialization.StreamingContextStates]::Clone)
+        $Value.GetObjectData($info, $context)
+        $keyComparer = $info.GetValue('KeyComparer', [System.Collections.IEqualityComparer])
+        $copy = [System.Collections.Specialized.OrderedDictionary]::new($Value.PSBase.Count, $keyComparer)
+        foreach ($entry in $Value.GetEnumerator()) {
+            $copy.Add($entry.Key, (Copy-M365CacheValue -Value $entry.Value))
+        }
+        if ($Value.PSBase.IsReadOnly) {
+            return $copy.AsReadOnly()
+        }
+        return $copy
+    }
+
     if ($null -ne $Value -and $Value.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject]) {
         $copy = $Value.PSObject.Copy()
         foreach ($property in $copy.PSObject.Properties) {

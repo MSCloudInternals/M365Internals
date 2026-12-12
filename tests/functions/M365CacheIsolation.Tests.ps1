@@ -42,5 +42,26 @@ InModuleScope M365Internals {
 
             (Get-M365Cache @key).Value['nested']['name'] | Should -BeExactly 'original'
         }
+
+        It 'copies ordered dictionaries while preserving order and key comparison' {
+            $key = @{ CacheKey = 'CacheIsolationFixture'; TenantId = 'synthetic-tenant' }
+            $caseSensitive = [System.Collections.Specialized.OrderedDictionary]::new([StringComparer]::Ordinal)
+            $caseSensitive.Add('Id', 1)
+            $caseSensitive.Add('id', 2)
+            $response = [ordered]@{ First = @{ Name = 'original' }; Second = $caseSensitive.AsReadOnly() }
+            $null = Set-M365Cache @key -Value $response
+            $response['FIRST']['Name'] = 'changed after write'
+
+            $firstRead = (Get-M365Cache @key).Value
+            ($firstRead.PSBase.Keys -join ',') | Should -BeExactly 'First,Second'
+            $firstRead['FIRST']['Name'] | Should -BeExactly 'original'
+            ($firstRead['second'].PSBase.Keys -join ',') | Should -BeExactly 'Id,id'
+            $firstRead['second']['Id'] | Should -Be 1
+            $firstRead['second']['id'] | Should -Be 2
+            $firstRead['second'].PSBase.IsReadOnly | Should -BeTrue
+            $firstRead['First']['Name'] = 'changed after read'
+
+            (Get-M365Cache @key).Value['First']['Name'] | Should -BeExactly 'original'
+        }
     }
 }
