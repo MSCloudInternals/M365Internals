@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Run release staging and signature tests
+      - name: Run Windows release and private SSO tests
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -47,7 +47,12 @@ jobs:
               $ErrorActionPreference = 'Stop'
               Install-Module -Name Pester -RequiredVersion 6.2.0 -Repository PSGallery -Scope CurrentUser -Force
               Import-Module Pester -RequiredVersion 6.2.0
-              Invoke-Pester -Path ./tests/general/ReleaseStage.Tests.ps1, ./tests/general/ReleaseSignature.Tests.ps1 -Output Detailed -CI
+              Import-Module ./M365Internals/M365Internals.psd1
+              Invoke-Pester -Path @(
+                  './tests/general/ReleaseStage.Tests.ps1'
+                  './tests/general/ReleaseSignature.Tests.ps1'
+                  './tests/functions/Connect-M365Portal.PrivateSso.Tests.ps1'
+              ) -Output Detailed -CI
           }
           exit $LASTEXITCODE
 
