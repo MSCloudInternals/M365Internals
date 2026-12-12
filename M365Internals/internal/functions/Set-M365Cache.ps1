@@ -66,6 +66,8 @@
     }
     $cacheEntry.PSObject.TypeNames.Insert(0, 'M365.CacheEntry')
 
-    $script:m365CacheStore[$resolvedCacheKey] = $cacheEntry
+    $storedEntry = $cacheEntry.PSObject.Copy()
+    $storedEntry.Value = Copy-M365CacheValue -Value $Value
+    $script:m365CacheStore[$resolvedCacheKey] = $storedEntry
     $cacheEntry
 }

@@ -55,5 +55,7 @@
         return
     }
 
-    $cacheEntry
+    $result = $cacheEntry.PSObject.Copy()
+    $result.Value = Copy-M365CacheValue -Value $cacheEntry.Value
+    $result
 }

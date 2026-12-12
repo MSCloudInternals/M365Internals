@@ -129,15 +129,15 @@ The repo now keeps the browser-capture and discovery inventory in `build/metadat
 
 Recommended maintainer setup:
 
-1. Connect to the admin portal in the same PowerShell session that will run the capture script.
+1. Run the standard Pester pass with `./build/run-maintainer-validation.ps1` before connecting. Pester reloads the module and clears its connection.
 2. Prefer a maintainer workstation with Microsoft Edge available and an account that can open the target admin-center surfaces.
-3. Run the standard Pester pass with `./build/run-maintainer-validation.ps1`.
+3. Connect to the admin portal in the PowerShell session that will run the capture script.
 4. Run one or more browser-backed discovery scripts such as:
    - `./build/run-edge-settings-browser-capture.ps1`
    - `./build/run-edge-agent-copilot-browser-capture.ps1`
    - `./build/run-edge-portal-surface-discovery.ps1`
 5. When you have an updated nodoc spec bundle, run `./build/Compare-M365AdminSpecCoverage.ps1 -SpecRoot <path-to-specification>` to generate a coverage report before deciding which routes need live validation or repo changes.
-6. Review `TestResults/Artifacts/portal-surface-discovery-diff.json` and the timestamped files under `TestResults/Artifacts/portal-surface-discovery-history/` before deciding whether a registry update is needed.
+6. Review `TestResults/Artifacts/portal-surface-discovery-diff.json` and the timestamped files under `TestResults/Artifacts/portal-surface-discovery-history/` before deciding whether a registry update is needed. The default baseline is scoped to the tenant, capture plans, and tracked prefixes.
 7. When you want an agent to do the enrichment loop for you, use this prompt:
    - `Run build/run-edge-portal-surface-discovery.ps1, inspect the diff/history artifacts, update build/metadata/portal-surface-registry.json to cover any newly observed surfaces or interactions, regenerate derived artifacts with build/Sync-CmdletDocumentation.ps1, and rerun tests/pester.ps1.`
 
@@ -149,12 +149,7 @@ Moving this workflow into CI is still possible later, but it should be treated a
 - storage-state export, artifact retention, and review of unexpected-request diffs
 - guardrails for any future route probes that move beyond read-only discovery
 
-For a dedicated self-hosted runner:
-
-1. Prefer a Windows runner with Microsoft Edge, a persistent browser profile, and the `self-hosted` + `windows` labels.
-2. Choose either SSO on the runner account or a locally stored passkey file exposed through `M365_DISCOVERY_PASSKEY_PATH`.
-3. Optionally set `M365_DISCOVERY_TENANT_ID`, `M365_DISCOVERY_KEYVAULT_TENANT_ID`, and `M365_DISCOVERY_KEYVAULT_CLIENT_ID` on the runner when you need tighter tenant or Key Vault scoping.
-4. Trigger the discovery job manually, review the uploaded diff artifact, and only then update `build/metadata/portal-surface-registry.json` or generated projections.
+The self-hosted discovery workflow is proposed. For now, run the capture scripts manually, review the resulting diff, and update `build/metadata/portal-surface-registry.json` only after confirming the observed requests.
 
 ### Confirmed Write Coverage
 
@@ -338,11 +333,11 @@ After importing the module, browse its read commands without signing in.
 Get-M365AdminCommandCatalog -Group TenantUsersAndRelationships
 ```
 
-Connect with your authorized admin account, then verify the active account and tenant before reading data.
+Connect with your authorized admin account, then verify the active account and tenant before reading data. For an expected-identity check, supply the account object ID in the resource tenant and the resource tenant ID from a trusted source.
 
 ```powershell
 Connect-M365Portal
-$identity = Test-M365PortalIdentity
+$identity = Test-M365PortalIdentity -ExpectedPrincipalId $expectedPrincipalId -ExpectedTenantId $expectedTenantId
 if (-not $identity.Connected -or $identity.AccountVerification -ne 'Verified' -or
     $identity.ResourceTenantVerification -ne 'Verified') {
     throw 'Reconnect with the intended account and tenant before reading portal data.'
