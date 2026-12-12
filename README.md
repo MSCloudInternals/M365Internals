@@ -338,11 +338,11 @@ After importing the module, browse its read commands without signing in.
 Get-M365AdminCommandCatalog -Group TenantUsersAndRelationships
 ```
 
-Connect with your authorized admin account, then verify the active account and tenant before reading data.
+Connect with your authorized admin account, then verify the active account and tenant before reading data. For an expected-identity check, supply the account object ID in the resource tenant and the resource tenant ID from a trusted source.
 
 ```powershell
 Connect-M365Portal
-$identity = Test-M365PortalIdentity
+$identity = Test-M365PortalIdentity -ExpectedPrincipalId $expectedPrincipalId -ExpectedTenantId $expectedTenantId
 if (-not $identity.Connected -or $identity.AccountVerification -ne 'Verified' -or
     $identity.ResourceTenantVerification -ne 'Verified') {
     throw 'Reconnect with the intended account and tenant before reading portal data.'

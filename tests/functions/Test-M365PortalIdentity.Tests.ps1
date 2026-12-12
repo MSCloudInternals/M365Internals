@@ -43,6 +43,24 @@
             }
         }
 
+        It 'checks the independently expected IDs for <Scenario>' -ForEach @(
+            @{ Scenario = 'matching expectations'; ExpectedAccount = 'Verified'; ExpectedTenant = 'Verified' }
+            @{ Scenario = 'the wrong expected principal'; WrongPrincipal = $true; ExpectedAccount = 'Mismatch'; ExpectedTenant = 'Verified' }
+            @{ Scenario = 'the wrong expected tenant'; WrongTenant = $true; ExpectedAccount = 'Verified'; ExpectedTenant = 'Mismatch' }
+            @{ Scenario = 'missing account evidence'; MissingPrincipal = $true; ExpectedAccount = 'Unknown'; ExpectedTenant = 'Verified' }
+        ) {
+            $principal = if ($WrongPrincipal) { [guid]::NewGuid() } else { [guid]$script:identityFixturePrincipal }
+            $tenant = if ($WrongTenant) { [guid]::NewGuid() } else { [guid]$script:identityFixtureShellTenant }
+            if ($MissingPrincipal) { $script:identityFixturePrincipal = $null }
+
+            $status = Test-M365PortalIdentity -ExpectedPrincipalId $principal -ExpectedTenantId $tenant
+            $status.AccountVerification | Should -BeExactly $ExpectedAccount
+            $status.ResourceTenantVerification | Should -BeExactly $ExpectedTenant
+            $serialized = $status | ConvertTo-Json -Compress
+            $serialized | Should -Not -Match ([regex]::Escape([string]$principal))
+            $serialized | Should -Not -Match ([regex]::Escape([string]$tenant))
+        }
+
         It 'discards evidence when the active session changes during the shell probe' {
             Mock Invoke-M365PortalRequest {
                 $script:m365PortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()

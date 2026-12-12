@@ -8,6 +8,14 @@
         admin shell identity on the same web session. Returns only verdicts.
         Missing or unavailable evidence produces Unknown. Conflicting IDs produce Mismatch.
 
+    .PARAMETER ExpectedPrincipalId
+        The expected admin account object ID in the resource tenant. A corroborated
+        account with a different ID produces Mismatch.
+
+    .PARAMETER ExpectedTenantId
+        The expected resource tenant ID. A corroborated tenant with a different ID
+        produces Mismatch.
+
     .EXAMPLE
         Test-M365PortalIdentity
 
@@ -15,7 +23,15 @@
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
-    param()
+    param (
+        [Parameter()]
+        [ValidateScript({ $_ -ne [guid]::Empty })]
+        [guid]$ExpectedPrincipalId,
+
+        [Parameter()]
+        [ValidateScript({ $_ -ne [guid]::Empty })]
+        [guid]$ExpectedTenantId
+    )
 
     $session = $script:m365PortalSession
     $connection = $script:m365PortalConnection
@@ -78,11 +94,13 @@
         [guid]::TryParse([string]$client.UID, [ref]$shellPrincipal) -and $shellPrincipal -ne [guid]::Empty) {
         $upnMatches = -not $currentUser.UserInfo.UserPrincipalName -or -not $client.UPN -or
             $currentUser.UserInfo.UserPrincipalName -eq $client.UPN
-        $verdicts.AccountVerification = if ($portalPrincipal -eq $shellPrincipal -and $upnMatches) { 'Verified' } else { 'Mismatch' }
+        $expectedPrincipalMatches = -not $PSBoundParameters.ContainsKey('ExpectedPrincipalId') -or $portalPrincipal -eq $ExpectedPrincipalId
+        $verdicts.AccountVerification = if ($portalPrincipal -eq $shellPrincipal -and $upnMatches -and $expectedPrincipalMatches) { 'Verified' } else { 'Mismatch' }
     }
     $shellTenant = [guid]::Empty
     if ($hasTenant -and [guid]::TryParse([string]$client.TID, [ref]$shellTenant) -and $shellTenant -ne [guid]::Empty) {
-        $verdicts.ResourceTenantVerification = if ($tenantId -eq $shellTenant) { 'Verified' } else { 'Mismatch' }
+        $expectedTenantMatches = -not $PSBoundParameters.ContainsKey('ExpectedTenantId') -or $tenantId -eq $ExpectedTenantId
+        $verdicts.ResourceTenantVerification = if ($tenantId -eq $shellTenant -and $expectedTenantMatches) { 'Verified' } else { 'Mismatch' }
     }
     return [pscustomobject]$verdicts
 }
