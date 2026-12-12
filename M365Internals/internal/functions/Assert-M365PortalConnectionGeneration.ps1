@@ -10,8 +10,7 @@
         [string]$TenantId
     )
 
-    if ($Generation -ne ([guid]$script:m365PortalConnectionGeneration) -or
-        ($PSBoundParameters.ContainsKey('TenantId') -and $TenantId -ne $script:m365PortalConnection.TenantId)) {
+    if (-not (Test-M365PortalConnectionGeneration @PSBoundParameters)) {
         throw 'The Microsoft 365 admin portal connection changed. Start a new invocation before updating settings.'
     }
 }

@@ -69,7 +69,7 @@
             $result = Invoke-M365AdminRestMethod -Path $path -Method Post -Body $body -ExpectedConnection $writeContext -ErrorAction Stop
             Clear-M365Cache -TenantId $writeContext.TenantId
 
-            if ($PassThru) {
+            if ($PassThru -and (Test-M365PortalConnectionGeneration @writeContext)) {
                 return Get-M365AdminMicrosoft365GroupSetting -Name $Name -Force
             }
 

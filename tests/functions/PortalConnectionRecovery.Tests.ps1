@@ -253,6 +253,100 @@ Describe 'Public portal connection recovery' {
         Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Exactly -Times 1
     }
 
+    It 'rejects an explicit Cookie header from <Source>' -ForEach @(
+        @{ Source = 'request headers' }
+        @{ Source = 'session headers' }
+    ) {
+        $headers = @{}
+        if ($Source -eq 'request headers') {
+            $headers['cOoKiE'] = 's.UserTenantId=22222222-2222-2222-2222-222222222222'
+        }
+        else {
+            $alice.Headers['cOoKiE'] = 's.UserTenantId=22222222-2222-2222-2222-222222222222'
+        }
+        $expected = InModuleScope M365Internals { Get-M365AdminSettingsWriteContext }
+
+        { Invoke-M365AdminRestMethod -Path '/admin/api/test' -Method Post -Body @{} -Headers $headers -ExpectedConnection $expected } |
+            Should -Throw '*explicit Cookie header*'
+        Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Exactly -Times 0
+    }
+
+    It 'recognizes quoted tenant GUIDs and applies the request path scope' -ForEach @(
+        @{ CookiePath = '/admin/api/settings/company/copilotpolicy'; Dispatch = $false }
+        @{ CookiePath = '/elsewhere'; Dispatch = $true }
+    ) {
+        $alice.Cookies.Add([Net.Cookie]::new('s.UserTenantId', '"22222222-2222-2222-2222-222222222222"', $CookiePath, 'admin.cloud.microsoft'))
+
+        $write = { Set-M365AdminCopilotPinPolicy -Settings @{ CopilotPinningPolicy = 0 } -Confirm:$false }
+        if ($Dispatch) {
+            (& $write).Success | Should -BeTrue
+            Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Exactly -Times 1
+        }
+        else {
+            $write | Should -Throw '*request tenant cookie conflicts*'
+            Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Exactly -Times 0
+        }
+    }
+
+    It 'publishes rotated Ajax cookies for PassThru while preserving concurrent cookie changes' {
+        $alice.Cookies.Add([Net.Cookie]::new('ExpiredByWrite', 'old', '/', 'admin.cloud.microsoft'))
+        Mock Invoke-RestMethod -ModuleName M365Internals -ParameterFilter { $Method -eq 'Post' } {
+            $WebSession.Cookies.Add([Net.Cookie]::new('s.AjaxSessionKey', 'ajax-rotated', '/', 'admin.cloud.microsoft'))
+            $WebSession.Cookies.Add([Net.Cookie]::new('s.SessID', 'session-response', '/', 'admin.cloud.microsoft'))
+            $WebSession.Cookies.GetCookies([uri]$Uri)['ExpiredByWrite'].Expired = $true
+            $alice.Cookies.Add([Net.Cookie]::new('s.SessID', 'session-concurrent', '/', 'admin.cloud.microsoft'))
+            $alice.Cookies.Add([Net.Cookie]::new('Unrelated', 'concurrent', '/', 'admin.cloud.microsoft'))
+            @{ Success = $true }
+        }
+        Mock Invoke-WebRequest -ModuleName M365Internals -ParameterFilter {
+            $Headers['AjaxSessionKey'] -eq 'ajax-rotated'
+        } {
+            $WebSession.Cookies.GetCookies([uri]$Uri)['s.AjaxSessionKey'].Value | Should -Be 'ajax-rotated'
+            @{ Headers = @{ 'Content-Type' = 'application/json' }; Content = '{"CopilotPinningPolicy":0}' }
+        }
+
+        $result = Set-M365AdminCopilotPinPolicy -Settings @{ CopilotPinningPolicy = 0 } -PassThru -Confirm:$false
+        $result.CopilotPinningPolicy | Should -Be 0
+        $cookies = $alice.Cookies.GetCookies([uri]'https://admin.cloud.microsoft/')
+        $cookies['s.SessID'].Value | Should -Be 'session-concurrent'
+        $cookies['Unrelated'].Value | Should -Be 'concurrent'
+        $cookies['ExpiredByWrite'] | Should -BeNullOrEmpty
+        Should -Invoke Invoke-WebRequest -ModuleName M365Internals -Exactly -Times 1 -ParameterFilter {
+            $Headers['AjaxSessionKey'] -eq 'ajax-rotated'
+        }
+    }
+
+    It 'keeps the confirmed write result without publishing or reading back after reconnect' {
+        Mock Invoke-RestMethod -ModuleName M365Internals -ParameterFilter { $Method -eq 'Post' } {
+            $WebSession.Cookies.Add([Net.Cookie]::new('s.AjaxSessionKey', 'ajax-rotated', '/', 'admin.cloud.microsoft'))
+            $null = Connect-M365Portal -WebSession $bob -SkipValidation
+            @{ Success = $true }
+        }
+
+        $result = Set-M365AdminCopilotPinPolicy -Settings @{ CopilotPinningPolicy = 0 } -PassThru -Confirm:$false
+        $result.Success | Should -BeTrue
+        $alice.Cookies.GetCookies([uri]'https://admin.cloud.microsoft/')['s.AjaxSessionKey'].Value | Should -Be 'ajax-alice'
+        $bob.Cookies.GetCookies([uri]'https://admin.cloud.microsoft/')['s.AjaxSessionKey'].Value | Should -Be 'ajax-bob'
+        Should -Invoke Invoke-WebRequest -ModuleName M365Internals -Exactly -Times 1
+    }
+
+    It 'preserves the confirmed write result and leaves cookies alone on <Drift>' -ForEach @(
+        @{ Drift = 'in-place tenant drift during transport' }
+        @{ Drift = 'a response cookie for a different tenant' }
+    ) {
+        Mock Invoke-RestMethod -ModuleName M365Internals -ParameterFilter { $Method -eq 'Post' } {
+            $WebSession.Cookies.Add([Net.Cookie]::new('s.AjaxSessionKey', 'ajax-rotated', '/', 'admin.cloud.microsoft'))
+            $jar = if ($Drift -eq 'in-place tenant drift during transport') { $alice.Cookies } else { $WebSession.Cookies }
+            $jar.Add([Net.Cookie]::new('s.UserTenantId', '"22222222-2222-2222-2222-222222222222"', '/admin/api', 'admin.cloud.microsoft'))
+            @{ Success = $true }
+        }
+
+        $result = Set-M365AdminCopilotPinPolicy -Settings @{ CopilotPinningPolicy = 0 } -Confirm:$false
+        $result.Success | Should -BeTrue
+        $alice.Cookies.GetCookies([uri]'https://admin.cloud.microsoft/')['s.AjaxSessionKey'].Value | Should -Be 'ajax-alice'
+        Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Exactly -Times 1
+    }
+
     It 'terminates on final JSON depth warnings before dispatch' {
         $nested = @{ Leaf = 'keep' }
         foreach ($i in 1..102) { $nested = @{ Child = $nested } }
