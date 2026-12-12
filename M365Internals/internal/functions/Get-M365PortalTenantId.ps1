@@ -20,6 +20,11 @@
     param ()
 
     process {
+        if ($script:m365SettingsReadbackContext) {
+            Assert-M365AdminSettingsReadback -Context $script:m365SettingsReadbackContext
+            return $script:m365SettingsReadbackContext.TenantId
+        }
+
         Update-M365PortalConnectionSettings
 
         if (-not $script:m365PortalConnection -or [string]::IsNullOrWhiteSpace($script:m365PortalConnection.TenantId)) {

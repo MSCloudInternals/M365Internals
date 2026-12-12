@@ -49,6 +49,8 @@
 
         [switch]$SkipValidation,
 
+        [switch]$SkipBootstrap,
+
         [switch]$RequestHeadersOnly
     )
 
@@ -259,10 +261,12 @@
     }
     Update-PortalHeaderState
 
-    if ([string]::IsNullOrWhiteSpace($cookieValues['s.AjaxSessionKey']) -or
+    if (-not $SkipBootstrap -and (
+        [string]::IsNullOrWhiteSpace($cookieValues['s.AjaxSessionKey']) -or
         $cookieValues['UserLoginRef'] -ne '%2Fhomepage' -or
         [string]::IsNullOrWhiteSpace($cookieValues['s.UserTenantId']) -or
-        [string]::IsNullOrWhiteSpace($cookieValues['x-portal-routekey'])) {
+        [string]::IsNullOrWhiteSpace($cookieValues['x-portal-routekey'])
+    )) {
         try {
             $null = Invoke-M365PortalPostLandingBootstrap -WebSession $WebSession -UserAgent $UserAgent
         }
@@ -274,8 +278,10 @@
         Update-PortalHeaderState
     }
 
-    if ([string]::IsNullOrWhiteSpace($cookieValues['s.AjaxSessionKey']) -or
-        [string]::IsNullOrWhiteSpace($cookieValues['s.UserTenantId'])) {
+    if (-not $SkipBootstrap -and (
+        [string]::IsNullOrWhiteSpace($cookieValues['s.AjaxSessionKey']) -or
+        [string]::IsNullOrWhiteSpace($cookieValues['s.UserTenantId'])
+    )) {
         try {
             $null = Invoke-M365PortalPostLandingBootstrap -WebSession $WebSession -UserAgent $UserAgent
         }

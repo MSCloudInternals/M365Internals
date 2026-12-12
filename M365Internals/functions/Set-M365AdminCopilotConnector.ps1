@@ -268,8 +268,10 @@
             Get-M365AdminCopilotConnectorPath -Name GallerySettings
         }
         if ($currentPayloadJson -eq $updatedPayloadJson) {
-            if ($PassThru -and (Test-M365PortalConnectionGeneration @writeContext -RequestPath $readbackPaths)) {
-                return Get-RefreshedConnectorRecord -TargetConnectionId ([string]$targetConnector.connectionId)
+            if ($PassThru) {
+                return Invoke-M365AdminSettingsReadback -ExpectedConnection $writeContext -RequestPath $readbackPaths -Readback {
+                    Get-RefreshedConnectorRecord -TargetConnectionId ([string]$targetConnector.connectionId)
+                }
             }
 
             return
@@ -289,8 +291,10 @@
             $result = Invoke-M365AdminRestMethod -Path $path -Method Post -Body $writeBody -ExpectedConnection $writeContext -ErrorAction Stop
             Clear-M365Cache -TenantId $writeContext.TenantId
 
-            if ($PassThru -and (Test-M365PortalConnectionGeneration @writeContext -RequestPath (@($path) + $readbackPaths))) {
-                return Get-RefreshedConnectorRecord -TargetConnectionId ([string]$targetConnector.connectionId)
+            if ($PassThru) {
+                return Invoke-M365AdminSettingsReadback -ExpectedConnection $writeContext -RequestPath (@($path) + $readbackPaths) -WriteResult $result -Readback {
+                    Get-RefreshedConnectorRecord -TargetConnectionId ([string]$targetConnector.connectionId)
+                }
             }
 
             if ($null -ne $result) {

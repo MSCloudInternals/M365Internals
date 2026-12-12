@@ -88,6 +88,9 @@
 
     $resolvedSession = if ($WebSession) { $WebSession } else { $script:m365PortalSession }
     if (-not $resolvedSession) {
+        if ($script:m365SettingsReadbackContext) {
+            Assert-M365AdminSettingsReadback -Context $script:m365SettingsReadbackContext -WebSession $resolvedSession
+        }
         throw 'No Microsoft 365 admin portal session is available. Run Connect-M365Portal first or provide -WebSession.'
     }
 
@@ -175,7 +178,35 @@
         }
     }
 
-    if ($usingStoredSession -and -not $SkipConnectionRefresh) {
+    $requestUri = if ($PSCmdlet.ParameterSetName -eq 'Uri') {
+        $Uri
+    }
+    elseif ($Path.StartsWith('/')) {
+        'https://admin.cloud.microsoft{0}' -f $Path
+    }
+    else {
+        'https://admin.cloud.microsoft/{0}' -f $Path
+    }
+
+    if ($script:m365SettingsReadbackContext) {
+        if ($Method -ne 'Get') {
+            $script:m365SettingsReadbackContext.Skipped = $true
+            throw 'Settings readback can send only GET requests.'
+        }
+        Assert-M365AdminPortalUri -Uri $requestUri
+        Assert-M365AdminSettingsReadback -Context $script:m365SettingsReadbackContext -Uri $requestUri -WebSession $resolvedSession -Headers (Get-ResolvedPortalHeaders)
+        # Readback can update local routing headers, but cannot bootstrap, retry, or redirect.
+        $SingleAttempt = $true
+        $allowAutoHeal = $false
+        try {
+            $null = Update-M365PortalConnectionSettings -SkipBootstrap -ErrorAction Stop
+        }
+        catch {
+            Assert-M365AdminSettingsReadback -Context $script:m365SettingsReadbackContext -Uri $requestUri -WebSession $resolvedSession -Headers (Get-ResolvedPortalHeaders)
+            throw
+        }
+    }
+    elseif ($usingStoredSession -and -not $SkipConnectionRefresh) {
         $null = Update-M365PortalConnectionSettings
 
         if ($allowAutoHeal -and (Test-M365PortalConnectionNeedsRefresh -Connection $script:m365PortalConnection -Headers $script:m365PortalHeaders)) {
@@ -206,16 +237,6 @@
                 }
             }
         }
-    }
-
-    $requestUri = if ($PSCmdlet.ParameterSetName -eq 'Uri') {
-        $Uri
-    }
-    elseif ($Path.StartsWith('/')) {
-        'https://admin.cloud.microsoft{0}' -f $Path
-    }
-    else {
-        'https://admin.cloud.microsoft/{0}' -f $Path
     }
 
     $maxAttempts = if ($allowAutoHeal) { 2 } else { 1 }
@@ -255,6 +276,9 @@
             try {
                 if ($SingleAttempt) {
                     $resolvedSession.MaximumRetryCount = 0
+                }
+                if ($script:m365SettingsReadbackContext) {
+                    Assert-M365AdminSettingsReadback -Context $script:m365SettingsReadbackContext -Uri $invokeParams.Uri -WebSession $invokeParams.WebSession -Headers $invokeParams.Headers
                 }
                 $response = Invoke-WebRequest -Debug:$false -Verbose:$false @invokeParams
             }

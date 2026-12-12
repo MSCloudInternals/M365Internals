@@ -83,8 +83,10 @@
             $result = Invoke-M365AdminRestMethod -Path $path -Method $method -Body $body -ExpectedConnection $writeContext -ErrorAction Stop
             Clear-M365Cache -TenantId $writeContext.TenantId
 
-            if ($PassThru -and (Test-M365PortalConnectionGeneration @writeContext -RequestPath $path)) {
-                return Get-M365AdminSecuritySetting -Name $Name -Force
+            if ($PassThru) {
+                return Invoke-M365AdminSettingsReadback -ExpectedConnection $writeContext -RequestPath $path -WriteResult $result -Readback {
+                    Get-M365AdminSecuritySetting -Name $Name -Force
+                }
             }
 
             if ($null -ne $result) {

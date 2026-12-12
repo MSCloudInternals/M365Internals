@@ -405,6 +405,152 @@ Describe 'Public portal connection recovery' {
         Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Exactly -Times 1
     }
 
+    It 'returns the confirmed response when the local readback refresh changes <Change>' -ForEach @(
+        @{ Change = 'tenant' }
+        @{ Change = 'generation' }
+        @{ Change = 'effective Cookie header' }
+        @{ Change = 'session Cookie header' }
+    ) {
+        Mock Invoke-RestMethod -ModuleName M365Internals -ParameterFilter { $Method -eq 'Post' } {
+            ,@([pscustomobject]@{ Success = $true })
+        }
+        Mock Update-M365PortalConnectionSettings -ModuleName M365Internals {}
+        Mock Update-M365PortalConnectionSettings -ModuleName M365Internals -ParameterFilter { $SkipBootstrap } {
+            InModuleScope M365Internals -Parameters @{ Change = $Change } {
+                switch ($Change) {
+                    'tenant' { $script:m365PortalConnection.TenantId = '22222222-2222-2222-2222-222222222222' }
+                    'generation' { $script:m365PortalConnectionGeneration = [guid]::NewGuid() }
+                    'effective Cookie header' { $script:m365PortalHeaders['cOoKiE'] = 's.UserTenantId=unverified' }
+                    'session Cookie header' { $script:m365PortalSession.Headers['cOoKiE'] = 's.UserTenantId=unverified' }
+                }
+            }
+        }
+
+        $result = Set-M365AdminCopilotPinPolicy -Settings @{ CopilotPinningPolicy = 0 } -PassThru -Confirm:$false
+        ($result -is [array]) | Should -BeTrue
+        $result | Should -HaveCount 1
+        $result[0].Success | Should -BeTrue
+        Should -Invoke Update-M365PortalConnectionSettings -ModuleName M365Internals -Exactly -Times 1 -ParameterFilter { $SkipBootstrap }
+        Should -Invoke Invoke-WebRequest -ModuleName M365Internals -Exactly -Times 1
+
+        # The operation-local context has ended, so an ordinary GET still refreshes and dispatches.
+        (Get-M365AdminCopilotPinPolicy -Force -Raw).Owner | Should -Be 'alice@example.test'
+        Should -Invoke Invoke-WebRequest -ModuleName M365Internals -Exactly -Times 2
+    }
+
+    It 'skips the second connector readback GET when the first adds a conflicting scoped cookie' {
+        Mock Get-M365AdminSettingsWriteBaseline -ModuleName M365Internals {
+            @{ LogicalId = 'all'; Payload = '{"Entities":[]}' }
+        }
+        Mock Invoke-RestMethod -ModuleName M365Internals -ParameterFilter { $Method -eq 'Post' } {
+            @{ Success = $true }
+        }
+        Mock Invoke-WebRequest -ModuleName M365Internals -ParameterFilter { ([uri]$Uri).AbsolutePath -like '*/connections/v2' } {
+            if ($MaximumRedirection -eq 0) {
+                # Only the guarded GET uses a single attempt.
+                $WebSession.Cookies.Add([Net.Cookie]::new(
+                    's.UserTenantId', '22222222-2222-2222-2222-222222222222',
+                    '/fd/ssms', 'admin.cloud.microsoft'
+                ))
+            }
+            @{
+                Headers = @{ 'Content-Type' = 'application/json' }
+                Content = '{"connections":[{"connectionId":"c1","connectionName":"Alice Connector"}]}'
+            }
+        }
+
+        $result = Set-M365AdminCopilotConnector -ConnectionId c1 -Enabled $false -PassThru -Confirm:$false
+        $result.Success | Should -BeTrue
+        Should -Invoke Invoke-WebRequest -ModuleName M365Internals -Exactly -Times 2
+        Should -Invoke Invoke-WebRequest -ModuleName M365Internals -Exactly -Times 1 -ParameterFilter {
+            ([uri]$Uri).AbsolutePath -like '*/connections/v2' -and $MaximumRedirection -eq 0
+        }
+    }
+
+    It 'disables bootstrap and retry when the write leaves incomplete readback routing cookies' {
+        Mock Invoke-M365PortalPostLandingBootstrap -ModuleName M365Internals { throw 'Unexpected bootstrap' }
+        Mock Invoke-RestMethod -ModuleName M365Internals -ParameterFilter { $Method -eq 'Post' } {
+            $WebSession.Cookies.GetCookies([uri]$Uri)['x-portal-routekey'].Expired = $true
+            @{ Success = $true }
+        }
+
+        $result = Set-M365AdminCopilotPinPolicy -Settings @{ CopilotPinningPolicy = 0 } -PassThru -Confirm:$false
+        $result.Owner | Should -Be 'alice@example.test'
+        Should -Invoke Invoke-M365PortalPostLandingBootstrap -ModuleName M365Internals -Exactly -Times 0
+        Should -Invoke Invoke-WebRequest -ModuleName M365Internals -Exactly -Times 1 -ParameterFilter {
+            $MaximumRedirection -eq 0 -and $MaximumRetryCount -eq 0
+        }
+    }
+
+    It 'ignores a same-named host global during an ordinary GET under StrictMode' {
+        $previous = Get-Variable -Name m365SettingsReadbackContext -Scope Global -ErrorAction Ignore
+        $previousValue = if ($previous) { $previous.Value }
+        try {
+            $global:m365SettingsReadbackContext = @{ Skipped = $true }
+            & {
+                Set-StrictMode -Version Latest
+                (Get-M365AdminCopilotPinPolicy -Raw -Force).Owner | Should -Be 'alice@example.test'
+            }
+        }
+        finally {
+            if ($previous) {
+                $global:m365SettingsReadbackContext = $previousValue
+            }
+            else {
+                Remove-Variable -Name m365SettingsReadbackContext -Scope Global
+            }
+        }
+
+        Should -Invoke Invoke-WebRequest -ModuleName M365Internals -Exactly -Times 1
+        Should -Invoke Invoke-WebRequest -ModuleName M365Internals -Exactly -Times 0 -ParameterFilter { $MaximumRedirection -eq 0 }
+    }
+
+    It 'keeps the connect-first error in a fresh module even with a same-named host global' {
+        $shell = [powershell]::Create()
+        try {
+            $modulePath = Join-Path $PSScriptRoot '../../M365Internals/M365Internals.psd1'
+            $null = $shell.AddScript({
+                param($ModulePath)
+
+                $global:m365SettingsReadbackContext = @{ Skipped = $true }
+                $module = Import-Module $ModulePath -PassThru -ErrorAction Stop
+                try {
+                    & $module { Get-M365PortalTenantId -ErrorAction Stop }
+                }
+                catch {
+                    $_.Exception.Message
+                }
+            }).AddArgument($modulePath)
+            $message = $shell.Invoke()
+            $shell.Streams.Error | Should -BeNullOrEmpty
+            $message | Should -BeLike '*Run Connect-M365Portal first*'
+        }
+        finally {
+            $shell.Dispose()
+        }
+    }
+
+    It 'restores the outer readback context when a nested readback throws' {
+        InModuleScope M365Internals {
+            $expected = Get-M365AdminSettingsWriteContext
+            $path = '/admin/api/settings/company/copilotpolicy/pin'
+            $result = Invoke-M365AdminSettingsReadback -ExpectedConnection $expected -RequestPath $path -Readback {
+                $outer = $script:m365SettingsReadbackContext
+                {
+                    Invoke-M365AdminSettingsReadback -ExpectedConnection $expected -RequestPath $path -Readback {
+                        [object]::ReferenceEquals($outer, $script:m365SettingsReadbackContext) | Should -BeFalse
+                        throw 'Nested readback fixture failure'
+                    }
+                } | Should -Throw '*Nested readback fixture failure*'
+                [object]::ReferenceEquals($outer, $script:m365SettingsReadbackContext) | Should -BeTrue
+                'outer result'
+            }
+
+            $result | Should -Be 'outer result'
+            $script:m365SettingsReadbackContext | Should -BeNullOrEmpty
+        }
+    }
+
     It 'terminates on final JSON depth warnings before dispatch' {
         $nested = @{ Leaf = 'keep' }
         foreach ($i in 1..102) { $nested = @{ Child = $nested } }
