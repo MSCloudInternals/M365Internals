@@ -19,7 +19,7 @@
         -not [object]::ReferenceEquals($WebSession, $Context.WebSession) -or
         -not [object]::ReferenceEquals($WebSession, $script:m365PortalSession) -or
         -not (Test-M365PortalConnectionGeneration -Generation $Context.Generation -TenantId $Context.TenantId) -or
-        $Headers.Keys -contains 'Cookie' -or $WebSession.Headers.Keys -contains 'Cookie' -or
+        ($Headers -and $Headers.PSBase.Keys -contains 'Cookie') -or $WebSession.Headers.PSBase.Keys -contains 'Cookie' -or
         ($Uri -and (Test-M365PortalRequestTenantConflict -CookieContainer $WebSession.Cookies -Uri $Uri -TenantId $Context.TenantId))) {
         $Context.Skipped = $true
         throw 'Settings readback skipped because the effective Microsoft 365 admin portal connection could not be verified.'

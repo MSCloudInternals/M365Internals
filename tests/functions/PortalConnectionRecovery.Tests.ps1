@@ -253,11 +253,15 @@ Describe 'Public portal connection recovery' {
         Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Exactly -Times 1
     }
 
-    It 'rejects an explicit Cookie header from <Source>' -ForEach @(
-        @{ Source = 'request headers' }
-        @{ Source = 'session headers' }
+    It 'rejects an explicit Cookie header from <Source> with Keys header set to <HasKeysHeader>' -ForEach @(
+        @{ Source = 'request headers'; HasKeysHeader = $false }
+        @{ Source = 'session headers'; HasKeysHeader = $false }
+        @{ Source = 'request headers'; HasKeysHeader = $true }
+        @{ Source = 'session headers'; HasKeysHeader = $true }
     ) {
         $headers = @{}
+        if ($HasKeysHeader -and $Source -eq 'request headers') { $headers['Keys'] = 'fixture' }
+        if ($HasKeysHeader -and $Source -eq 'session headers') { $alice.Headers['Keys'] = 'fixture' }
         if ($Source -eq 'request headers') {
             $headers['cOoKiE'] = 's.UserTenantId=22222222-2222-2222-2222-222222222222'
         }
@@ -410,6 +414,8 @@ Describe 'Public portal connection recovery' {
         @{ Change = 'generation' }
         @{ Change = 'effective Cookie header' }
         @{ Change = 'session Cookie header' }
+        @{ Change = 'effective Cookie and Keys headers' }
+        @{ Change = 'session Cookie and Keys headers' }
     ) {
         Mock Invoke-RestMethod -ModuleName M365Internals -ParameterFilter { $Method -eq 'Post' } {
             ,@([pscustomobject]@{ Success = $true })
@@ -422,6 +428,14 @@ Describe 'Public portal connection recovery' {
                     'generation' { $script:m365PortalConnectionGeneration = [guid]::NewGuid() }
                     'effective Cookie header' { $script:m365PortalHeaders['cOoKiE'] = 's.UserTenantId=unverified' }
                     'session Cookie header' { $script:m365PortalSession.Headers['cOoKiE'] = 's.UserTenantId=unverified' }
+                    'effective Cookie and Keys headers' {
+                        $script:m365PortalHeaders['cOoKiE'] = 's.UserTenantId=unverified'
+                        $script:m365PortalHeaders['Keys'] = 'fixture'
+                    }
+                    'session Cookie and Keys headers' {
+                        $script:m365PortalSession.Headers['cOoKiE'] = 's.UserTenantId=unverified'
+                        $script:m365PortalSession.Headers['Keys'] = 'fixture'
+                    }
                 }
             }
         }

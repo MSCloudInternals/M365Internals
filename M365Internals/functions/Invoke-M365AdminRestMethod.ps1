@@ -242,7 +242,7 @@
                         throw 'The Microsoft 365 admin portal connection changed. Start a new invocation before updating settings.'
                     }
 
-                    if ($resolvedHeaders.Keys -contains 'Cookie' -or $writeSession.Headers.Keys -contains 'Cookie') {
+                    if ($resolvedHeaders.PSBase.Keys -contains 'Cookie' -or $writeSession.Headers.PSBase.Keys -contains 'Cookie') {
                         throw 'Guarded settings writes cannot include an explicit Cookie header.'
                     }
                     $before = Get-CookieState -Jar $writeSession.Cookies
