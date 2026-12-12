@@ -1,4 +1,6 @@
 ﻿Describe 'Set-M365AdminCompanySetting' {
+    . "$PSScriptRoot/SettingsWriteConnection.ps1"
+
     BeforeEach {
         Mock -ModuleName M365Internals Get-M365AdminSettingsWriteBaseline {
             [pscustomobject]@{

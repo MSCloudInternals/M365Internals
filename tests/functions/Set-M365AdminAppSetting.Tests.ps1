@@ -1,4 +1,6 @@
 ﻿Describe 'Set-M365AdminAppSetting' {
+    . "$PSScriptRoot/SettingsWriteConnection.ps1"
+
     BeforeEach {
         Mock -ModuleName M365Internals Get-M365AdminSettingsWriteBaseline {
             [pscustomobject]@{
@@ -91,6 +93,8 @@
 }
 
 Describe 'Settings write baseline transport' {
+    . "$PSScriptRoot/SettingsWriteConnection.ps1"
+
     BeforeEach {
         Mock -ModuleName M365Internals Update-M365PortalConnectionSettings {}
         Mock -ModuleName M365Internals Get-M365PortalTenantId { 'tenant-1234' }

@@ -2,6 +2,7 @@ InModuleScope M365Internals {
     Describe 'admin setters with a failing REST transport' {
         BeforeEach {
             $script:m365PortalConnectionGeneration = [guid]::NewGuid()
+            $script:m365PortalConnection = [pscustomobject]@{ TenantId = 'tenant' }
             $script:m365PortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
             $script:m365PortalHeaders = @{}
             Mock Update-M365PortalConnectionSettings {}
@@ -15,6 +16,7 @@ InModuleScope M365Internals {
 
         AfterEach {
             $script:m365PortalConnectionGeneration = $null
+            $script:m365PortalConnection = $null
             $script:m365PortalSession = $null
             $script:m365PortalHeaders = $null
         }

@@ -253,13 +253,13 @@
             return @($connectionsResult.connections | Where-Object { [string]$_.connectionId -ieq $TargetConnectionId }) | Select-Object -First 1
         }
 
-        $connectionGeneration = $script:m365PortalConnectionGeneration
+        $writeContext = Get-M365AdminSettingsWriteContext
         $connectionsPayload = Get-M365AdminCopilotConnector -Name Connections -Force:$Force -Raw
-        Assert-M365PortalConnectionGeneration -Generation $connectionGeneration
+        Assert-M365PortalConnectionGeneration @writeContext
         $lookupValue = if ($PSCmdlet.ParameterSetName -eq 'ById') { $ConnectionId } else { $ConnectionName }
         $targetConnector = Resolve-TargetConnector -ConnectionsPayload $connectionsPayload -LookupValue $lookupValue -LookupMode $PSCmdlet.ParameterSetName
         $galleryPayload = Get-ParsedGallerySettingsPayload
-        Assert-M365PortalConnectionGeneration -Generation $connectionGeneration
+        Assert-M365PortalConnectionGeneration @writeContext
         $currentPayloadJson = ConvertTo-Json -InputObject $galleryPayload -Depth 50 -Compress -WarningAction Stop -ErrorAction Stop
         $updatedPayload = Get-UpdatedConnectorGallerySettingsPayload -GalleryPayload $galleryPayload -TargetConnectionId ([string]$targetConnector.connectionId) -DesiredEnabledState $Enabled
         $updatedPayloadJson = ConvertTo-Json -InputObject $updatedPayload -Depth 50 -Compress -WarningAction Stop -ErrorAction Stop
@@ -281,9 +281,9 @@
         $action = if ($Enabled) { 'Enable' } else { 'Disable' }
         $targetLabel = '{0} ({1})' -f ([string]$targetConnector.connectionName), ([string]$targetConnector.connectionId)
         if ($PSCmdlet.ShouldProcess($targetLabel, "$action Copilot connector visibility")) {
-            Assert-M365PortalConnectionGeneration -Generation $connectionGeneration
-            $result = Invoke-M365AdminRestMethod -Path $path -Method Post -Body $writeBody -ErrorAction Stop
-            Clear-M365Cache -TenantId (Get-M365PortalTenantId)
+            Assert-M365PortalConnectionGeneration @writeContext
+            $result = Invoke-M365AdminRestMethod -Path $path -Method Post -Body $writeBody -ExpectedConnection $writeContext -ErrorAction Stop
+            Clear-M365Cache -TenantId $writeContext.TenantId
 
             if ($PassThru) {
                 return Get-RefreshedConnectorRecord -TargetConnectionId ([string]$targetConnector.connectionId)

@@ -1,6 +1,7 @@
 ﻿Describe 'Set-M365AdminCopilotConnector' {
+    . "$PSScriptRoot/SettingsWriteConnection.ps1"
+
     BeforeEach {
-        InModuleScope M365Internals { $script:m365PortalConnectionGeneration = [guid]::NewGuid() }
         $script:connectionsRawPayload = [pscustomobject]@{
             connections = @(
                 [pscustomobject]@{
@@ -70,10 +71,6 @@
         Mock -ModuleName M365Internals Get-M365AdminSettingsWriteBaseline { $script:gallerySettingsRawPayload }
         Mock -ModuleName M365Internals Get-M365PortalTenantId { 'tenant-1234' }
         Mock -ModuleName M365Internals Clear-M365Cache { }
-    }
-
-    AfterEach {
-        InModuleScope M365Internals { $script:m365PortalConnectionGeneration = $null }
     }
 
     Context 'successful writes' {

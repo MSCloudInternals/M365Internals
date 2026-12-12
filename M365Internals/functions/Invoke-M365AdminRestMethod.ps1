@@ -33,6 +33,10 @@
     .PARAMETER Body
         The request body, if applicable.
 
+    .PARAMETER ExpectedConnection
+        For full-document settings writes on the active session, supplies the original Generation and TenantId.
+        Stops before dispatch if either changes or the JSON body exceeds depth 100.
+
     .EXAMPLE
         Invoke-M365AdminRestMethod -Path '/admin/api/coordinatedbootstrap/shellinfo'
 
@@ -69,7 +73,10 @@
 
         [hashtable]$Headers,
 
-        $Body
+        $Body,
+
+        [ValidateNotNull()]
+        [hashtable]$ExpectedConnection
     )
 
     begin {
@@ -83,6 +90,10 @@
             'https://admin.cloud.microsoft/{0}' -f $Path
         }
         Assert-M365AdminPortalUri -Uri $requestUri
+
+        if ($ExpectedConnection -and -not [object]::ReferenceEquals($WebSession, $script:m365PortalSession)) {
+            throw 'Guarded settings writes require the active Microsoft 365 admin portal session.'
+        }
 
         if (-not $WebSession) {
             throw 'No Microsoft 365 admin portal session is available. Run Connect-M365Portal first or provide -WebSession.'
@@ -136,7 +147,12 @@
 
         if ($PSBoundParameters.ContainsKey('Body')) {
             if (($Body -isnot [string]) -and $resolvedContentType -match 'json') {
-                $invokeParams.Body = ConvertTo-Json -InputObject $Body -Depth 10
+                if ($ExpectedConnection) {
+                    $invokeParams.Body = ConvertTo-Json -InputObject $Body -Depth 100 -WarningAction Stop -ErrorAction Stop
+                }
+                else {
+                    $invokeParams.Body = ConvertTo-Json -InputObject $Body -Depth 10
+                }
             }
             else {
                 $invokeParams.Body = $Body
@@ -155,6 +171,10 @@
 
             $redirectCount = 0
             while ($true) {
+                # Check after refresh and serialization, outside the transport failure handler.
+                if ($ExpectedConnection) {
+                    Assert-M365PortalConnectionGeneration -Generation $ExpectedConnection.Generation -TenantId $ExpectedConnection.TenantId
+                }
                 try {
                     return Invoke-RestMethod -Debug:$false -Verbose:$false @invokeParams
                 }

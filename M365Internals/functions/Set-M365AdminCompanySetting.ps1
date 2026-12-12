@@ -60,6 +60,7 @@
     )
 
     process {
+        $writeContext = Get-M365AdminSettingsWriteContext
         $path = switch ($Name) {
             'CustomThemes' { '/admin/api/Settings/company/theme/v2' }
             'CustomTilesForApps' { '/admin/api/Settings/company/tile' }
@@ -77,12 +78,14 @@
 
         $method = if ($Name -in @('CustomThemes', 'Theme')) { 'Put' } else { 'Post' }
         $currentSettings = Get-M365AdminSettingsWriteBaseline -Path $path
+        Assert-M365PortalConnectionGeneration @writeContext
         $body = Merge-M365AdminSettingsPayload -CurrentSettings $currentSettings -Settings $Settings
         $mergedKeys = @($Settings.Keys | Sort-Object) -join ', '
 
         if ($PSCmdlet.ShouldProcess("Company setting '$Name'", "$method $path (merge keys: $mergedKeys)")) {
-            $result = Invoke-M365AdminRestMethod -Path $path -Method $method -Body $body -ErrorAction Stop
-            Clear-M365Cache -TenantId (Get-M365PortalTenantId)
+            Assert-M365PortalConnectionGeneration @writeContext
+            $result = Invoke-M365AdminRestMethod -Path $path -Method $method -Body $body -ExpectedConnection $writeContext -ErrorAction Stop
+            Clear-M365Cache -TenantId $writeContext.TenantId
 
             if ($PassThru) {
                 return Get-M365AdminCompanySetting -Name $Name -Force

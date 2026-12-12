@@ -133,4 +133,90 @@ Describe 'Public portal connection recovery' {
         $null = Set-M365AdminCopilotPinPolicy -Settings @{ CopilotPinningPolicy = 0 } -WhatIf:$DryRun -Confirm:$false
         Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Exactly -Times $Writes -ParameterFilter { $Method -eq 'Post' }
     }
+
+    It 'rejects a same-tenant reconnect during the <Setter> baseline' -ForEach @(
+        @{ Setter = 'Set-M365AdminAgentFrontierAccess'; Arguments = @{} }
+        @{ Setter = 'Set-M365AdminAppSetting'; Arguments = @{ Name = 'Bookings' } }
+        @{ Setter = 'Set-M365AdminCompanySetting'; Arguments = @{ Name = 'Theme' } }
+        @{ Setter = 'Set-M365AdminMicrosoft365GroupSetting'; Arguments = @{ Name = 'GuestAccess' } }
+        @{ Setter = 'Set-M365AdminPeopleSetting'; Arguments = @{ Name = 'Pronouns' } }
+        @{ Setter = 'Set-M365AdminSecuritySetting'; Arguments = @{ Name = 'SecurityDefaults' } }
+    ) {
+        Mock Get-M365AdminSettingsWriteBaseline -ModuleName M365Internals {
+            $null = Connect-M365Portal -WebSession $bob -SkipValidation
+            [pscustomobject]@{ Owner = 'alice' }
+        }
+        Mock Merge-M365AdminSettingsPayload -ModuleName M365Internals { throw 'Unexpected merge' }
+
+        { & $Setter @Arguments -Settings @{ Enabled = $true } -Confirm:$false -ErrorAction SilentlyContinue } |
+            Should -Throw '*connection changed*new invocation*'
+        Should -Invoke Merge-M365AdminSettingsPayload -ModuleName M365Internals -Exactly -Times 0
+        Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Exactly -Times 0
+    }
+
+    It 'refuses an alternate session for a guarded write without replacing the active session' {
+        $expected = InModuleScope M365Internals { Get-M365AdminSettingsWriteContext }
+        { Invoke-M365AdminRestMethod -Path '/admin/api/test' -Method Post -Body @{} -ExpectedConnection $expected -WebSession $bob } |
+            Should -Throw '*require the active*'
+        Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Exactly -Times 0
+        (Get-M365AdminCopilotPinPolicy -Raw).Owner | Should -Be 'alice@example.test'
+    }
+
+    It 'rejects tenant drift discovered only by the REST refresh' {
+        Mock Invoke-WebRequest -ModuleName M365Internals {
+            $WebSession.Cookies.Add([Net.Cookie]::new('s.UserTenantId', '22222222-2222-2222-2222-222222222222', '/', 'admin.cloud.microsoft'))
+            @{ Headers = @{ 'Content-Type' = 'application/json' }; Content = '{"Owner":"alice"}' }
+        }
+        Mock Clear-M365Cache -ModuleName M365Internals {}
+
+        { Set-M365AdminPeopleSetting -Name Pronouns -Settings @{ Enabled = $true } -PassThru -Confirm:$false } |
+            Should -Throw '*connection changed*new invocation*'
+        Should -Invoke Invoke-WebRequest -ModuleName M365Internals -Exactly -Times 1
+        Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Exactly -Times 0
+        Should -Invoke Clear-M365Cache -ModuleName M365Internals -Exactly -Times 0
+    }
+
+    It 'preserves nested baseline and overlay values through a healthy refresh and REST serialization' {
+        $nested = @{ Items = @('one') }
+        foreach ($i in 1..13) { $nested = @{ Child = $nested } }
+        $json = ConvertTo-Json -InputObject @{ Existing = $nested } -Depth 30
+        Mock Invoke-WebRequest -ModuleName M365Internals {
+            @{ Headers = @{ 'Content-Type' = 'application/json' }; Content = $json }
+        }
+        Mock Invoke-RestMethod -ModuleName M365Internals { $Body }
+
+        $wire = Set-M365AdminCompanySetting -Name Theme -Settings @{ Added = $nested } -Confirm:$false
+        $wire | Should -BeOfType [string]
+        $payload = ConvertFrom-Json -InputObject $wire
+        foreach ($key in 'Existing', 'Added') {
+            $value = $payload.$key
+            foreach ($i in 1..13) { $value = $value.Child }
+            $value.Items | Should -HaveCount 1
+            $value.Items[0] | Should -Be 'one'
+        }
+        Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Exactly -Times 1 -ParameterFilter { $Method -eq 'Put' }
+    }
+
+    It 'checks the generation again after serializing the final body' {
+        $value = [pscustomobject]@{}
+        $value | Add-Member -MemberType ScriptProperty -Name Owner -Value {
+            $null = Connect-M365Portal -WebSession $bob -SkipValidation
+            'alice'
+        }.GetNewClosure()
+
+        { Set-M365AdminCopilotPinPolicy -Settings @{ Added = $value } -Confirm:$false } |
+            Should -Throw '*connection changed*new invocation*'
+        Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Exactly -Times 0
+    }
+
+    It 'terminates on final JSON depth warnings before dispatch' {
+        $nested = @{ Leaf = 'keep' }
+        foreach ($i in 1..102) { $nested = @{ Child = $nested } }
+        Mock Clear-M365Cache -ModuleName M365Internals {}
+
+        { Set-M365AdminCopilotPinPolicy -Settings @{ Added = $nested } -Confirm:$false -WarningAction SilentlyContinue -ErrorAction SilentlyContinue } |
+            Should -Throw '*depth*'
+        Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Exactly -Times 0
+        Should -Invoke Clear-M365Cache -ModuleName M365Internals -Exactly -Times 0
+    }
 }

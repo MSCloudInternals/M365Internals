@@ -52,7 +52,8 @@
     )
 
     process {
-        $tenantId = Get-M365PortalTenantId
+        $writeContext = Get-M365AdminSettingsWriteContext
+        $tenantId = $writeContext.TenantId
         $path = switch ($Name) {
             'BaselineSecurityMode' { '/admin/api/identitysecurity/securitydefaults' }
             'BingDataCollection' { '/admin/api/settings/security/bingdatacollection' }
@@ -74,11 +75,13 @@
 
         $method = if ($Name -in @('BaselineSecurityMode', 'NamePronunciation', 'Pronouns', 'SecurityDefaults')) { 'Patch' } else { 'Post' }
         $currentSettings = Get-M365AdminSettingsWriteBaseline -Path $path
+        Assert-M365PortalConnectionGeneration @writeContext
         $body = Merge-M365AdminSettingsPayload -CurrentSettings $currentSettings -Settings $Settings
 
         if ($PSCmdlet.ShouldProcess("Security setting '$Name'", "$method $path")) {
-            $result = Invoke-M365AdminRestMethod -Path $path -Method $method -Body $body -ErrorAction Stop
-            Clear-M365Cache -TenantId (Get-M365PortalTenantId)
+            Assert-M365PortalConnectionGeneration @writeContext
+            $result = Invoke-M365AdminRestMethod -Path $path -Method $method -Body $body -ExpectedConnection $writeContext -ErrorAction Stop
+            Clear-M365Cache -TenantId $writeContext.TenantId
 
             if ($PassThru) {
                 return Get-M365AdminSecuritySetting -Name $Name -Force
