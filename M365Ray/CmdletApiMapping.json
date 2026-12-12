@@ -447,7 +447,10 @@
 	{
 		"Cmdlet": "Get-M365AdminGroup",
 		"ApiUri": "https://admin.cloud.microsoft/admin/api/groups/GetGroups",
-		"Method": "POST"
+		"Method": "POST",
+		"Parameters": {
+			"PageToken": "body.PageToken"
+		}
 	},
 	{
 		"Cmdlet": "Get-M365AdminGroup",
@@ -523,6 +526,7 @@
 	{
 		"Cmdlet": "Get-M365AdminSearchSetting",
 		"ApiUri": "https://admin.cloud.microsoft/admin/api/searchadminapi/firstrunexperience/get",
+		"Method": "POST",
 		"Parameters": {
 			"Name": "fixed:FirstRunExperience"
 		}
@@ -565,8 +569,11 @@
 	{
 		"Cmdlet": "Get-M365AdminSearchSetting",
 		"ApiUri": "https://admin.cloud.microsoft/admin/api/searchadminapi/Qnas",
+		"Method": "POST",
 		"Parameters": {
-			"Name": "fixed:Qnas"
+			"Name": "fixed:Qnas",
+			"QnasServiceType": "body.ServiceType",
+			"QnasFilter": "body.Filter"
 		}
 	},
 	{
@@ -835,6 +842,7 @@
 	{
 		"Cmdlet": "Get-M365AdminUserSetting",
 		"ApiUri": "https://admin.cloud.microsoft/admin/api/users/contextualalerts",
+		"Method": "POST",
 		"Parameters": {
 			"Name": "fixed:ContextualAlerts"
 		}
@@ -865,6 +873,7 @@
 	{
 		"Cmdlet": "Get-M365AdminUserSetting",
 		"ApiUri": "https://admin.cloud.microsoft/admin/api/Users/ListUsers",
+		"Method": "POST",
 		"Parameters": {
 			"Name": "fixed:ListUsers"
 		}
@@ -879,6 +888,7 @@
 	{
 		"Cmdlet": "Get-M365AdminUserSetting",
 		"ApiUri": "https://admin.cloud.microsoft/admin/api/users/getuserroles",
+		"Method": "POST",
 		"Parameters": {
 			"Name": "fixed:Roles"
 		}
@@ -900,8 +910,10 @@
 	{
 		"Cmdlet": "Get-M365AdminUserSetting",
 		"ApiUri": "https://admin.cloud.microsoft/admin/api/users/tokenWithExpiry",
+		"Method": "POST",
 		"Parameters": {
-			"Name": "fixed:TokenWithExpiry"
+			"Name": "fixed:TokenWithExpiry",
+			"TokenAudience": "form:TokenAudience"
 		}
 	},
 	{

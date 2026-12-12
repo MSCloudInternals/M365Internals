@@ -20,6 +20,10 @@ else { exit 1 }
 function Get-PortalContext {
     & $portalModule {
         param($Product)
+        if ($Product -ceq 'm365' -and (Get-Command Get-M365McpPortalContext -CommandType Function -ErrorAction Ignore)) {
+            return Get-M365McpPortalContext
+        }
+
         if ($Product -ceq 'purview') {
             $session = $script:purviewPortalSession
             $connection = $script:purviewPortalConnection
@@ -34,6 +38,7 @@ function Get-PortalContext {
             $cookieNames = @('sccauth')
         }
         else {
+            # The optional module path can still point to a checkout predating the adapter.
             $session = $script:m365PortalSession
             $connection = $script:m365PortalConnection
             $revision = $null
@@ -184,11 +189,25 @@ function Get-AuditHistory($Arguments) {
         $size = Get-Limit $Arguments 25
         $page = Get-PurviewAuditSearchResult -PageSize $size
     }
+    if ($page.HasMorePages -isnot [bool] -or $page.Records -isnot [array] -or $page.Records.Count -gt $size) {
+        throw 'response_invalid'
+    }
+    # The provider derives RecordCount from Records. The service's advisory
+    # CurrentPageResultCount can be zero on a nonempty page.
+    $reportedCount = $page.RecordCount
+    if ($null -ne $reportedCount -and
+        (($reportedCount -isnot [int] -and $reportedCount -isnot [long]) -or $reportedCount -ne $page.Records.Count)) {
+        throw 'response_invalid'
+    }
     $hasMore = $page.HasMorePages
     if ($hasMore -and ($page.ContinuationToken -isnot [string] -or [string]::IsNullOrWhiteSpace($page.ContinuationToken))) {
         throw 'response_invalid'
     }
-    $items = @($page.Records | Select-Object -First $size | ForEach-Object {
+    $items = @($page.Records | ForEach-Object {
+            if ($null -eq $_ -or ($_ -isnot [System.Collections.IDictionary] -and
+                    $_.GetType() -ne [System.Management.Automation.PSCustomObject])) {
+                throw 'response_invalid'
+            }
             @{
                 id = Get-Text ($_.jobId ?? $_.requestId ?? $_.id ?? $_.searchId) 128
                 name = Get-Text ($_.searchName ?? $_.name)
@@ -253,10 +272,14 @@ function Invoke-PortalRead([string]$Operation, $Arguments) {
             Assert-Keys $Arguments @('limit')
             $limit = Get-Limit $Arguments 50
             # Preserve empty and single-element JSON arrays before PowerShell can unwrap them.
-            $response = & $portalModule {
-                Invoke-M365PortalRequest -Path '/admin/api/Domains/List' -WebSession $script:m365PortalSession -SkipConnectionRefresh -SkipAutoHeal -RawResponse
+            $payload = & $portalModule {
+                if (Get-Command Get-M365McpDomainPayload -CommandType Function -ErrorAction Ignore) {
+                    return Get-M365McpDomainPayload
+                }
+                $response = Invoke-M365PortalRequest -Path '/admin/api/Domains/List' -WebSession $script:m365PortalSession -SkipConnectionRefresh -SkipAutoHeal -RawResponse
+                $legacyPayload = ConvertFrom-Json -InputObject $response.Content -NoEnumerate -Depth 20
+                return ,$legacyPayload
             }
-            $payload = ConvertFrom-Json -InputObject $response.Content -NoEnumerate -Depth 20
             $rows = if ($payload -is [array]) { ,$payload } elseif ($payload.Domains -is [array]) { ,$payload.Domains } elseif ($payload.value -is [array]) { ,$payload.value } else { throw 'response_invalid' }
             @{
                 items = @($rows | Select-Object -First $limit | ForEach-Object { @{name = Get-Text ($_.Name ?? $_.DomainName ?? $_.id) 253 } })
@@ -321,7 +344,12 @@ while ($null -ne ($line = [Console]::ReadLine())) {
         $response = @{ id = $id; ok = $true; data = $result }
     }
     catch {
-        $code = $_.Exception.Message
+        $code = if ($_.FullyQualifiedErrorId -like 'PurviewAuditSearchResponseInvalid*') {
+            'response_invalid'
+        }
+        else {
+            $_.Exception.Message
+        }
         if ($code -cnotin $errors) { $code = 'request_failed' }
         $response = @{ id = $id; ok = $false; error = $code }
     }
