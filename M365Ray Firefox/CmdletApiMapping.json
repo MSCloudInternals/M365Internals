@@ -571,7 +571,9 @@
 		"ApiUri": "https://admin.cloud.microsoft/admin/api/searchadminapi/Qnas",
 		"Method": "POST",
 		"Parameters": {
-			"Name": "fixed:Qnas"
+			"Name": "fixed:Qnas",
+			"QnasServiceType": "body.ServiceType",
+			"QnasFilter": "body.Filter"
 		}
 	},
 	{
@@ -910,7 +912,8 @@
 		"ApiUri": "https://admin.cloud.microsoft/admin/api/users/tokenWithExpiry",
 		"Method": "POST",
 		"Parameters": {
-			"Name": "fixed:TokenWithExpiry"
+			"Name": "fixed:TokenWithExpiry",
+			"TokenAudience": "form:TokenAudience"
 		}
 	},
 	{

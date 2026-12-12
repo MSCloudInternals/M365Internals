@@ -76,16 +76,13 @@ function processRequest(request) {
     const postData = new URL(request.request.url).protocol === 'https:'
         ? request.request.postData
         : undefined;
-    const { body, bodyAvailable, formContentType } = readRequestBody(postData, headers['content-type']);
 
     const requestData = {
         method: request.request.method,
         url: request.request.url,
         path: getDisplayPath(request.request.url),
         headers,
-        body,
-        bodyAvailable,
-        formContentType,
+        ...readRequestBody(postData, headers['content-type']),
         timestamp: new Date().toISOString(),
         routeParams: {}
     };
@@ -116,9 +113,9 @@ function readRequestBody(postData, contentTypeHeader) {
         }
 
         try {
-            return { body: JSON.parse(postData.text), bodyAvailable: true };
+            return { body: JSON.parse(postData.text), bodyAvailable: true, rawBody: postData.text, mediaType };
         } catch {
-            return { body: postData.text, bodyAvailable: true };
+            return { body: postData.text, bodyAvailable: true, mediaType };
         }
     }
 
@@ -144,6 +141,52 @@ function getDisplayPath(requestUrl) {
     return url.pathname + url.search;
 }
 
+// Keep these fixed payloads aligned with Get-M365AdminSearchSetting and Get-M365AdminUserSetting.
+const firstRunExperience = [
+    'SearchHomepageBannerFirstTime',
+    'SearchHomepageBannerReturning',
+    'SearchHomepageLearningFeedback',
+    'SearchHomepageAnalyticsFirstTime',
+    'SearchHomepageAnalyticsReturning'
+];
+const listUsers = {
+    ListAction: -1, SortDirection: 0, SortPropertyName: 'DisplayName', ListContext: null,
+    SearchText: '', SelectedView: null, SelectedViewType: null, ServerContext: null
+};
+
+function matchesSettingPost(name, { body, formContentType, mediaType }) {
+    if (name === 'fixed:TokenWithExpiry') {
+        // The cmdlet prepends "=" verbatim. Preserve encoding and reject additional fields.
+        return formContentType === 'application/x-www-form-urlencoded'
+            && typeof body === 'string' && /^=[^&]+$/.test(body);
+    }
+    if (formContentType || (mediaType && mediaType !== 'application/json')) {
+        return false;
+    }
+    if (name === 'fixed:FirstRunExperience') {
+        return Array.isArray(body) && body.length === firstRunExperience.length
+            && firstRunExperience.every((value, index) => body[index] === value);
+    }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        return false;
+    }
+
+    const count = Object.keys(body).length;
+    switch (name) {
+        case 'fixed:Qnas':
+            return count === 2 && typeof body.ServiceType === 'string' && body.ServiceType.length > 0
+                && typeof body.Filter === 'string' && body.Filter.length > 0;
+        case 'fixed:ContextualAlerts':
+            return count === 0;
+        case 'fixed:ListUsers':
+            return count === Object.keys(listUsers).length
+                && Object.entries(listUsers).every(([key, value]) => body[key] === value);
+        // Roles derives PrincipalId from the replay session, even for an empty capture.
+        default:
+            return false;
+    }
+}
+
 function findCmdletMatch(data) {
     const pathWithSearch = getDisplayPath(data.url);
     const bodyText = getBodyText(data.body);
@@ -162,6 +205,11 @@ function findCmdletMatch(data) {
         }
 
         if (Array.isArray(map.MatchBodyIncludes) && !map.MatchBodyIncludes.every((fragment) => bodyText.includes(fragment))) {
+            continue;
+        }
+
+        if (method === 'POST' && ['Get-M365AdminSearchSetting', 'Get-M365AdminUserSetting'].includes(map.Cmdlet)
+            && !matchesSettingPost(map.Parameters?.Name, data)) {
             continue;
         }
 
@@ -267,6 +315,10 @@ function resolveValue(data, sourcePath) {
 
     if (sourcePath.startsWith('fixed:')) {
         return normalizeScalarValue(sourcePath.substring(6));
+    }
+
+    if (sourcePath === 'form:TokenAudience') {
+        return data.body.slice(1);
     }
 
     if (sourcePath.startsWith('header:')) {
@@ -442,12 +494,14 @@ function generatePowerShellCode(data) {
         return lines.join('\n');
     }
 
-    if (data.body !== null && data.body !== undefined) {
-        lines.push('$Body = @\'');
-        lines.push(typeof data.body === 'string' ? data.body : JSON.stringify(data.body, null, 2));
-        lines.push('\'@');
-        const contentTypeArgument = data.formContentType === 'application/x-www-form-urlencoded'
-            ? " -ContentType 'application/x-www-form-urlencoded'"
+    // Preserve captured JSON spelling (including quoted scalars and null) when available.
+    const body = typeof data.rawBody === 'string' ? data.rawBody : data.body;
+    if (body !== null && body !== undefined) {
+        const text = typeof body === 'string' ? body : JSON.stringify(body, null, 2);
+        lines.push(`$Body = ${formatPowerShellValue(text)}`);
+        const contentType = data.formContentType || data.mediaType;
+        const contentTypeArgument = contentType && contentType !== 'application/json'
+            ? ` -ContentType ${formatPowerShellValue(contentType)}`
             : '';
         lines.push(`${commandPrefix}${contentTypeArgument} -Body $Body`);
     } else {

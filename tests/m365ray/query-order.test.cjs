@@ -1,3 +1,4 @@
+const { execFileSync } = require('node:child_process');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -61,22 +62,69 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
         }
     });
 
-    test(packageName + ' retains POST-backed read mappings', async () => {
+    test(packageName + ' preserves POST-backed read payloads', async () => {
         const panel = await loadPanel(packageName);
-        for (const [route, cmdlet, name] of [
-            ['/admin/api/searchadminapi/firstrunexperience/get', 'Get-M365AdminSearchSetting', 'FirstRunExperience'],
-            ['/admin/api/searchadminapi/Qnas', 'Get-M365AdminSearchSetting', 'Qnas'],
-            ['/admin/api/users/contextualalerts', 'Get-M365AdminUserSetting', 'ContextualAlerts'],
-            ['/admin/api/Users/ListUsers', 'Get-M365AdminUserSetting', 'ListUsers'],
-            ['/admin/api/users/getuserroles', 'Get-M365AdminUserSetting', 'Roles'],
-            ['/admin/api/users/tokenWithExpiry', 'Get-M365AdminUserSetting', 'TokenWithExpiry'],
+        const firstRun = ['SearchHomepageBannerFirstTime', 'SearchHomepageBannerReturning',
+            'SearchHomepageLearningFeedback', 'SearchHomepageAnalyticsFirstTime', 'SearchHomepageAnalyticsReturning'];
+        const list = { ListAction: -1, SortDirection: 0, SortPropertyName: 'DisplayName', ListContext: null,
+            SearchText: '', SelectedView: null, SelectedViewType: null, ServerContext: null };
+        const qnas = { ServiceType: '001', Filter: "Draft's" };
+        const form = 'application/x-www-form-urlencoded';
+        const audience = 'https%3A%2F%2Fexample.invalid%2F';
+        for (const [route, valid, expected, invalid, mimeType = 'application/json'] of [
+            ['searchadminapi/firstrunexperience/get', firstRun, "Get-M365AdminSearchSetting -Name 'FirstRunExperience'",
+                [[], firstRun.slice(1), [...firstRun].reverse()]],
+            ['searchadminapi/Qnas', qnas,
+                "Get-M365AdminSearchSetting -Name 'Qnas' -QnasServiceType '001' -QnasFilter 'Draft''s'",
+                [{}, { ...qnas, Extra: true }, { ...qnas, Filter: '' }, { ...qnas, ServiceType: 1 }]],
+            ['users/contextualalerts', {}, "Get-M365AdminUserSetting -Name 'ContextualAlerts'", [[], { id: 1 }]],
+            ['Users/ListUsers', list, "Get-M365AdminUserSetting -Name 'ListUsers'",
+                [{}, { ...list, SearchText: 'test' }, { ...list, Page: 1 }, { ...list, SortDirection: '0' }]],
+            ['users/getuserroles', undefined, undefined, [{}, { PrincipalId: 'other', UserSecurityGroups: [] }]],
+            ['users/tokenWithExpiry', '=' + audience, "Get-M365AdminUserSetting -Name 'TokenWithExpiry' -TokenAudience '" + audience + "'",
+                ['=', 'audience=x', '=x&y=z', '=x&=y'], form]
         ]) {
-            const url = 'https://admin.cloud.microsoft' + route;
-            const post = panel.findCmdletMatch({ url, method: 'POST' });
-            assert.equal(post.cmdlet, cmdlet, route);
-            assert.equal(post.parameters.Name, 'fixed:' + name, route);
+            const url = 'https://admin.cloud.microsoft/admin/api/' + route;
+            const request = (body, type = mimeType) => ({
+                url, method: 'POST', ...panel.readRequestBody({
+                    text: mimeType === form ? body : JSON.stringify(body), mimeType: type
+                })
+            });
+            if (expected) {
+                const data = request(valid);
+                const mapping = panel.findCmdletMatch(data);
+                assert.equal(panel.generatePowerShellCode({ ...data, ...mapping }).split('\n')[1], expected);
+                assert.equal(panel.findCmdletMatch(request(valid, 'text/plain')).cmdlet, fallback);
+            }
             assert.equal(panel.findCmdletMatch({ url, method: 'GET' }).cmdlet, fallback, route);
+            assert.equal(panel.findCmdletMatch({ url, method: 'POST' }).cmdlet, fallback, route);
+            for (const body of invalid) {
+                const data = request(body);
+                const mapping = panel.findCmdletMatch(data);
+                assert.equal(mapping.cmdlet, fallback, route);
+                assert.match(panel.generatePowerShellCode({ ...data, ...mapping }), / -Body \$Body$/);
+            }
         }
+    });
+
+    test(packageName + ' fallback bodies parse as one literal with exact contents', async () => {
+        const panel = await loadPanel(packageName);
+        const payload = "\r\n'@\nWrite-Output unexpected\n@'\n‘’‚‛ $($x) ` 😀\r\n";
+        const fixtures = [];
+        function add(data, expected) {
+            const script = panel.generatePowerShellCode({
+                url: literalUrl, method: 'POST', cmdlet: fallback, ...data
+            });
+            fixtures.push({ script, expected });
+        }
+        add({ body: payload }, payload);
+        const object = { [payload]: payload };
+        add({ body: object }, JSON.stringify(object, null, 2));
+        for (const text of ['', 'null', JSON.stringify(payload), '{"id":9007199254740993}', JSON.stringify(object)]) {
+            add(panel.readRequestBody({ text }), text);
+        }
+        execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-File', path.join(__dirname, 'assert-fallback.ps1')],
+            { stdio: 'inherit', env: { ...process.env, M365RAY_FIXTURES: JSON.stringify(fixtures) }, timeout: 10000 });
     });
 
     test(packageName + ' troubleshooting mapping', async (t) => {
