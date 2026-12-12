@@ -93,17 +93,109 @@ InModuleScope M365Internals {
             Should -Invoke Read-M365BrowserJsonConfigurationFile -Times 0 -Exactly
         }
 
-        It 'resets only the explicit literal directory' -Skip:$IsWindows {
+        It 'resets only the literal Chromium directory containing <ProfileName>' -Skip:$IsWindows -ForEach @(
+            @{ ProfileName = 'Default' }
+            @{ ProfileName = 'Profile 2' }
+            @{ ProfileName = 'M365Internals' }
+        ) {
             $literal = Join-Path $TestDrive 'profile[1]'
             $sibling = Join-Path $TestDrive 'profile1'
-            $null = [IO.Directory]::CreateDirectory($literal)
+            $null = [IO.Directory]::CreateDirectory((Join-Path $literal $ProfileName))
             $null = [IO.Directory]::CreateDirectory($sibling)
+            $outside = Join-Path $sibling 'preserve'
+            [IO.File]::WriteAllText($outside, 'offline')
+            $null = [IO.Directory]::CreateSymbolicLink((Join-Path $literal 'linked-directory'), $sibling)
+            [IO.File]::WriteAllText((Join-Path $literal 'Local State'), '{}')
+            [IO.File]::WriteAllText((Join-Path $literal "$ProfileName/Preferences"), '{}')
             $marker = Join-Path $literal 'marker'
             [IO.File]::WriteAllText($marker, 'offline')
-            Connect-M365Portal -SSO -BrowserPath $script:browserFile -ProfilePath $literal -ResetProfile -SkipValidation | Should -Be 'connected'
+            $output = Connect-M365Portal -SSO -BrowserPath $script:browserFile -ProfilePath $literal -ResetProfile -SkipValidation -Verbose *>&1
+            $output | Should -Contain 'connected'
+            ($output | Out-String) | Should -Not -Match ([regex]::Escape($literal))
             Test-Path -LiteralPath $marker | Should -BeFalse
             Test-Path -LiteralPath $literal -PathType Container | Should -BeTrue
-            Test-Path -LiteralPath $sibling | Should -BeTrue
+            Test-Path -LiteralPath $outside -PathType Leaf | Should -BeTrue
+        }
+
+        It 'accepts a missing or empty directory without deleting it' -Skip:$IsWindows {
+            Mock Remove-Item { throw 'Unexpected removal' }
+            $script:profileRoot = Join-Path $TestDrive 'empty'
+            foreach ($attempt in 1..2) {
+                Connect-M365PortalBySSO -BrowserPath $script:browserFile -ProfilePath $script:profileRoot -ResetProfile -SkipValidation | Should -Be 'connected'
+                Test-Path -LiteralPath $script:profileRoot -PathType Container | Should -BeTrue
+            }
+            Should -Invoke Remove-Item -Exactly -Times 0
+        }
+
+        It 'preserves an unrelated directory containing <Entry> and keeps its path private' -Skip:$IsWindows -ForEach @(
+            @{ Entry = '.git/config' }
+            @{ Entry = 'Local State' }
+            @{ Entry = 'Default/Preferences' }
+        ) {
+            $unrelated = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+            $marker = Join-Path $unrelated $Entry
+            $null = New-Item -Path $marker -ItemType File -Force
+            $output = & {
+                try {
+                    Connect-M365PortalBySSO -BrowserPath $script:browserFile -ProfilePath $unrelated -ResetProfile -Verbose
+                } catch {
+                    $_
+                }
+            } *>&1
+            @($output)[-1].FullyQualifiedErrorId | Should -BeLike 'M365SsoProfileResetFailed*'
+            ($output | Out-String) | Should -Not -Match ([regex]::Escape($unrelated))
+            Test-Path -LiteralPath $marker -PathType Leaf | Should -BeTrue
+            Should -Invoke Start-Process -Times 0 -Exactly
+        }
+
+        It 'rejects a symbolic link at <Link> even when the target looks like Chromium' -Skip:$IsWindows -ForEach @(
+            @{ Link = 'parent' }
+            @{ Link = 'root' }
+            @{ Link = 'Local State' }
+            @{ Link = 'Default' }
+            @{ Link = 'Default/Preferences' }
+        ) {
+            $fixture = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+            $parent = Join-Path $fixture 'unrelated'
+            $root = Join-Path $parent 'profile'
+            $null = New-Item -Path (Join-Path $root 'Default/Preferences') -ItemType File -Force
+            $null = New-Item -Path (Join-Path $root 'Local State') -ItemType File
+            $aliasPath = Join-Path $fixture 'alias'
+            $selected = $aliasPath
+            if ($Link -eq 'parent') {
+                $null = [IO.Directory]::CreateSymbolicLink($aliasPath, $parent)
+                $selected = Join-Path $aliasPath 'profile'
+            } elseif ($Link -eq 'root') {
+                $null = [IO.Directory]::CreateSymbolicLink($aliasPath, $root)
+            } else {
+                $selected = $root
+                $source = Join-Path $root $Link
+                Move-Item -LiteralPath $source -Destination $aliasPath
+                $null = New-Item -ItemType SymbolicLink -Path $source -Target $aliasPath -ErrorAction Stop
+            }
+            $failure = { Connect-M365Portal -SSO -BrowserPath $script:browserFile -ProfilePath $selected -ResetProfile } |
+                Should -Throw -ErrorId 'M365SsoProfileResetFailed*' -PassThru
+            $failure.Exception.Message | Should -Not -Match ([regex]::Escape($TestDrive))
+            Test-Path -LiteralPath (Join-Path $root 'Default/Preferences') | Should -BeTrue
+            Test-Path -LiteralPath (Join-Path $root 'Local State') | Should -BeTrue
+            Test-Path -LiteralPath $aliasPath | Should -BeTrue
+            Should -Invoke Start-Process -Times 0 -Exactly
+        }
+
+        It 'redacts filesystem exceptions during removal and creation' -Skip:$IsWindows {
+            $path = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+            $null = New-Item -Path (Join-Path $path 'Default/Preferences') -ItemType File -Force
+            $null = New-Item -Path (Join-Path $path 'Local State') -ItemType File
+            Mock Remove-Item { throw "Cannot remove $LiteralPath" }
+            $failure = { Connect-M365Portal -SSO -BrowserPath $script:browserFile -ProfilePath $path -ResetProfile } |
+                Should -Throw -ErrorId 'M365SsoProfileResetFailed*' -PassThru
+            $failure.Exception.Message | Should -Not -Match ([regex]::Escape($path))
+            Should -Invoke Remove-Item -Times 1 -Exactly
+            $file = Join-Path $path 'Local State'
+            $failure = { Connect-M365Portal -SSO -BrowserPath $script:browserFile -ProfilePath $file } |
+                Should -Throw -ExpectedMessage 'Cannot prepare the SSO profile*' -PassThru
+            $failure.Exception.Message | Should -Not -Match ([regex]::Escape($path))
+            Should -Invoke Start-Process -Times 0 -Exactly
         }
 
         It 'times out without disclosing the page or deleting the persistent profile' -Skip:$IsWindows {

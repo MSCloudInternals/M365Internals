@@ -17,6 +17,67 @@
     throw 'Connect-M365PortalBySSO is not supported on this operating system.'
 }
 
+function Reset-M365SsoProfileDirectory {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private helper called only for an explicit SSO profile reset.')]
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$ProfilePath
+    )
+
+    try {
+        $root = [IO.DirectoryInfo]::new($ProfilePath)
+        # A link anywhere in the path could redirect removal outside the selected tree.
+        for ($part = $root; $part; $part = $part.Parent) {
+            if ($null -ne $part.LinkTarget) {
+                throw [ArgumentException]::new()
+            }
+        }
+
+        if (-not $root.Exists) {
+            return
+        }
+
+        # Check Chromium's layout by metadata only. Never open browser state files.
+        $state = [IO.FileInfo]::new([IO.Path]::Combine($ProfilePath, 'Local State'))
+        $hasLocalState = $state.Exists -and $null -eq $state.LinkTarget
+        $namedProfile = Get-M365BrowserProfileDirectoryName
+        $empty = $true
+        $verified = $false
+        foreach ($candidate in $root.EnumerateFileSystemInfos()) {
+            $empty = $false
+            if (-not $hasLocalState) {
+                break
+            }
+            if ($candidate.Name -cne $namedProfile -and $candidate.Name -cnotmatch '^(Default|Profile [0-9]+)$') {
+                continue
+            }
+            if ($candidate -isnot [IO.DirectoryInfo] -or $null -ne $candidate.LinkTarget) {
+                continue
+            }
+            $preferences = [IO.FileInfo]::new([IO.Path]::Combine($candidate.FullName, 'Preferences'))
+            if ($preferences.Exists -and $null -eq $preferences.LinkTarget) {
+                $verified = $true
+                break
+            }
+        }
+        if ($empty) {
+            return
+        }
+        if (-not $verified) {
+            throw [ArgumentException]::new()
+        }
+        Remove-Item -LiteralPath $ProfilePath -Recurse -Force -ErrorAction Stop -Verbose:$false -Debug:$false
+    }
+    catch {
+        # Filesystem exceptions can contain the caller's full path.
+        throw [System.Management.Automation.ErrorRecord]::new(
+            [IO.IOException]::new('Cannot reset the SSO profile. Use an empty directory or a dedicated Chromium user data directory without symbolic links in its path.'),
+            'M365SsoProfileResetFailed', 'InvalidOperation', $null
+        )
+    }
+}
+
 function Resolve-M365SsoProfileConfiguration {
     [CmdletBinding()]
     param(
@@ -59,8 +120,8 @@ function Resolve-M365SsoProfileConfiguration {
         )
     }
 
-    if ($ResetProfile -and (Test-Path -LiteralPath $directory -PathType Container)) {
-        Remove-Item -LiteralPath $directory -Recurse -Force -ErrorAction Stop
+    if ($ResetProfile) {
+        Reset-M365SsoProfileDirectory -ProfilePath $directory
     }
 
     return [pscustomobject]@{
@@ -79,7 +140,11 @@ function Initialize-M365SsoProfile {
     )
 
     if (-not $IsWindows) {
-        $null = [IO.Directory]::CreateDirectory($ProfilePath, [IO.UnixFileMode]'UserRead,UserWrite,UserExecute')
+        try {
+            $null = [IO.Directory]::CreateDirectory($ProfilePath, [IO.UnixFileMode]'UserRead,UserWrite,UserExecute')
+        } catch {
+            throw 'Cannot prepare the SSO profile. Use a writable dedicated filesystem directory.'
+        }
         return
     }
 
