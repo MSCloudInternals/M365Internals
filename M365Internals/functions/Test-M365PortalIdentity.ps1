@@ -82,7 +82,8 @@
         $shell = Invoke-M365PortalRequest -Path '/admin/api/coordinatedbootstrap/shellinfo' @portalRequest
         if ($shell.shellInfo.navBarJson -is [string]) {
             $navigation = ConvertFrom-Json -InputObject $shell.shellInfo.navBarJson -NoEnumerate -Depth 30 -ErrorAction Stop
-            if ($navigation -is [pscustomobject] -and $navigation.ClientData -is [string]) {
+            if ($navigation.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject] -and
+                $navigation.ClientData -is [string]) {
                 $shellClient = ConvertFrom-Json -InputObject $navigation.ClientData -NoEnumerate -Depth 30 -ErrorAction Stop
             }
         }
@@ -90,7 +91,7 @@
     catch { Assert-ActiveSession }
 
     Assert-ActiveSession
-    if ($shellClient -isnot [pscustomobject]) {
+    if ($shellClient.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject]) {
         return [pscustomobject]$verdicts
     }
     $shellPrincipal = [guid]::Empty

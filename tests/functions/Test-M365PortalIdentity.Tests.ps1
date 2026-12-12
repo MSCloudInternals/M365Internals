@@ -99,5 +99,36 @@
                 else { Remove-Variable -Name client -Scope Global }
             }
         }
+
+        It 'rejects array-shaped <Part> evidence' -ForEach @(
+            @{ Part = 'navigation' }
+            @{ Part = 'client' }
+        ) {
+            $clientData = @{
+                UID = $script:identityFixtureShellPrincipal
+                TID = $script:identityFixtureShellTenant
+                UPN = $script:identityFixtureShellUpn
+            }
+            $clientJson = if ($Part -eq 'client') {
+                ConvertTo-Json -InputObject @($clientData) -Compress
+            }
+            else {
+                ConvertTo-Json -InputObject $clientData -Compress
+            }
+            $navigation = @{ ClientData = $clientJson }
+            $script:identityFixtureShellResponse = if ($Part -eq 'navigation') {
+                ConvertTo-Json -InputObject @($navigation) -Compress
+            }
+            else {
+                ConvertTo-Json -InputObject $navigation -Compress
+            }
+            Mock Invoke-M365PortalRequest {
+                [pscustomobject]@{ shellInfo = [pscustomobject]@{ navBarJson = $script:identityFixtureShellResponse } }
+            } -ParameterFilter { $Path -eq '/admin/api/coordinatedbootstrap/shellinfo' }
+
+            $status = Test-M365PortalIdentity -ExpectedPrincipalId $script:identityFixtureShellPrincipal -ExpectedTenantId $script:identityFixtureShellTenant
+            $status.AccountVerification | Should -BeExactly 'Unknown'
+            $status.ResourceTenantVerification | Should -BeExactly 'Unknown'
+        }
     }
 }
