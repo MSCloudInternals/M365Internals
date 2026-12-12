@@ -27,9 +27,9 @@ function ConvertTo-PortalSurfaceOrderedData {
         $otherTenant = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
 
         function Invoke-FixtureCapture {
-            param($TenantId, $Plans, $Paths, $Prefix = '/admin/', $SnapshotPath)
+            param($TenantId, $Plans, $Paths, $Prefix = '/admin/', $SnapshotPath, [switch]$OmitPlanMetadata)
 
-            @{
+            $capture = @{
                 tenantId = $TenantId
                 planIds = $Plans
                 trackedPrefixes = @($Prefix)
@@ -39,7 +39,9 @@ function ConvertTo-PortalSurfaceOrderedData {
                     uniqueObservedRequestCount = @($Paths).Count
                     observedRequests = @($Paths | ForEach-Object { @{ method = 'GET'; path = $_ } })
                 })
-            } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $output
+            }
+            if ($OmitPlanMetadata) { $capture.Remove('planIds') }
+            $capture | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $output
             $parameters = @{ OutputPath = $output; DiffPath = $diff }
             if ($SnapshotPath) { $parameters.SnapshotPath = $SnapshotPath }
             & $runner @parameters
@@ -67,5 +69,32 @@ function ConvertTo-PortalSurfaceOrderedData {
         $diffResult.Status | Should -Be 'IncomparableSnapshots'
         $diffResult.AddedRequests | Should -BeNullOrEmpty
         $diffResult.RemovedRequests | Should -BeNullOrEmpty
+    }
+
+    It 'migrates a legacy baseline even when the first new capture has a different scope' {
+        $plans = @('settings-browser')
+        $null = Invoke-FixtureCapture $tenant $plans @('/admin/legacy')
+        $artifacts = Join-Path $root 'TestResults/Artifacts'
+        $latest = Join-Path $artifacts 'portal-surface-discovery-snapshot.json'
+        $legacy = Get-Content -LiteralPath $latest -Raw | ConvertFrom-Json
+        $legacy.PlanIds = 'settings-browser'
+        $legacy | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $latest
+        Remove-Item (Join-Path $artifacts 'portal-surface-discovery-baselines') -Recurse -Force
+
+        (Invoke-FixtureCapture $otherTenant $plans @('/admin/other')).Status | Should -Be 'InitialSnapshot'
+        $diffResult = Invoke-FixtureCapture $tenant $plans @('/admin/latest')
+        $diffResult.Status | Should -Be 'Compared'
+        $diffResult.RemovedRequests.Path | Should -Be '/admin/legacy'
+    }
+
+    It 'compares all-plans captures and excludes captures with missing plan metadata' {
+        $null = Invoke-FixtureCapture $tenant @() @('/admin/all-plans')
+        $unknown = Invoke-FixtureCapture $tenant @() @('/admin/unknown') -OmitPlanMetadata
+        $unknown.Status | Should -Be 'IncomparableSnapshots'
+        $unknown.RemovedRequests | Should -BeNullOrEmpty
+
+        $diffResult = Invoke-FixtureCapture $tenant @() @('/admin/latest')
+        $diffResult.Status | Should -Be 'Compared'
+        $diffResult.RemovedRequests.Path | Should -Be '/admin/all-plans'
     }
 }

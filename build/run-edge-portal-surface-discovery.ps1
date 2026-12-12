@@ -101,7 +101,7 @@ function ConvertTo-PortalSurfaceDiscoverySnapshot {
         SnapshotTakenAt = (Get-Date).ToUniversalTime().ToString('o')
         SourceDiscoveredAt = [string]$DiscoveryResult.discoveredAt
         TenantId = [string]$DiscoveryResult.tenantId
-        PlanIds = if ($DiscoveryResult.PSObject.Properties.Name -contains 'planIds') { [string[]]@($DiscoveryResult.planIds) } else { @() }
+        PlanIds = $DiscoveryResult.planIds
         TrackedPrefixes = if ($DiscoveryResult.PSObject.Properties.Name -contains 'trackedPrefixes') { [string[]]@($DiscoveryResult.trackedPrefixes) } else { @() }
         RouteSummaries = @($routeSummaries.ToArray() | Sort-Object Name)
         ObservedRequests = $sortedObservedRequests
@@ -112,10 +112,15 @@ function Get-PortalSurfaceDiscoveryScopeKey {
     param($Snapshot)
 
     $tenant = [guid]::Empty
+    # A declared empty plan list selects all plans. A missing list is unknown.
+    # Older snapshots can store a single plan ID as a scalar.
+    if ($null -eq $Snapshot.PlanIds) {
+        return
+    }
     $plans = @($Snapshot.PlanIds | ForEach-Object { ([string]$_).Trim().ToLowerInvariant() } |
         Where-Object { $_ } | Sort-Object -Unique)
     if (-not [guid]::TryParse([string]$Snapshot.TenantId, [ref]$tenant) -or
-        $tenant -eq [guid]::Empty -or $plans.Count -eq 0) {
+        $tenant -eq [guid]::Empty -or ($plans.Count -eq 0 -and @($Snapshot.PlanIds).Count -ne 0)) {
         return
     }
 
@@ -287,8 +292,22 @@ try {
     $discoveryResult = Get-Content -Path $OutputPath -Raw | ConvertFrom-Json -Depth 100
     $snapshot = ConvertTo-PortalSurfaceDiscoverySnapshot -DiscoveryResult $discoveryResult
     $scope = Get-PortalSurfaceDiscoveryScopeKey -Snapshot $snapshot
+    if ($useScopedBaseline) {
+        $baselineDirectory = Join-Path $artifactRoot 'portal-surface-discovery-baselines'
+        if (Test-Path -LiteralPath $SnapshotPath) {
+            $legacySnapshot = Get-Content -LiteralPath $SnapshotPath -Raw | ConvertFrom-Json -Depth 100
+            $legacyScope = Get-PortalSurfaceDiscoveryScopeKey -Snapshot $legacySnapshot
+            if ($legacyScope) {
+                $legacyPath = Join-Path $baselineDirectory "$legacyScope.json"
+                if (-not (Test-Path -LiteralPath $legacyPath)) {
+                    Write-JsonArtifact -Path $legacyPath -InputObject $legacySnapshot
+                }
+            }
+        }
+    }
+
     $baselinePath = if ($useScopedBaseline -and $scope) {
-        Join-Path (Join-Path $artifactRoot 'portal-surface-discovery-baselines') "$scope.json"
+        Join-Path $baselineDirectory "$scope.json"
     }
     else {
         $SnapshotPath
@@ -296,12 +315,6 @@ try {
 
     $previousSnapshot = if (Test-Path -LiteralPath $baselinePath) {
         Get-Content -LiteralPath $baselinePath -Raw | ConvertFrom-Json -Depth 100
-    }
-    elseif ($useScopedBaseline -and $scope -and (Test-Path -LiteralPath $SnapshotPath)) {
-        $legacySnapshot = Get-Content -LiteralPath $SnapshotPath -Raw | ConvertFrom-Json -Depth 100
-        if ($scope -ceq (Get-PortalSurfaceDiscoveryScopeKey -Snapshot $legacySnapshot)) {
-            $legacySnapshot
-        }
     }
     $diff = Compare-PortalSurfaceDiscoverySnapshots -CurrentSnapshot $snapshot -PreviousSnapshot $previousSnapshot
 
