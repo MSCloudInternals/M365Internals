@@ -58,6 +58,13 @@ test('lists schemas without importing modules or starting sign-in', async (t) =>
   });
 });
 
+for (const mode of ['browser', 'sso']) {
+  test(`connects with the unified M365 ${mode} selector`, async (t) => {
+    const client = await start(t, { MSCI_M365_MODULE: fixture, MSCI_M365_AUTH: mode });
+    assert.deepEqual((await call(client, 'm365_connect')).structuredContent, verified);
+  });
+}
+
 test('isolates services, opaque cursors, failed reconnects and session drift over stdio', async (t) => {
   const temp = await mkdtemp(join(tmpdir(), 'msci-mcp-test-'));
   t.after(() => rm(temp, { recursive: true, force: true }));

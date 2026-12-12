@@ -1,7 +1,7 @@
 ﻿function Connect-M365PortalBySoftwarePasskey {
     <#
     .SYNOPSIS
-        Connects to the Microsoft 365 admin portal by using a software passkey.
+        Compatibility wrapper for Connect-M365Portal -Passkey -KeyFilePath.
 
     .DESCRIPTION
         This is a convenience wrapper around Connect-M365Portal for the native Entra FIDO
@@ -65,22 +65,6 @@
     )
 
     process {
-        $connectParams = @{
-            KeyFilePath        = $KeyFilePath
-            KeyVaultApiVersion = $KeyVaultApiVersion
-            UserAgent          = $UserAgent
-            SkipValidation     = $SkipValidation
-        }
-        if ($TenantId) {
-            $connectParams.TenantId = $TenantId
-        }
-        if ($KeyVaultTenantId) {
-            $connectParams.KeyVaultTenantId = $KeyVaultTenantId
-        }
-        if ($KeyVaultClientId) {
-            $connectParams.KeyVaultClientId = $KeyVaultClientId
-        }
-
-        Connect-M365Portal @connectParams
+        Connect-M365Portal -Passkey @PSBoundParameters
     }
 }

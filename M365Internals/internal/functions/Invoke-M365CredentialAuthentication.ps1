@@ -202,23 +202,22 @@ function Resolve-M365AuthAbsoluteUri {
 function Get-M365BestEstsCookieValue {
     param(
         [Parameter(Mandatory)]
-        [Microsoft.PowerShell.Commands.WebRequestSession]$Session
+        [Microsoft.PowerShell.Commands.WebRequestSession]$Session,
+
+        [string[]]$ExcludeValue
     )
 
-    $allCookies = @($Session.Cookies.GetCookies('https://login.microsoftonline.com'))
-    $estsCookies = @($allCookies | Where-Object Name -Like 'ESTS*')
-    if (-not $estsCookies) {
-        return $null
+    $cookie = $Session.Cookies.GetCookies('https://login.microsoftonline.com/') |
+        Where-Object {
+            $_.Name -in 'ESTSAUTH', 'ESTSAUTHPERSISTENT', 'ESTSAUTHLIGHT' -and
+                -not [string]::IsNullOrWhiteSpace($_.Value) -and $ExcludeValue -cnotcontains $_.Value
+        } |
+        Sort-Object { $_.Value.Length } -Descending |
+        Select-Object -First 1
+
+    if ($cookie) {
+        return $cookie.Value
     }
-
-    $bestCookie = @(
-        $allCookies | Where-Object Name -EQ 'ESTSAUTH'
-        $allCookies | Where-Object Name -EQ 'ESTSAUTHPERSISTENT'
-        $allCookies | Where-Object Name -EQ 'ESTSAUTHLIGHT'
-        $estsCookies
-    ) | Where-Object { $_ } | Sort-Object { $_.Value.Length } -Descending | Select-Object -First 1
-
-    return $bestCookie.Value
 }
 
 function ConvertTo-M365FormUrlEncodedBody {
@@ -526,7 +525,7 @@ function Invoke-M365CredentialAuthentication {
         /authorize endpoint, handles MFA challenges via the SAS (Server Authentication State) endpoints,
         and processes interrupt pages (KMSI, CMSI, ConvergedSignIn).
 
-        This is an internal function used by Connect-M365PortalByCredential.
+        This is an internal function used by Connect-M365Portal -Credential.
 
         Supported MFA methods:
           - PhoneAppOTP: Authenticator app TOTP code (computed automatically from -TotpSecret)
@@ -610,6 +609,7 @@ function Invoke-M365CredentialAuthentication {
 
     #region Submit credentials (type=11 = password)
     Write-Host "Submitting credentials for $Username..."
+    $preSubmissionCookieValues = @($session.Cookies.GetAllCookies() | ForEach-Object Value)
     $passwordHandle = [IntPtr]::Zero
     $plainPassword = $null
 
@@ -644,6 +644,18 @@ function Invoke-M365CredentialAuthentication {
     $credOutcome = Resolve-M365AuthenticationResponse -Response $credResponse -Session $session
     $authState = $credOutcome.AuthState
     if (-not $authState) {
+        $statusCode = [int]$credOutcome.Response.StatusCode
+        $terminalCookie = Get-M365BestEstsCookieValue -Session $session -ExcludeValue $preSubmissionCookieValues
+        if ($statusCode -ge 200 -and $statusCode -lt 300 -and $terminalCookie) {
+            # The portal bootstrap reuses the session, so do not forward older auth cookies alongside the new one.
+            foreach ($cookie in $session.Cookies.GetAllCookies()) {
+                if ($cookie.Name -in 'ESTSAUTH', 'ESTSAUTHPERSISTENT', 'ESTSAUTHLIGHT' -and
+                    $preSubmissionCookieValues -ccontains $cookie.Value) {
+                    $cookie.Expired = $true
+                }
+            }
+            return New-M365EstsAuthenticationResult -WebSession $session -EstsAuthCookieValue $terminalCookie
+        }
         throw "Unexpected response after credential submission."
     }
 
@@ -676,7 +688,7 @@ function Invoke-M365CredentialAuthentication {
         if (-not $supportedMethods) {
             $offeredMethods = @($authState.arrUserProofs | ForEach-Object authMethodId | Sort-Object -Unique)
             $offeredMethodsText = if ($offeredMethods) { $offeredMethods -join ', ' } else { 'none returned by service' }
-            throw "No supported inline MFA methods were offered for this sign-in. Offered methods: $offeredMethodsText. Use Connect-M365PortalBySoftwarePasskey for passkey-based methods."
+            throw "No supported inline MFA methods were offered for this sign-in. Offered methods: $offeredMethodsText. Use Connect-M365Portal -Passkey -KeyFilePath for passkey-based methods."
         }
 
         $selectedMethod = Select-M365MfaMethod -SupportedMethods $supportedMethods -PreferredMethod $MfaMethod -TotpSecret $TotpSecret
@@ -897,23 +909,13 @@ function Invoke-M365CredentialAuthentication {
     #endregion
 
     #region Verify and return ESTSAUTH cookie
-    $allCookies = $session.Cookies.GetCookies("https://login.microsoftonline.com")
-    Write-Verbose "Cookies present: $($allCookies.Name -join ', ')"
-
-    $estsCookies = $allCookies | Where-Object Name -Like "ESTS*"
-    if (-not $estsCookies) {
+    $bestCookie = Get-M365BestEstsCookieValue -Session $session
+    if (-not $bestCookie) {
         throw "Authentication flow completed but no ESTS authentication cookie was obtained. Verify username, password, and MFA configuration."
     }
 
-    # Pick the longest cookie (ESTSAUTHPERSISTENT is preferred when available)
-    $bestCookie = @(
-        $allCookies | Where-Object Name -EQ "ESTSAUTH"
-        $allCookies | Where-Object Name -EQ "ESTSAUTHPERSISTENT"
-        $allCookies | Where-Object Name -EQ "ESTSAUTHLIGHT"
-    ) | Where-Object { $_ } | Sort-Object { $_.Value.Length } -Descending | Select-Object -First 1
-
     Write-Verbose 'Obtained an ESTS authentication cookie.'
-    return New-M365EstsAuthenticationResult -WebSession $session -EstsAuthCookieValue $bestCookie.Value
+    return New-M365EstsAuthenticationResult -WebSession $session -EstsAuthCookieValue $bestCookie
     #endregion
 }
 
