@@ -1,4 +1,4 @@
-function Get-M365McpPortalContext {
+﻿function Get-M365McpPortalContext {
     if ($null -eq $script:m365PortalSession -or $null -eq $script:m365PortalConnection) {
         return
     }
