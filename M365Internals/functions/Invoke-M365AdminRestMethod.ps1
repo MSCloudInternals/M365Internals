@@ -82,16 +82,6 @@
     )
 
     begin {
-        function Test-ConflictingTenantCookie {
-            param([System.Net.Cookie]$Cookie)
-
-            $cookieTenant = [guid]::Empty
-            return $Cookie.Name -eq 's.UserTenantId' -and
-                [guid]::TryParseExact(($Cookie.Value -replace '^"([^"]*)"$', '$1'), 'D', [ref]$cookieTenant) -and
-                $cookieTenant -ne [guid]::Empty -and
-                $cookieTenant.ToString('D') -ne $expectedTenantId
-        }
-
         function Get-CookieState {
             param([System.Net.CookieContainer]$Jar)
 
@@ -122,13 +112,11 @@
             $after = Get-CookieState -Jar $writeSession.Cookies
             $changedKeys = @($before.Keys) + @($after.Keys | Where-Object { -not $before.ContainsKey($_) })
             $changedKeys = @($changedKeys | Where-Object { $before[$_].Stamp -cne $after[$_].Stamp })
-            foreach ($cookie in $sourceCookies.GetCookies([uri]$requestUri)) {
-                if (Test-ConflictingTenantCookie -Cookie $cookie) {
-                    return
-                }
+            if (Test-M365PortalRequestTenantConflict -CookieContainer $sourceCookies -Uri $requestUri -TenantId $expectedTenantId) {
+                return
             }
             foreach ($key in $changedKeys) {
-                if ($after.ContainsKey($key) -and (Test-ConflictingTenantCookie -Cookie $after[$key].Cookie)) {
+                if ($after.ContainsKey($key) -and (Test-M365PortalTenantCookieConflict -Cookie $after[$key].Cookie -TenantId $expectedTenantId)) {
                     return
                 }
             }
@@ -258,11 +246,8 @@
                         throw 'Guarded settings writes cannot include an explicit Cookie header.'
                     }
                     $before = Get-CookieState -Jar $writeSession.Cookies
-                    foreach ($cookie in $writeSession.Cookies.GetCookies([uri]$invokeParams.Uri)) {
-                        # Missing and opaque tenant cookies are valid in sessions identified by bootstrap.
-                        if (Test-ConflictingTenantCookie -Cookie $cookie) {
-                            throw 'The Microsoft 365 admin portal connection changed. A request tenant cookie conflicts with the settings baseline. Start a new invocation before updating settings.'
-                        }
+                    if (Test-M365PortalRequestTenantConflict -CookieContainer $writeSession.Cookies -Uri $invokeParams.Uri -TenantId $expectedTenantId) {
+                        throw 'The Microsoft 365 admin portal connection changed. A request tenant cookie conflicts with the settings baseline. Start a new invocation before updating settings.'
                     }
                 }
                 try {
@@ -320,7 +305,10 @@
                 catch {
                     Write-Verbose 'The write succeeded, but its response cookies could not be applied to the active session.'
                 }
-                return $result
+                if ($null -ne $result) {
+                    $PSCmdlet.WriteObject($result, $false)
+                }
+                return
             }
         }
         finally {

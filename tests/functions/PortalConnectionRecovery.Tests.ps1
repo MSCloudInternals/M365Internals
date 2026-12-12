@@ -347,6 +347,64 @@ Describe 'Public portal connection recovery' {
         Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Exactly -Times 1
     }
 
+    It 'returns the confirmed singleton array and skips PassThru after drift at <CookiePath>' -ForEach @(
+        @{ CookiePath = '/' }
+        @{ CookiePath = '/admin/api/settings/company/copilotpolicy/pin' }
+    ) {
+        Mock Invoke-RestMethod -ModuleName M365Internals -ParameterFilter { $Method -eq 'Post' } {
+            $alice.Cookies.Add([Net.Cookie]::new('s.UserTenantId', '"22222222-2222-2222-2222-222222222222"', $CookiePath, 'admin.cloud.microsoft'))
+            ,@([pscustomobject]@{ Success = $true })
+        }
+
+        $result = Set-M365AdminCopilotPinPolicy -Settings @{ CopilotPinningPolicy = 0 } -PassThru -Confirm:$false
+        ($result -is [array]) | Should -BeTrue
+        $result | Should -HaveCount 1
+        $result[0].Success | Should -BeTrue
+        Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Exactly -Times 1
+        Should -Invoke Invoke-WebRequest -ModuleName M365Internals -Exactly -Times 1
+    }
+
+    It 'preserves a singleton array from guarded REST transport' {
+        Mock Invoke-RestMethod -ModuleName M365Internals -ParameterFilter { $Method -eq 'Post' } {
+            ,@([pscustomobject]@{ Success = $true })
+        }
+        $expected = InModuleScope M365Internals { Get-M365AdminSettingsWriteContext }
+
+        $result = Invoke-M365AdminRestMethod -Path '/admin/api/test' -Method Post -Body @{} -ExpectedConnection $expected
+        ($result -is [array]) | Should -BeTrue
+        $result | Should -HaveCount 1
+        $result[0].Success | Should -BeTrue
+    }
+
+    It 'keeps PassThru when tenant drift is outside the readback cookie scope' {
+        Mock Invoke-RestMethod -ModuleName M365Internals -ParameterFilter { $Method -eq 'Post' } {
+            $alice.Cookies.Add([Net.Cookie]::new('s.UserTenantId', '"22222222-2222-2222-2222-222222222222"', '/elsewhere', 'admin.cloud.microsoft'))
+            @{ Success = $true }
+        }
+
+        $result = Set-M365AdminCopilotPinPolicy -Settings @{ CopilotPinningPolicy = 0 } -PassThru -Confirm:$false
+        $result.Owner | Should -Be 'alice@example.test'
+        Should -Invoke Invoke-WebRequest -ModuleName M365Internals -Exactly -Times 2
+    }
+
+    It 'skips connector PassThru after drift scoped to the connector inventory endpoint' {
+        Mock Get-M365AdminCopilotConnector -ModuleName M365Internals {
+            @{ connections = @(@{ connectionId = 'c1'; connectionName = 'Alice Connector' }) }
+        }
+        Mock Get-M365AdminSettingsWriteBaseline -ModuleName M365Internals {
+            @{ LogicalId = 'all'; Payload = '{"Entities":[]}' }
+        }
+        Mock Invoke-RestMethod -ModuleName M365Internals -ParameterFilter { $Method -eq 'Post' } {
+            $alice.Cookies.Add([Net.Cookie]::new('s.UserTenantId', '22222222-2222-2222-2222-222222222222', '/fd/mssearchconnectors', 'admin.cloud.microsoft'))
+            @{ Success = $true }
+        }
+
+        $result = Set-M365AdminCopilotConnector -ConnectionId c1 -Enabled $false -PassThru -Confirm:$false
+        $result.Success | Should -BeTrue
+        Should -Invoke Get-M365AdminCopilotConnector -ModuleName M365Internals -Exactly -Times 1
+        Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Exactly -Times 1
+    }
+
     It 'terminates on final JSON depth warnings before dispatch' {
         $nested = @{ Leaf = 'keep' }
         foreach ($i in 1..102) { $nested = @{ Child = $nested } }

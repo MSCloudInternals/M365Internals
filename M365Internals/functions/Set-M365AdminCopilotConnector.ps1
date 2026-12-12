@@ -104,7 +104,7 @@
         }
 
         function Get-ParsedGallerySettingsPayload {
-            $settingsRecord = Get-M365AdminSettingsWriteBaseline -Path "/fd/ssms/api/v1.0/'MSS'/Collection('VT')/Settings(Path='',LogicalId='all')"
+            $settingsRecord = Get-M365AdminSettingsWriteBaseline -Path (Get-M365AdminCopilotConnectorPath -Name GallerySettings)
             if (($settingsRecord.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject] -and $settingsRecord -isnot [System.Collections.IDictionary]) -or
                 $settingsRecord.PSObject.TypeNames -contains 'M365Admin.UnavailableResult' -or
                 $settingsRecord.Payload -isnot [string] -or [string]::IsNullOrWhiteSpace($settingsRecord.Payload)) {
@@ -263,8 +263,12 @@
         $currentPayloadJson = ConvertTo-Json -InputObject $galleryPayload -Depth 50 -Compress -WarningAction Stop -ErrorAction Stop
         $updatedPayload = Get-UpdatedConnectorGallerySettingsPayload -GalleryPayload $galleryPayload -TargetConnectionId ([string]$targetConnector.connectionId) -DesiredEnabledState $Enabled
         $updatedPayloadJson = ConvertTo-Json -InputObject $updatedPayload -Depth 50 -Compress -WarningAction Stop -ErrorAction Stop
+        $readbackPaths = if ($PassThru) {
+            Get-M365AdminCopilotConnectorPath -Name Connections
+            Get-M365AdminCopilotConnectorPath -Name GallerySettings
+        }
         if ($currentPayloadJson -eq $updatedPayloadJson) {
-            if ($PassThru) {
+            if ($PassThru -and (Test-M365PortalConnectionGeneration @writeContext -RequestPath $readbackPaths)) {
                 return Get-RefreshedConnectorRecord -TargetConnectionId ([string]$targetConnector.connectionId)
             }
 
@@ -285,11 +289,13 @@
             $result = Invoke-M365AdminRestMethod -Path $path -Method Post -Body $writeBody -ExpectedConnection $writeContext -ErrorAction Stop
             Clear-M365Cache -TenantId $writeContext.TenantId
 
-            if ($PassThru -and (Test-M365PortalConnectionGeneration @writeContext)) {
+            if ($PassThru -and (Test-M365PortalConnectionGeneration @writeContext -RequestPath (@($path) + $readbackPaths))) {
                 return Get-RefreshedConnectorRecord -TargetConnectionId ([string]$targetConnector.connectionId)
             }
 
-            return $result
+            if ($null -ne $result) {
+                $PSCmdlet.WriteObject($result, $false)
+            }
         }
     }
 }
