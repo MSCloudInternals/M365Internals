@@ -354,7 +354,10 @@
                 StatusCode = [int]$shellInfoResponse.StatusCode
             })
 
-            $shellInfoContent = $shellInfoResponse.Content
+            # Match Invoke-M365PortalRequest's JSON handling when seeding the cache.
+            if ($shellInfoResponse.Headers -and $shellInfoResponse.Headers['Content-Type'] -match 'json') {
+                $shellInfoContent = $shellInfoResponse.Content
+            }
         }
         catch {
             $validationResults.Add([pscustomobject]@{

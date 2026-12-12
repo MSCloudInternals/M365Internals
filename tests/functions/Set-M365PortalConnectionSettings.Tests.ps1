@@ -136,6 +136,26 @@
             Should -Invoke Invoke-WebRequest -Times 2 -Exactly -ParameterFilter { $Uri -like '*/shellinfo' }
         }
 
+        It 'skips bootstrap caching for JSON served as text/plain and preserves text on cached and forced reads' {
+            $session = & $script:newTestPortalWebSession
+            Mock Invoke-WebRequest {
+                [pscustomobject]@{
+                    StatusCode = 200
+                    Content = '{"shellInfo":{"name":"test"}}'
+                    Headers = @{ 'Content-Type' = 'text/plain; charset=utf-8' }
+                }
+            }
+
+            $null = Connect-M365Portal -WebSession $session
+            Get-M365Cache -CacheKey 'ShellInfo' | Should -BeNullOrEmpty
+            $fresh = Get-M365AdminShellInfo -Raw
+            $fresh | Should -BeExactly '{"shellInfo":{"name":"test"}}'
+            Get-M365AdminShellInfo -Raw | Should -BeExactly $fresh
+            Should -Invoke Invoke-WebRequest -Times 2 -Exactly -ParameterFilter { $Uri -like '*/shellinfo' }
+            Get-M365AdminShellInfo -Force -Raw | Should -BeExactly $fresh
+            Should -Invoke Invoke-WebRequest -Times 3 -Exactly -ParameterFilter { $Uri -like '*/shellinfo' }
+        }
+
         It 'returns a successful connection with safe optional probe failure details' {
             $session = & $script:newTestPortalWebSession
 
