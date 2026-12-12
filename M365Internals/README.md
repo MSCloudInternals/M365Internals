@@ -70,7 +70,7 @@ Current validation work has confirmed the public cmdlet surface live by using so
 - `Connect-M365Portal -Credential` and `Connect-M365PortalByCredential` support username/password sign-in and optional Authenticator TOTP completion through `-TotpSecret`.
 - `Connect-M365PortalByPhoneSignIn` starts the Microsoft Authenticator phone sign-in flow for passwordless approval scenarios.
 - `Connect-M365PortalByTemporaryAccessPass` uses a Temporary Access Pass for bootstrap, recovery, or other short-lived sign-in scenarios.
-- `Connect-M365PortalBySoftwarePasskey` requires PowerShell 7.0 or later and supports local or Azure Key Vault-backed passkeys.
+- M365Internals requires PowerShell 7.6 or later. `Connect-M365PortalBySoftwarePasskey` supports local or Azure Key Vault-backed passkeys.
 - `Connect-M365PortalByBrowser` and `Connect-M365PortalBySSO` use a dedicated Chromium profile directory to reduce session-restore friction during repeated sign-ins.
 - `Get-M365PortalConnectionStatus` reports whether this PowerShell session has a portal connection and whether its retained browser profile directory is available. It uses local state and makes no portal requests.
 - `Connect-M365PortalBySSO` currently supports Windows only.
@@ -237,7 +237,7 @@ Import-Module M365Internals
 
 ```powershell
 # Import the module directly from the repository root
-Import-Module .\M365Internals.psd1
+Import-Module .\M365Internals\M365Internals.psd1
 ```
 
 ## Usage
