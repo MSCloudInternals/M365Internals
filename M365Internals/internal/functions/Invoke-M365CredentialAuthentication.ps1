@@ -205,20 +205,14 @@ function Get-M365BestEstsCookieValue {
         [Microsoft.PowerShell.Commands.WebRequestSession]$Session
     )
 
-    $allCookies = @($Session.Cookies.GetCookies('https://login.microsoftonline.com'))
-    $estsCookies = @($allCookies | Where-Object Name -Like 'ESTS*')
-    if (-not $estsCookies) {
-        return $null
+    $cookie = $Session.Cookies.GetCookies('https://login.microsoftonline.com/') |
+        Where-Object { $_.Name -in 'ESTSAUTH', 'ESTSAUTHPERSISTENT', 'ESTSAUTHLIGHT' -and -not [string]::IsNullOrWhiteSpace($_.Value) } |
+        Sort-Object { $_.Value.Length } -Descending |
+        Select-Object -First 1
+
+    if ($cookie) {
+        return $cookie.Value
     }
-
-    $bestCookie = @(
-        $allCookies | Where-Object Name -EQ 'ESTSAUTH'
-        $allCookies | Where-Object Name -EQ 'ESTSAUTHPERSISTENT'
-        $allCookies | Where-Object Name -EQ 'ESTSAUTHLIGHT'
-        $estsCookies
-    ) | Where-Object { $_ } | Sort-Object { $_.Value.Length } -Descending | Select-Object -First 1
-
-    return $bestCookie.Value
 }
 
 function ConvertTo-M365FormUrlEncodedBody {
@@ -897,23 +891,13 @@ function Invoke-M365CredentialAuthentication {
     #endregion
 
     #region Verify and return ESTSAUTH cookie
-    $allCookies = $session.Cookies.GetCookies("https://login.microsoftonline.com")
-    Write-Verbose "Cookies present: $($allCookies.Name -join ', ')"
-
-    $estsCookies = $allCookies | Where-Object Name -Like "ESTS*"
-    if (-not $estsCookies) {
+    $bestCookie = Get-M365BestEstsCookieValue -Session $session
+    if (-not $bestCookie) {
         throw "Authentication flow completed but no ESTS authentication cookie was obtained. Verify username, password, and MFA configuration."
     }
 
-    # Pick the longest cookie (ESTSAUTHPERSISTENT is preferred when available)
-    $bestCookie = @(
-        $allCookies | Where-Object Name -EQ "ESTSAUTH"
-        $allCookies | Where-Object Name -EQ "ESTSAUTHPERSISTENT"
-        $allCookies | Where-Object Name -EQ "ESTSAUTHLIGHT"
-    ) | Where-Object { $_ } | Sort-Object { $_.Value.Length } -Descending | Select-Object -First 1
-
     Write-Verbose 'Obtained an ESTS authentication cookie.'
-    return New-M365EstsAuthenticationResult -WebSession $session -EstsAuthCookieValue $bestCookie.Value
+    return New-M365EstsAuthenticationResult -WebSession $session -EstsAuthCookieValue $bestCookie
     #endregion
 }
 

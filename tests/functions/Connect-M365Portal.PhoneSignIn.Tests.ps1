@@ -27,6 +27,7 @@
         }
         Mock Invoke-M365RedirectCapturingWebRequest -ModuleName M365Internals {
             $Session.Cookies.Add([System.Net.Cookie]::new('ESTSAUTHPERSISTENT', 'synthetic-phone-session', '/', 'login.microsoftonline.com'))
+            $Session.Cookies.Add([System.Net.Cookie]::new('ESTSUSERLIST', 'synthetic-unrelated-metadata-longer-than-the-auth-cookie', '/', 'login.microsoftonline.com'))
             [pscustomobject]@{ Content = 'fixture' }
         }
         Mock Resolve-M365AuthenticationResponse -ModuleName M365Internals { [pscustomobject]@{ } }
