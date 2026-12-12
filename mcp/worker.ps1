@@ -20,6 +20,10 @@ else { exit 1 }
 function Get-PortalContext {
     & $portalModule {
         param($Product)
+        if ($Product -ceq 'm365' -and (Get-Command Get-M365McpPortalContext -CommandType Function -ErrorAction Ignore)) {
+            return Get-M365McpPortalContext
+        }
+
         if ($Product -ceq 'purview') {
             $session = $script:purviewPortalSession
             $connection = $script:purviewPortalConnection
@@ -34,6 +38,7 @@ function Get-PortalContext {
             $cookieNames = @('sccauth')
         }
         else {
+            # The optional module path can still point to a checkout predating the adapter.
             $session = $script:m365PortalSession
             $connection = $script:m365PortalConnection
             $revision = $null
@@ -253,10 +258,14 @@ function Invoke-PortalRead([string]$Operation, $Arguments) {
             Assert-Keys $Arguments @('limit')
             $limit = Get-Limit $Arguments 50
             # Preserve empty and single-element JSON arrays before PowerShell can unwrap them.
-            $response = & $portalModule {
-                Invoke-M365PortalRequest -Path '/admin/api/Domains/List' -WebSession $script:m365PortalSession -SkipConnectionRefresh -SkipAutoHeal -RawResponse
+            $payload = & $portalModule {
+                if (Get-Command Get-M365McpDomainPayload -CommandType Function -ErrorAction Ignore) {
+                    return Get-M365McpDomainPayload
+                }
+                $response = Invoke-M365PortalRequest -Path '/admin/api/Domains/List' -WebSession $script:m365PortalSession -SkipConnectionRefresh -SkipAutoHeal -RawResponse
+                $legacyPayload = ConvertFrom-Json -InputObject $response.Content -NoEnumerate -Depth 20
+                return ,$legacyPayload
             }
-            $payload = ConvertFrom-Json -InputObject $response.Content -NoEnumerate -Depth 20
             $rows = if ($payload -is [array]) { ,$payload } elseif ($payload.Domains -is [array]) { ,$payload.Domains } elseif ($payload.value -is [array]) { ,$payload.value } else { throw 'response_invalid' }
             @{
                 items = @($rows | Select-Object -First $limit | ForEach-Object { @{name = Get-Text ($_.Name ?? $_.DomainName ?? $_.id) 253 } })
