@@ -187,6 +187,11 @@ function Get-AuditHistory($Arguments) {
     if ($page.HasMorePages -isnot [bool] -or $page.Records -isnot [array] -or $page.Records.Count -gt $size) {
         throw 'response_invalid'
     }
+    $reportedCount = $page.CurrentPageResultCount
+    if ($null -ne $reportedCount -and
+        (($reportedCount -isnot [int] -and $reportedCount -isnot [long]) -or $reportedCount -ne $page.Records.Count)) {
+        throw 'response_invalid'
+    }
     $hasMore = $page.HasMorePages
     if ($hasMore -and ($page.ContinuationToken -isnot [string] -or [string]::IsNullOrWhiteSpace($page.ContinuationToken))) {
         throw 'response_invalid'

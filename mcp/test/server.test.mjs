@@ -90,7 +90,7 @@ test('isolates services, opaque cursors, failed reconnects and session drift ove
   const continuation = { cursor: first.nextCursor };
   for (const malformed of [
     'missing token', 'null response', 'non-boolean page flag', 'missing records',
-    'oversized page', 'non-object record', 'provider rejects response',
+    'oversized page', 'non-object record', 'contradictory page count', 'provider rejects response',
   ]) {
     const incomplete = await call(client, 'purview_audit_history', continuation);
     assert.equal(incomplete.isError, true, malformed);
