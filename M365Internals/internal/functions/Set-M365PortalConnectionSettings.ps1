@@ -339,7 +339,8 @@
     }
     if (-not $SkipValidation) {
         $classicModernResponse = Invoke-ValidatedBootstrapProbe -ProbeName 'ClassicModernAdminDataStream' -Path '/adminportal/home/ClassicModernAdminDataStream?ref=/homepage' -Headers (Get-M365PortalContextHeaders -Context Homepage) -RetryOnHtmlShell
-        if ([string]::IsNullOrWhiteSpace($resolvedTenantId)) {
+        # Bootstrap text can contain unrelated TIDs. Only use this fallback for initial discovery.
+        if (-not $ResetWebSession -and [string]::IsNullOrWhiteSpace($resolvedTenantId)) {
             $resolvedTenantId = Resolve-TenantIdFromContent -Content $classicModernResponse.Content
         }
 
@@ -358,7 +359,7 @@
 
         try {
             $shellInfoResponse = Invoke-ValidatedBootstrapProbe -ProbeName 'ShellInfo' -Path '/admin/api/coordinatedbootstrap/shellinfo' -Headers (Get-M365PortalContextHeaders -Context Homepage) -RetryOnHtmlShell
-            if ([string]::IsNullOrWhiteSpace($resolvedTenantId)) {
+            if (-not $ResetWebSession -and [string]::IsNullOrWhiteSpace($resolvedTenantId)) {
                 $resolvedTenantId = Resolve-TenantIdFromContent -Content $shellInfoResponse.Content
             }
             $validationResults.Add([pscustomobject]@{
@@ -403,7 +404,7 @@
             }
         }
 
-        if ([string]::IsNullOrWhiteSpace($resolvedTenantId)) {
+        if (-not $ResetWebSession -and [string]::IsNullOrWhiteSpace($resolvedTenantId)) {
             throw 'Connected to admin.cloud.microsoft, but failed to resolve the active tenant ID from the validated portal bootstrap responses.'
         }
     }
@@ -443,13 +444,19 @@
                 throw 'Unable to verify the portal shell during session reset.'
             }
         }
-        $streamTenant = Resolve-TenantIdFromContent -Content $classicModernResponse.Content
-        $cookieTenant = $cookieValues['s.UserTenantId']
-        if ($previousConnection.TenantId -ne $expectedTenant -or $resolvedTenantId -ne $expectedTenant -or
-            ($cookieTenant -and $cookieTenant -ne $expectedTenant) -or ($streamTenant -and $streamTenant -ne $expectedTenant) -or
-            $shellIdentity.TID -isnot [string] -or $shellIdentity.TID -ne $expectedTenant) {
+        # Require the fresh, structured shell tenant even when the stream and cookies agree.
+        if ($shellIdentity.TID -isnot [string] -or -not (Test-IsGuidValue -Value $shellIdentity.TID) -or
+            [guid]$shellIdentity.TID -ne [guid]$expectedTenant -or $previousConnection.TenantId -ne $expectedTenant) {
             throw 'Unable to verify the active tenant during session reset.'
         }
+
+        # As in discovery and refresh, opaque cookie values and the empty GUID are not tenant IDs.
+        foreach ($tenantHint in @($resolvedTenantId, $cookieValues['s.UserTenantId'])) {
+            if ((Test-IsGuidValue -Value $tenantHint) -and [guid]$tenantHint -ne [guid]$expectedTenant) {
+                throw 'Unable to verify the active tenant during session reset. A tenant cookie conflicts with the portal shell.'
+            }
+        }
+        $resolvedTenantId = $expectedTenant
         if ($expectedUsername -and ($resolvedUsername -ne $expectedUsername -or
             ($expectedUsername -like '*@*' -and $shellIdentity.UPN -and $shellIdentity.UPN -ne $expectedUsername))) {
             throw 'The active account changed during session reset.'

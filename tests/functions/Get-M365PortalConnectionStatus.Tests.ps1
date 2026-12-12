@@ -85,6 +85,75 @@ InModuleScope M365Internals {
             (Get-M365PortalConnectionStatus).RetainedBrowserProfile | Should -BeTrue
         }
 
+        It 'requires fresh shell evidence on passkey reset with <Scenario>' -ForEach @(
+            @{ Scenario = 'an unrelated stream TID'; Unrelated = $true; Succeeds = $true }
+            @{ Scenario = 'no tenant cookie and an unrelated stream TID'; NoCookie = $true; Unrelated = $true; Succeeds = $true }
+            @{ Scenario = 'a non-GUID final cookie'; FinalCookie = 'opaque-metadata'; Succeeds = $true }
+            @{ Scenario = 'the empty GUID as final cookie'; FinalCookie = '00000000-0000-0000-0000-000000000000'; Succeeds = $true }
+            @{ Scenario = 'a conflicting final cookie'; FinalCookie = '22222222-2222-2222-2222-222222222222' }
+            @{ Scenario = 'a non-GUID cookie and missing shell evidence'; FinalCookie = 'opaque-metadata'; MissingShell = $true }
+            @{ Scenario = 'an array instead of a shell tenant'; ArrayTenant = $true }
+            @{ Scenario = 'missing shell evidence despite a matching stream TID'; MissingShell = $true }
+        ) {
+            $tenant = '11111111-1111-1111-1111-111111111111'
+            $other = '22222222-2222-2222-2222-222222222222'
+            $principal = '33333333-3333-3333-3333-333333333333'
+            $session.Cookies.Add([Net.Cookie]::new('s.userid', 'admin%40example.test', '/', 'admin.cloud.microsoft'))
+            Mock Invoke-M365PasskeyAuthentication { $session }
+            Mock Invoke-M365PortalPostLandingBootstrap {}
+            Mock Set-M365Cache {}
+            $original = Connect-M365Portal -Passkey -KeyFilePath fixture -SkipValidation
+            if ($NoCookie) {
+                $session.Cookies.GetCookies('https://admin.cloud.microsoft/')['s.UserTenantId'].Expired = $true
+            }
+            Mock Invoke-WebRequest {
+                $candidate = -not [object]::ReferenceEquals($WebSession, $session)
+                $body = switch -Wildcard ($Uri) {
+                    '*/ClassicModernAdminDataStream*' {
+                        $hint = if ($Unrelated) { $other } else { $tenant }
+                        '{"related":{"TID":"' + $hint + '"}}'
+                    }
+                    '*/shellinfo' {
+                        $client = @{ TID = $tenant; UID = $principal; UPN = 'admin@example.test' }
+                        if ($candidate -and $ArrayTenant) { $client.TID = @($tenant) }
+                        if ($candidate -and $MissingShell) { $client.Remove('TID') }
+                        $nav = @{ ClientData = ($client | ConvertTo-Json -Compress) } | ConvertTo-Json -Compress
+                        @{ shellInfo = @{ navBarJson = $nav } } | ConvertTo-Json -Compress
+                    }
+                    '*/currentUser' {
+                        @{ UserInfo = @{ ObjectId = $principal; UserPrincipalName = 'admin@example.test' } } | ConvertTo-Json -Compress
+                    }
+                    default { '{}' }
+                }
+                if ($candidate -and $FinalCookie -and $Uri -like '*/features/all') {
+                    $WebSession.Cookies.Add([Net.Cookie]::new('s.UserTenantId', $FinalCookie, '/', 'admin.cloud.microsoft'))
+                }
+                [pscustomobject]@{ StatusCode = 200; Headers = @{ 'Content-Type' = @('application/json; charset=utf-8') }; Content = $body }
+            }
+
+            $before = Test-M365PortalIdentity -ExpectedPrincipalId $principal -ExpectedTenantId $tenant
+            $before.AccountVerification | Should -Be Verified
+            $before.ResourceTenantVerification | Should -Be Verified
+            if ($Succeeds) {
+                $reset = Connect-M365Portal -ResetWebSession
+                $reset.TenantId | Should -Be $tenant
+                $reset.AuthFlow | Should -Be SoftwarePasskey
+                $reset.Validated | Should -BeTrue
+                [object]::ReferenceEquals($script:m365PortalSession, $session) | Should -BeFalse
+                Update-M365PortalConnectionSettings
+                $script:m365PortalConnection.TenantId | Should -Be $tenant
+            }
+            else {
+                { Connect-M365Portal -ResetWebSession } | Should -Throw '*verify the active tenant*'
+                [object]::ReferenceEquals($script:m365PortalSession, $session) | Should -BeTrue
+                [object]::ReferenceEquals($script:m365PortalConnection, $original) | Should -BeTrue
+                Should -Invoke Set-M365Cache -Exactly -Times 0
+            }
+            $identity = Test-M365PortalIdentity -ExpectedPrincipalId $principal -ExpectedTenantId $tenant
+            $identity.AccountVerification | Should -Be Verified
+            $identity.ResourceTenantVerification | Should -Be Verified
+        }
+
         It 'keeps the browser session after failed passkey validation and replaces it on success' {
             $original = Set-M365PortalConnectionSettings -WebSession $session -AuthFlow BrowserSignIn -RetainedProfilePath $profile -SkipValidation
             Mock Invoke-M365PasskeyAuthentication { Copy-M365PortalWebSession -WebSession $session }
