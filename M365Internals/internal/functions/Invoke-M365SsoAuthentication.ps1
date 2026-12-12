@@ -17,67 +17,6 @@
     throw 'Connect-M365PortalBySSO is not supported on this operating system.'
 }
 
-function Reset-M365SsoProfileDirectory {
-    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private helper called only for an explicit SSO profile reset.')]
-    [CmdletBinding()]
-    param(
-        [Parameter(Mandatory)]
-        [string]$ProfilePath
-    )
-
-    try {
-        $root = [IO.DirectoryInfo]::new($ProfilePath)
-        # A link anywhere in the path could redirect removal outside the selected tree.
-        for ($part = $root; $part; $part = $part.Parent) {
-            if ($null -ne $part.LinkTarget) {
-                throw [ArgumentException]::new()
-            }
-        }
-
-        if (-not $root.Exists) {
-            return
-        }
-
-        # Check Chromium's layout by metadata only. Never open browser state files.
-        $state = [IO.FileInfo]::new([IO.Path]::Combine($ProfilePath, 'Local State'))
-        $hasLocalState = $state.Exists -and $null -eq $state.LinkTarget
-        $namedProfile = Get-M365BrowserProfileDirectoryName
-        $empty = $true
-        $verified = $false
-        foreach ($candidate in $root.EnumerateFileSystemInfos()) {
-            $empty = $false
-            if (-not $hasLocalState) {
-                break
-            }
-            if ($candidate.Name -cne $namedProfile -and $candidate.Name -cnotmatch '^(Default|Profile [0-9]+)$') {
-                continue
-            }
-            if ($candidate -isnot [IO.DirectoryInfo] -or $null -ne $candidate.LinkTarget) {
-                continue
-            }
-            $preferences = [IO.FileInfo]::new([IO.Path]::Combine($candidate.FullName, 'Preferences'))
-            if ($preferences.Exists -and $null -eq $preferences.LinkTarget) {
-                $verified = $true
-                break
-            }
-        }
-        if ($empty) {
-            return
-        }
-        if (-not $verified) {
-            throw [ArgumentException]::new()
-        }
-        Remove-Item -LiteralPath $ProfilePath -Recurse -Force -ErrorAction Stop -Verbose:$false -Debug:$false
-    }
-    catch {
-        # Filesystem exceptions can contain the caller's full path.
-        throw [System.Management.Automation.ErrorRecord]::new(
-            [IO.IOException]::new('Cannot reset the SSO profile. Use an empty directory or a dedicated Chromium user data directory without symbolic links in its path.'),
-            'M365SsoProfileResetFailed', 'InvalidOperation', $null
-        )
-    }
-}
-
 function Resolve-M365SsoProfileConfiguration {
     [CmdletBinding()]
     param(
@@ -89,46 +28,7 @@ function Resolve-M365SsoProfileConfiguration {
     if (-not $PrivateSession -and -not $ProfilePath) {
         $ProfilePath = Get-M365SsoDefaultProfilePath
     }
-    if ($IsWindows -or $PrivateSession) {
-        return Resolve-M365BrowserProfileConfiguration -ProfilePath $ProfilePath -ResetProfile:$ResetProfile -PrivateSession:$PrivateSession
-    }
-
-    # The interactive browser initializer migrates Default and rewrites Local State.
-    # Leave Chromium in charge of the dedicated user data directory on macOS and Linux.
-    try {
-        $provider = $drive = $null
-        $directory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
-            $ProfilePath, [ref]$provider, [ref]$drive
-        )
-        if ($provider.Name -ne 'FileSystem' -or [string]::IsNullOrWhiteSpace($ProfilePath)) {
-            throw [ArgumentException]::new()
-        }
-        $currentDirectory = $ExecutionContext.SessionState.Path.CurrentFileSystemLocation.ProviderPath
-        $directory = [IO.Path]::GetFullPath($directory.Replace('\', '/'), $currentDirectory)
-        $directory = [IO.Path]::TrimEndingDirectorySeparator($directory)
-        foreach ($protectedPath in @($HOME, $currentDirectory, [IO.Path]::GetTempPath())) {
-            $protectedPath = [IO.Path]::TrimEndingDirectorySeparator($protectedPath)
-            if ($directory -eq '/' -or $directory -eq $protectedPath -or $protectedPath.StartsWith("$directory/", [StringComparison]::OrdinalIgnoreCase)) {
-                throw [ArgumentException]::new()
-            }
-        }
-    }
-    catch {
-        throw [System.Management.Automation.ErrorRecord]::new(
-            [ArgumentException]::new('Use -ProfilePath with a dedicated filesystem directory.'),
-            'M365BrowserProfilePathInvalid', 'InvalidArgument', $null
-        )
-    }
-
-    if ($ResetProfile) {
-        Reset-M365SsoProfileDirectory -ProfilePath $directory
-    }
-
-    return [pscustomobject]@{
-        ProfilePath          = $directory
-        UsePrivateSession    = $false
-        CleanupProfileOnExit = $false
-    }
+    return Resolve-M365BrowserProfileConfiguration -Sso -ProfilePath $ProfilePath -ResetProfile:$ResetProfile -PrivateSession:$PrivateSession
 }
 
 function Initialize-M365SsoProfile {

@@ -93,6 +93,22 @@ InModuleScope M365Internals {
             Should -Invoke Read-M365BrowserJsonConfigurationFile -Times 0 -Exactly
         }
 
+        It 'resets a Windows SSO layout through the wrapper and keeps platform-specific initialization' {
+            $root = Join-Path $TestDrive 'SsoEdgeProfile'
+            $null = [IO.Directory]::CreateDirectory((Join-Path $root 'Default'))
+            $null = [IO.Directory]::CreateDirectory((Join-Path $root 'M365Internals'))
+            foreach ($file in 'Local State', 'Default/Preferences', 'M365Internals/Preferences', 'old-marker') {
+                [IO.File]::WriteAllText((Join-Path $root $file), '{}')
+            }
+            Connect-M365PortalBySSO -BrowserPath $script:browserFile -ProfilePath $root -ResetProfile -SkipValidation |
+                Should -Be 'connected'
+            Test-Path -LiteralPath (Join-Path $root 'old-marker') | Should -BeFalse
+            Test-Path -LiteralPath $root -PathType Container | Should -BeTrue
+            foreach ($file in 'Local State', 'Default/Preferences', 'M365Internals/Preferences') {
+                Test-Path -LiteralPath (Join-Path $root $file) -PathType Leaf | Should -Be $IsWindows
+            }
+        }
+
         It 'resets only the literal Chromium directory containing <ProfileName>' -Skip:$IsWindows -ForEach @(
             @{ ProfileName = 'Default' }
             @{ ProfileName = 'Profile 2' }
@@ -127,7 +143,7 @@ InModuleScope M365Internals {
             Should -Invoke Remove-Item -Exactly -Times 0
         }
 
-        It 'preserves an unrelated directory containing <Entry> and keeps its path private' -Skip:$IsWindows -ForEach @(
+        It 'preserves an unrelated directory containing <Entry> and keeps its path private' -ForEach @(
             @{ Entry = '.git/config' }
             @{ Entry = 'Local State' }
             @{ Entry = 'Default/Preferences' }
@@ -222,7 +238,7 @@ InModuleScope M365Internals {
             Should -Invoke Get-M365BrowserCdpVersion -Times 0 -Exactly
         }
 
-        It 'rejects a reset of a parent of the working directory' -Skip:$IsWindows {
+        It 'rejects a reset of a parent of the working directory' {
             Mock Remove-Item { throw 'Unexpected removal' }
             $child = New-Item -ItemType Directory -Path (Join-Path $TestDrive 'parent/child') -Force
             Push-Location $child.FullName

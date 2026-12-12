@@ -377,6 +377,73 @@ function Initialize-M365BrowserProfile {
     Write-M365BrowserJsonConfigurationFile -Path $preferencesPath -Configuration $preferences
 }
 
+function Reset-M365BrowserProfileDirectory {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private helper called only for an explicit browser profile reset.')]
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$ProfilePath,
+
+        [switch]$Sso
+    )
+
+    try {
+        $root = [IO.DirectoryInfo]::new($ProfilePath)
+        # A link anywhere in the path could redirect removal outside the selected tree.
+        for ($part = $root; $part; $part = $part.Parent) {
+            if ($null -ne $part.LinkTarget -or ($part.Exists -and ($part.Attributes -band [IO.FileAttributes]::ReparsePoint))) {
+                throw [ArgumentException]::new()
+            }
+        }
+
+        if (-not $root.Exists) {
+            if ([IO.File]::Exists($ProfilePath)) {
+                throw [ArgumentException]::new()
+            }
+            return
+        }
+
+        # Check Chromium's layout by metadata only. Never open browser state files.
+        $state = [IO.FileInfo]::new([IO.Path]::Combine($ProfilePath, 'Local State'))
+        $hasLocalState = $state.Exists -and -not ($state.Attributes -band [IO.FileAttributes]::ReparsePoint)
+        $namedProfile = Get-M365BrowserProfileDirectoryName
+        $empty = $true
+        $verified = $false
+        foreach ($candidate in $root.EnumerateFileSystemInfos()) {
+            $empty = $false
+            if (-not $hasLocalState) {
+                break
+            }
+            if ($candidate.Name -cne $namedProfile -and $candidate.Name -cnotmatch '^(Default|Profile [0-9]+)$') {
+                continue
+            }
+            if ($candidate -isnot [IO.DirectoryInfo] -or ($candidate.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                continue
+            }
+            $preferences = [IO.FileInfo]::new([IO.Path]::Combine($candidate.FullName, 'Preferences'))
+            if ($preferences.Exists -and -not ($preferences.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                $verified = $true
+                break
+            }
+        }
+        if ($empty) {
+            return
+        }
+        if (-not $verified) {
+            throw [ArgumentException]::new()
+        }
+        Remove-Item -LiteralPath $ProfilePath -Recurse -Force -ErrorAction Stop -Verbose:$false -Debug:$false
+    }
+    catch {
+        # Filesystem exceptions can contain the caller's full path.
+        $errorId = if ($Sso) { 'M365SsoProfileResetFailed' } else { 'M365BrowserProfileResetFailed' }
+        throw [System.Management.Automation.ErrorRecord]::new(
+            [IO.IOException]::new('Cannot reset the browser profile. Use an empty directory or a dedicated Chromium user data directory without symbolic links in its path.'),
+            $errorId, 'InvalidOperation', $null
+        )
+    }
+}
+
 function Resolve-M365BrowserProfileConfiguration {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private helper that prepares browser profile state.')]
     [CmdletBinding()]
@@ -385,7 +452,9 @@ function Resolve-M365BrowserProfileConfiguration {
 
         [switch]$ResetProfile,
 
-        [switch]$PrivateSession
+        [switch]$PrivateSession,
+
+        [switch]$Sso
     )
 
     if ($PrivateSession -and $ProfilePath) {
@@ -403,41 +472,49 @@ function Resolve-M365BrowserProfileConfiguration {
         }
     }
 
-    $resolvedProfilePath = if ($ProfilePath) {
-        try {
-            $profileProvider = $null
-            $profileDrive = $null
-            $profileDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
-                $ProfilePath, [ref]$profileProvider, [ref]$profileDrive
-            )
-            if ($profileProvider.Name -ne 'FileSystem' -or [string]::IsNullOrEmpty($profileDirectory)) {
+    if (-not $ProfilePath) {
+        $ProfilePath = Get-M365BrowserDefaultProfilePath
+    }
+    try {
+        $provider = $drive = $null
+        $directory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
+            $ProfilePath, [ref]$provider, [ref]$drive
+        )
+        if ($provider.Name -ne 'FileSystem' -or [string]::IsNullOrWhiteSpace($ProfilePath) -or [string]::IsNullOrEmpty($directory)) {
+            throw [ArgumentException]::new()
+        }
+        # Validate and delete the same absolute, native filesystem path.
+        $separator = [IO.Path]::DirectorySeparatorChar
+        $directory = $directory.Replace([char]'\', $separator).Replace([char]'/', $separator)
+        $currentDirectory = $ExecutionContext.SessionState.Path.CurrentFileSystemLocation.ProviderPath
+        $resolvedProfilePath = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($directory, $currentDirectory))
+        if ($ResetProfile -or ($Sso -and -not $IsWindows)) {
+            if ($resolvedProfilePath -eq [IO.Path]::GetPathRoot($resolvedProfilePath)) {
                 throw [ArgumentException]::new()
             }
-            # FileSystem accepts either separator. The native browser expects a platform path.
-            $separator = [System.IO.Path]::DirectorySeparatorChar
-            $profileDirectory = $profileDirectory.Replace([char]'\', $separator).Replace([char]'/', $separator)
-            if (-not [System.IO.Path]::IsPathFullyQualified($profileDirectory)) {
-                $fileSystemLocation = $ExecutionContext.SessionState.Path.CurrentFileSystemLocation.ProviderPath
-                $profileDirectory = [System.IO.Path]::GetFullPath($profileDirectory, $fileSystemLocation)
+            foreach ($protectedPath in @($HOME, $currentDirectory, [IO.Path]::GetTempPath())) {
+                $protectedPath = [IO.Path]::TrimEndingDirectorySeparator($protectedPath)
+                if ($resolvedProfilePath -eq $protectedPath -or $protectedPath.StartsWith("$resolvedProfilePath$separator", [StringComparison]::OrdinalIgnoreCase)) {
+                    throw [ArgumentException]::new()
+                }
             }
-            $profileDirectory
-        }
-        catch {
-            $ErrorActionPreference = 'Stop'
-            throw [System.Management.Automation.ErrorRecord]::new(
-                [ArgumentException]::new('Use -ProfilePath with a dedicated filesystem directory.'),
-                'M365BrowserProfilePathInvalid', 'InvalidArgument', $null
-            )
         }
     }
-    else {
-        Get-M365BrowserDefaultProfilePath
-    }
-    if ($ResetProfile -and (Test-Path -LiteralPath $resolvedProfilePath)) {
-        Remove-Item -Path $resolvedProfilePath -Recurse -Force -ErrorAction Stop
+    catch {
+        throw [System.Management.Automation.ErrorRecord]::new(
+            [ArgumentException]::new('Use -ProfilePath with a dedicated filesystem directory.'),
+            'M365BrowserProfilePathInvalid', 'InvalidArgument', $null
+        )
     }
 
-    Initialize-M365BrowserProfile -ProfilePath $resolvedProfilePath
+    if ($ResetProfile) {
+        Reset-M365BrowserProfileDirectory -ProfilePath $resolvedProfilePath -Sso:$Sso
+    }
+
+    # Unix SSO reuses Chromium state in place. Other flows migrate Default to the named profile.
+    if (-not $Sso -or $IsWindows) {
+        Initialize-M365BrowserProfile -ProfilePath $resolvedProfilePath
+    }
 
     return [pscustomobject]@{
         ProfilePath          = $resolvedProfilePath
