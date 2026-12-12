@@ -447,7 +447,10 @@
 	{
 		"Cmdlet": "Get-M365AdminGroup",
 		"ApiUri": "https://admin.cloud.microsoft/admin/api/groups/GetGroups",
-		"Method": "POST"
+		"Method": "POST",
+		"Parameters": {
+			"PageToken": "body.PageToken"
+		}
 	},
 	{
 		"Cmdlet": "Get-M365AdminGroup",

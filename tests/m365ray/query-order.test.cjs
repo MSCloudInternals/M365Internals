@@ -32,6 +32,32 @@ async function loadPanel(packageName) {
 }
 
 for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
+    test(packageName + ' matches request methods and preserves group pagination', async () => {
+        const panel = await loadPanel(packageName);
+        const bookingsUrl = 'https://admin.cloud.microsoft/admin/api/settings/apps/bookings';
+        const write = { url: bookingsUrl, method: 'POST', body: { Enabled: true } };
+        assert.equal(panel.findCmdletMatch({ url: bookingsUrl, method: 'get' }).cmdlet, 'Get-M365AdminAppSetting');
+        assert.equal(panel.findCmdletMatch(write).cmdlet, fallback);
+        const exportedWrite = panel.generatePowerShellCode({ ...write, ...panel.findCmdletMatch(write) });
+        assert.match(exportedWrite, /"Enabled": true/);
+        assert.match(exportedWrite, /-Method 'POST' -Body \$Body/);
+
+        const groupsUrl = 'https://admin.cloud.microsoft/admin/api/groups/GetGroups';
+        const defaults = { PageToken: null, GroupTypes: null, SearchString: '', SortDirection: 0, SortField: 'GroupName' };
+        const groups = (body) => ({ url: groupsUrl, method: 'POST', body });
+        const first = groups(defaults);
+        assert.equal(panel.generatePowerShellCode({ ...first, ...panel.findCmdletMatch(first) }),
+            '# Get-M365AdminGroup\nGet-M365AdminGroup');
+        const second = groups({ ...defaults, PageToken: '00123' });
+        assert.equal(panel.generatePowerShellCode({ ...second, ...panel.findCmdletMatch(second) }),
+            "# Get-M365AdminGroup\nGet-M365AdminGroup -PageToken '00123'");
+
+        for (const unsupported of [null, { ...defaults, PageToken: '' }, { ...defaults, SearchString: 'test' },
+            { ...defaults, PageSize: 5 }]) {
+            assert.equal(panel.findCmdletMatch(groups(unsupported)).cmdlet, fallback);
+        }
+    });
+
     test(packageName + ' troubleshooting mapping', async (t) => {
         const panel = await loadPanel(packageName);
         for (const [label, query] of [

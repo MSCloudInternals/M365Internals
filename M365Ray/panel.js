@@ -147,9 +147,10 @@ function getDisplayPath(requestUrl) {
 function findCmdletMatch(data) {
     const pathWithSearch = getDisplayPath(data.url);
     const bodyText = getBodyText(data.body);
+    const method = data.method.toUpperCase();
 
     for (const map of cmdletMapping) {
-        if (map.Method && map.Method.toUpperCase() !== data.method.toUpperCase()) {
+        if ((map.Method || 'GET').toUpperCase() !== method) {
             continue;
         }
 
@@ -162,6 +163,15 @@ function findCmdletMatch(data) {
 
         if (Array.isArray(map.MatchBodyIncludes) && !map.MatchBodyIncludes.every((fragment) => bodyText.includes(fragment))) {
             continue;
+        }
+
+        if (map.Cmdlet === 'Get-M365AdminGroup' && method === 'POST') {
+            const body = data.body;
+            if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 5
+                || body.GroupTypes !== null || body.SearchString !== '' || body.SortDirection !== 0 || body.SortField !== 'GroupName'
+                || (body.PageToken !== null && (typeof body.PageToken !== 'string' || body.PageToken.length === 0))) {
+                continue;
+            }
         }
 
         const routeParams = {};
@@ -276,14 +286,9 @@ function resolveValue(data, sourcePath) {
     }
 
     const parts = sourcePath.split('.');
-    let current = sourcePath.startsWith('body.') ? data.body : data;
+    let current = data;
 
     for (const part of parts) {
-        if (part === 'body' && current === data) {
-            current = data.body;
-            continue;
-        }
-
         if (current === null || current === undefined) {
             return undefined;
         }
@@ -291,7 +296,7 @@ function resolveValue(data, sourcePath) {
         current = current[part];
     }
 
-    return normalizeScalarValue(current);
+    return sourcePath.startsWith('body.') ? current : normalizeScalarValue(current);
 }
 
 function normalizeScalarValue(value) {
