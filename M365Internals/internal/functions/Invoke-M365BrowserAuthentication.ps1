@@ -969,7 +969,7 @@ function Get-M365BrowserPreferredTargetContext {
     # landing, error and API endpoints. Keep paths and queries out of diagnostics.
     $context.IsAdminApplication = -not [string]::IsNullOrWhiteSpace($page.webSocketDebuggerUrl) -and
         $context.Description -eq 'https://admin.cloud.microsoft' -and
-        $page.url -match '\Ahttps://admin\.cloud\.microsoft(?::443)?/(?:adminportal/?(?:[?#]|\z)|\#/homepage\z)'
+        $page.url -match '\Ahttps://admin\.cloud\.microsoft(?::443)?/(?:adminportal/?(?:[?#]|\z)|(?:\?)?\#/homepage\z)'
     return $context
 }
 

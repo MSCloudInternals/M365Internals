@@ -142,6 +142,8 @@ InModuleScope M365Internals {
             @{ Flow = 'SSO'; Options = @{ SSO = $true; Visible = $true }; CompletionRoute = '/AdminPortal/#/homepage' }
             @{ Flow = 'Browser'; Options = @{ Browser = $true }; CompletionRoute = '/#/homepage' }
             @{ Flow = 'SSO'; Options = @{ SSO = $true; Visible = $true }; CompletionRoute = '/#/homepage' }
+            @{ Flow = 'Browser'; Options = @{ Browser = $true }; CompletionRoute = '/?#/homepage' }
+            @{ Flow = 'SSO'; Options = @{ SSO = $true; Visible = $true }; CompletionRoute = '/?#/homepage' }
         ) {
             Mock Get-M365BrowserInteractiveStartUrl { 'https://login.microsoftonline.com/authorize?prompt=select_account' }
             $script:now = [datetime]'2026-01-01'
