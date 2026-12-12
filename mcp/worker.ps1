@@ -187,7 +187,9 @@ function Get-AuditHistory($Arguments) {
     if ($page.HasMorePages -isnot [bool] -or $page.Records -isnot [array] -or $page.Records.Count -gt $size) {
         throw 'response_invalid'
     }
-    $reportedCount = $page.CurrentPageResultCount
+    # The provider derives RecordCount from Records. The service's advisory
+    # CurrentPageResultCount can be zero on a nonempty page.
+    $reportedCount = $page.RecordCount
     if ($null -ne $reportedCount -and
         (($reportedCount -isnot [int] -and $reportedCount -isnot [long]) -or $reportedCount -ne $page.Records.Count)) {
         throw 'response_invalid'
