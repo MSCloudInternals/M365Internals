@@ -17,6 +17,59 @@
     throw 'Connect-M365PortalBySSO is not supported on this operating system.'
 }
 
+function Resolve-M365SsoProfileConfiguration {
+    [CmdletBinding()]
+    param(
+        [string]$ProfilePath,
+        [switch]$ResetProfile,
+        [switch]$PrivateSession
+    )
+
+    if (-not $PrivateSession -and -not $ProfilePath) {
+        $ProfilePath = Get-M365SsoDefaultProfilePath
+    }
+    if ($IsWindows -or $PrivateSession) {
+        return Resolve-M365BrowserProfileConfiguration -ProfilePath $ProfilePath -ResetProfile:$ResetProfile -PrivateSession:$PrivateSession
+    }
+
+    # The interactive browser initializer migrates Default and rewrites Local State.
+    # Leave Chromium in charge of the dedicated user data directory on macOS and Linux.
+    try {
+        $provider = $drive = $null
+        $directory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
+            $ProfilePath, [ref]$provider, [ref]$drive
+        )
+        if ($provider.Name -ne 'FileSystem' -or [string]::IsNullOrWhiteSpace($ProfilePath)) {
+            throw [ArgumentException]::new()
+        }
+        $currentDirectory = $ExecutionContext.SessionState.Path.CurrentFileSystemLocation.ProviderPath
+        $directory = [IO.Path]::GetFullPath($directory.Replace('\', '/'), $currentDirectory)
+        $directory = [IO.Path]::TrimEndingDirectorySeparator($directory)
+        foreach ($protectedPath in @($HOME, $currentDirectory, [IO.Path]::GetTempPath())) {
+            $protectedPath = [IO.Path]::TrimEndingDirectorySeparator($protectedPath)
+            if ($directory -eq '/' -or $directory -eq $protectedPath -or $protectedPath.StartsWith("$directory/", [StringComparison]::OrdinalIgnoreCase)) {
+                throw [ArgumentException]::new()
+            }
+        }
+    }
+    catch {
+        throw [System.Management.Automation.ErrorRecord]::new(
+            [ArgumentException]::new('Use -ProfilePath with a dedicated filesystem directory.'),
+            'M365BrowserProfilePathInvalid', 'InvalidArgument', $null
+        )
+    }
+
+    if ($ResetProfile -and (Test-Path -LiteralPath $directory -PathType Container)) {
+        Remove-Item -LiteralPath $directory -Recurse -Force -ErrorAction Stop
+    }
+
+    return [pscustomobject]@{
+        ProfilePath          = $directory
+        UsePrivateSession    = $false
+        CleanupProfileOnExit = $false
+    }
+}
+
 function Initialize-M365SsoProfile {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private helper that prepares the dedicated SSO browser profile.')]
     [CmdletBinding()]
@@ -25,12 +78,13 @@ function Initialize-M365SsoProfile {
         [string]$ProfilePath
     )
 
-    if (-not (Test-Path -LiteralPath $ProfilePath)) {
-        $null = New-Item -ItemType Directory -Path $ProfilePath -Force
+    if (-not $IsWindows) {
+        $null = [IO.Directory]::CreateDirectory($ProfilePath, [IO.UnixFileMode]'UserRead,UserWrite,UserExecute')
+        return
     }
 
-    if (-not $IsWindows) {
-        return
+    if (-not (Test-Path -LiteralPath $ProfilePath)) {
+        $null = New-Item -ItemType Directory -Path $ProfilePath -Force
     }
 
     $defaultProfilePath = Join-Path $ProfilePath 'Default'
@@ -71,13 +125,15 @@ function Get-M365SsoLaunchArgumentList {
 
     $arguments = @(
         "--remote-debugging-port=$DebugPort",
-        '--remote-allow-origins=*',
         "--user-data-dir=$ProfilePath",
         '--no-first-run',
         '--no-default-browser-check',
-        '--disable-default-apps',
-        '--disable-features=msEdgeSyncConsent,EdgeSync,msEdgeWelcomePage,msEdgeSidebarV2'
+        '--disable-default-apps'
     )
+
+    if ($IsWindows) {
+        $arguments += '--remote-allow-origins=*', '--disable-features=msEdgeSyncConsent,EdgeSync,msEdgeWelcomePage,msEdgeSidebarV2'
+    }
 
     if (-not $Visible) {
         $arguments = @(
@@ -118,11 +174,20 @@ function Start-M365SsoBrowserProcess {
 
     $formattedArgumentList = Format-M365BrowserProcessArgumentList -Arguments $ArgumentList
 
-    if ($Visible -or -not $IsWindows) {
-        return Start-Process -FilePath $BrowserPath -ArgumentList $formattedArgumentList -PassThru
+    $options = @{}
+    if (-not $IsWindows) {
+        # Chromium prints its debugging endpoint to stderr even on successful startup.
+        $options.RedirectStandardError = '/dev/null'
+    } elseif (-not $Visible) {
+        $options.WindowStyle = 'Hidden'
+        $options.RedirectStandardError = 'NUL'
     }
 
-    return Start-Process -FilePath $BrowserPath -ArgumentList $formattedArgumentList -PassThru -WindowStyle Hidden -RedirectStandardError 'NUL'
+    try {
+        return Start-Process -FilePath $BrowserPath -ArgumentList $formattedArgumentList -PassThru -ErrorAction Stop @options
+    } catch {
+        throw 'SSO browser launch failed. Check the browser installation and retry.'
+    }
 }
 
 function Invoke-M365SsoAuthentication {
@@ -133,11 +198,11 @@ function Invoke-M365SsoAuthentication {
     .DESCRIPTION
         Starts a dedicated browser profile, lets the operating system and browser perform silent
         sign-in when possible, and extracts admin portal cookies through the browser DevTools
-        protocol. This is intended for Windows-first SSO scenarios and may support additional
-        operating systems later.
+        protocol. Windows can use native device sign-in. Linux and macOS rely on existing
+        sign-in state in the dedicated Chromium user data directory.
 
     .PARAMETER TenantId
-        Optional tenant ID (GUID) used to select the final tenant after sign-in.
+        Optional tenant ID (GUID) used to scope the Entra sign-in bootstrap.
 
     .PARAMETER Visible
         Shows the browser window instead of using a headless launch.
@@ -196,13 +261,12 @@ function Invoke-M365SsoAuthentication {
         [string]$UserAgent
     )
 
-    if (-not $IsWindows) {
-        throw 'Connect-M365PortalBySSO currently supports Windows only for now.'
+    if (-not ($IsWindows -or $IsMacOS -or $IsLinux)) {
+        throw 'Connect-M365PortalBySSO is not supported on this operating system.'
     }
 
     $browser = Resolve-M365BrowserPath -BrowserPath $BrowserPath
-    $selectedProfilePath = if ($ProfilePath) { $ProfilePath } elseif (-not $PrivateSession) { Get-M365SsoDefaultProfilePath }
-    $profileConfiguration = Resolve-M365BrowserProfileConfiguration -ProfilePath $selectedProfilePath -ResetProfile:$ResetProfile -PrivateSession:$PrivateSession
+    $profileConfiguration = Resolve-M365SsoProfileConfiguration -ProfilePath $ProfilePath -ResetProfile:$ResetProfile -PrivateSession:$PrivateSession
     $resolvedProfilePath = $profileConfiguration.ProfilePath
     $browserProcess = $null
     $browserWebSocketUrl = $null
@@ -232,7 +296,7 @@ function Invoke-M365SsoAuthentication {
 
         $browserProcess = Start-M365SsoBrowserProcess -BrowserPath $browser.Path -ArgumentList $arguments -Visible:$Visible
 
-        $versionInfo = Get-M365BrowserCdpVersion -Port $debugPort -TimeoutSeconds 20
+        $versionInfo = Get-M365BrowserCdpVersion -Port $debugPort -TimeoutSeconds 20 -Process $browserProcess
         $browserWebSocketUrl = $versionInfo.webSocketDebuggerUrl
         $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
         $estsAuthCookieValue = $null
@@ -301,6 +365,9 @@ function Invoke-M365SsoAuthentication {
 
         if (-not $portalWebSession -and -not $estsAuthCookieValue) {
             $message = 'SSO authentication did not produce admin portal or ESTS cookies before the timeout expired.'
+            if (-not $IsWindows -and -not $Visible) {
+                $message += ' Retry with -Visible to sign in using a dedicated Chromium profile.'
+            }
             if ($lastObservedTargetDescription) {
                 $message += " Last observed browser page: $lastObservedTargetDescription"
             }
