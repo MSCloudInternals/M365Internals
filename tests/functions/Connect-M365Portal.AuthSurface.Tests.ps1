@@ -453,6 +453,24 @@ $Config = {"pgid":"ConvergedSignIn","arrSessions":[{"id":"session-123"}],"urlLog
             }
         }
 
+        It 'selects the same local flow with -<Selector> and preserves defaults' -ForEach @(
+            @{ Selector = 'Passkey' }
+            @{ Selector = 'SoftwarePasskey' }
+        ) {
+            $options = @{ $Selector = $true }
+            $result = Connect-M365Portal @options -KeyFilePath 'local.passkey' -TenantId '11111111-2222-3333-4444-555555555555'
+
+            $result.Connected | Should -BeTrue
+            Should -Invoke Invoke-M365PasskeyAuthentication -Times 1 -Exactly -ParameterFilter {
+                $KeyFilePath -eq 'local.passkey' -and $KeyVaultApiVersion -eq '7.4' -and
+                -not $KeyVaultTenantId -and -not $KeyVaultClientId
+            }
+            Should -Invoke Connect-M365AuthArtifactSet -Times 1 -Exactly -ParameterFilter {
+                $PortalWebSession -and $TenantId -eq '11111111-2222-3333-4444-555555555555' -and $AuthFlow -eq 'SoftwarePasskey' -and
+                $ConnectionPreference -eq 'PreferPortal' -and -not $SkipValidation
+            }
+        }
+
         It 'forwards Key Vault passkey parameters from the public wrapper' {
             Mock Connect-M365Portal {
                 [pscustomobject]@{
@@ -691,12 +709,13 @@ $Config = {"pgid":"ConvergedSignIn","arrSessions":[{"id":"session-123"}],"urlLog
                     webSocketDebuggerUrl = 'ws://127.0.0.1:9222/devtools/browser/test'
                 }
             }
-            Mock Get-M365BrowserPreferredTargetContext {
+            Mock Invoke-M365BrowserCdpCommand { [pscustomobject]@{ targetId = 'launched' } }
+            Mock Get-M365BrowserTargetList {
                 [pscustomobject]@{
-                    Url          = 'https://admin.cloud.microsoft/'
-                    Title        = 'Microsoft 365 admin center'
-                    Type         = 'page'
-                    WebSocketUrl = 'ws://127.0.0.1:9222/devtools/browser/test'
+                    id                   = 'launched'
+                    url                  = 'https://admin.cloud.microsoft/adminportal'
+                    type                 = 'page'
+                    webSocketDebuggerUrl = 'ws://127.0.0.1:9222/devtools/browser/test'
                 }
             }
             Mock Start-Sleep { }
@@ -720,10 +739,28 @@ $Config = {"pgid":"ConvergedSignIn","arrSessions":[{"id":"session-123"}],"urlLog
             }
         }
 
-        It 'keeps polling briefly after ESTS appears so portal cookies can win' {
+        It 'returns the completed portal session for bootstrap when the Ajax cookie is absent' {
+            $script:browserPollTime = [datetime]'2026-01-01'
+            Mock Get-Date { $script:browserPollTime }
+            Mock Start-Sleep { $script:browserPollTime = $script:browserPollTime.AddSeconds(10) }
+            Mock Get-M365BrowserCookieJar {
+                foreach ($name in 'RootAuthToken', 'SPAAuthCookie', 'OIDCAuthCookie') {
+                    [pscustomobject]@{ name = $name; value = 'synthetic-cookie'; domain = 'admin.cloud.microsoft' }
+                }
+            }
+
             $result = Invoke-M365BrowserAuthentication -TimeoutSeconds 30 -UserAgent 'UnitTestAgent/1.0'
 
-            $result.EstsAuthCookieValue | Should -Be 'ests-cookie'
+            $cookies = $result.PortalWebSession.Cookies.GetCookies('https://admin.cloud.microsoft/')
+            $cookies.Count | Should -Be 3
+            $cookies['s.AjaxSessionKey'] | Should -BeNullOrEmpty
+        }
+
+        It 'returns only the completed portal session after an incomplete sign-in' {
+            $result = Invoke-M365BrowserAuthentication -TimeoutSeconds 30 -UserAgent 'UnitTestAgent/1.0'
+
+            $result.PSObject.Properties.Name | Should -Not -Contain 'EstsAuthCookieValue'
+            $result.PSObject.Properties.Name | Should -Not -Contain 'EstsWebSession'
             $result.PortalWebSession | Should -Not -BeNullOrEmpty
             $script:browserCookiePollCount | Should -Be 2
         }

@@ -1,5 +1,5 @@
 InModuleScope M365Internals {
-    Describe 'SSO private profile selection' -Skip:(-not $IsWindows) {
+    Describe 'SSO private profile selection' {
         BeforeEach {
             $script:preparedProfile = $null
             Mock Resolve-M365BrowserPath { [pscustomobject]@{ Name = 'Edge'; Path = 'edge.exe' } }
@@ -48,11 +48,20 @@ InModuleScope M365Internals {
         }
 
         It 'continues to select the persistent SSO default for ordinary sessions' {
-            Mock Resolve-M365BrowserProfileConfiguration { throw 'Synthetic resolver stop' }
-            { Connect-M365PortalBySSO -SkipValidation } | Should -Throw '*Synthetic resolver stop*'
-            Should -Invoke Resolve-M365BrowserProfileConfiguration -Times 1 -Exactly -ParameterFilter {
-                $ProfilePath -eq (Get-M365SsoDefaultProfilePath) -and -not $PrivateSession
+            Mock Resolve-M365BrowserProfileConfiguration { [pscustomobject]@{ ProfilePath = $ProfilePath } }
+            Mock Initialize-M365SsoProfile {
+                $script:preparedProfile = $ProfilePath
+                throw 'Synthetic initialization stop'
             }
+            { Connect-M365PortalBySSO -SkipValidation } | Should -Throw '*Synthetic initialization stop*'
+            $expected = if ($IsWindows) {
+                Join-Path $env:LOCALAPPDATA 'M365Internals\SsoEdgeProfile'
+            } elseif ($IsMacOS) {
+                Join-Path $HOME 'Library/Application Support/M365Internals/SsoBrowserProfile'
+            } else {
+                Join-Path $HOME '.config/M365Internals/sso-browser-profile'
+            }
+            $script:preparedProfile | Should -BeExactly $expected
         }
     }
 }

@@ -355,7 +355,10 @@
             Should -Invoke Invoke-M365PortalRequest -Times 0 -Exactly
         }
 
-        It 'accepts cookie sessions that bootstrap the AjaxSessionKey later' {
+        It 'bootstraps a missing AjaxSessionKey on a supplied session via <Route>' -ForEach @(
+            @{ Route = 'connection settings' }
+            @{ Route = 'public WebSession' }
+        ) {
             $session = & $script:newTestPortalWebSession -WithoutAjaxSessionKey
 
             Mock Invoke-M365PortalPostLandingBootstrap {
@@ -407,7 +410,11 @@
                 }
             }
 
-            $result = Set-M365PortalConnectionSettings -WebSession $session -AuthSource 'UnitTest' -UserAgent 'UnitTestAgent/1.0'
+            $result = if ($Route -eq 'public WebSession') {
+                Connect-M365Portal -WebSession $session -UserAgent 'UnitTestAgent/1.0'
+            } else {
+                Set-M365PortalConnectionSettings -WebSession $session -AuthSource 'UnitTest' -UserAgent 'UnitTestAgent/1.0'
+            }
 
             $result.TenantId | Should -Be '11111111-1111-1111-1111-111111111111'
             $script:m365PortalHeaders['AjaxSessionKey'] | Should -Be 'ajax-session'

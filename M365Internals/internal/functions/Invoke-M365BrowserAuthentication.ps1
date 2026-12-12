@@ -190,7 +190,7 @@ function Resolve-M365BrowserPath {
         return Resolve-M365LinuxBrowserPath
     }
 
-    throw 'Connect-M365PortalByBrowser is not supported on this operating system.'
+    throw 'Connect-M365Portal -Browser is not supported on this operating system.'
 }
 
 function Get-M365BrowserDefaultProfilePath {
@@ -209,7 +209,7 @@ function Get-M365BrowserDefaultProfilePath {
         return Join-Path $HOME '.config/M365Internals/browser-profile'
     }
 
-    throw 'Connect-M365PortalByBrowser is not supported on this operating system.'
+    throw 'Connect-M365Portal -Browser is not supported on this operating system.'
 }
 
 function Get-M365BrowserProfileDirectoryName {
@@ -377,6 +377,73 @@ function Initialize-M365BrowserProfile {
     Write-M365BrowserJsonConfigurationFile -Path $preferencesPath -Configuration $preferences
 }
 
+function Reset-M365BrowserProfileDirectory {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private helper called only for an explicit browser profile reset.')]
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$ProfilePath,
+
+        [switch]$Sso
+    )
+
+    try {
+        $root = [IO.DirectoryInfo]::new($ProfilePath)
+        # A link anywhere in the path could redirect removal outside the selected tree.
+        for ($part = $root; $part; $part = $part.Parent) {
+            if ($null -ne $part.LinkTarget -or ($part.Exists -and ($part.Attributes -band [IO.FileAttributes]::ReparsePoint))) {
+                throw [ArgumentException]::new()
+            }
+        }
+
+        if (-not $root.Exists) {
+            if ([IO.File]::Exists($ProfilePath)) {
+                throw [ArgumentException]::new()
+            }
+            return
+        }
+
+        # Check Chromium's layout by metadata only. Never open browser state files.
+        $state = [IO.FileInfo]::new([IO.Path]::Combine($ProfilePath, 'Local State'))
+        $hasLocalState = $state.Exists -and -not ($state.Attributes -band [IO.FileAttributes]::ReparsePoint)
+        $namedProfile = Get-M365BrowserProfileDirectoryName
+        $empty = $true
+        $verified = $false
+        foreach ($candidate in $root.EnumerateFileSystemInfos()) {
+            $empty = $false
+            if (-not $hasLocalState) {
+                break
+            }
+            if ($candidate.Name -cne $namedProfile -and $candidate.Name -cnotmatch '^(Default|Profile [0-9]+)$') {
+                continue
+            }
+            if ($candidate -isnot [IO.DirectoryInfo] -or ($candidate.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                continue
+            }
+            $preferences = [IO.FileInfo]::new([IO.Path]::Combine($candidate.FullName, 'Preferences'))
+            if ($preferences.Exists -and -not ($preferences.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                $verified = $true
+                break
+            }
+        }
+        if ($empty) {
+            return
+        }
+        if (-not $verified) {
+            throw [ArgumentException]::new()
+        }
+        Remove-Item -LiteralPath $ProfilePath -Recurse -Force -ErrorAction Stop -Verbose:$false -Debug:$false
+    }
+    catch {
+        # Filesystem exceptions can contain the caller's full path.
+        $errorId = if ($Sso) { 'M365SsoProfileResetFailed' } else { 'M365BrowserProfileResetFailed' }
+        throw [System.Management.Automation.ErrorRecord]::new(
+            [IO.IOException]::new('Cannot reset the browser profile. Use an empty directory or a dedicated Chromium user data directory without symbolic links in its path.'),
+            $errorId, 'InvalidOperation', $null
+        )
+    }
+}
+
 function Resolve-M365BrowserProfileConfiguration {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private helper that prepares browser profile state.')]
     [CmdletBinding()]
@@ -385,7 +452,9 @@ function Resolve-M365BrowserProfileConfiguration {
 
         [switch]$ResetProfile,
 
-        [switch]$PrivateSession
+        [switch]$PrivateSession,
+
+        [switch]$Sso
     )
 
     if ($PrivateSession -and $ProfilePath) {
@@ -403,41 +472,49 @@ function Resolve-M365BrowserProfileConfiguration {
         }
     }
 
-    $resolvedProfilePath = if ($ProfilePath) {
-        try {
-            $profileProvider = $null
-            $profileDrive = $null
-            $profileDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
-                $ProfilePath, [ref]$profileProvider, [ref]$profileDrive
-            )
-            if ($profileProvider.Name -ne 'FileSystem' -or [string]::IsNullOrEmpty($profileDirectory)) {
+    if (-not $ProfilePath) {
+        $ProfilePath = Get-M365BrowserDefaultProfilePath
+    }
+    try {
+        $provider = $drive = $null
+        $directory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
+            $ProfilePath, [ref]$provider, [ref]$drive
+        )
+        if ($provider.Name -ne 'FileSystem' -or [string]::IsNullOrWhiteSpace($ProfilePath) -or [string]::IsNullOrEmpty($directory)) {
+            throw [ArgumentException]::new()
+        }
+        # Validate and delete the same absolute, native filesystem path.
+        $separator = [IO.Path]::DirectorySeparatorChar
+        $directory = $directory.Replace([char]'\', $separator).Replace([char]'/', $separator)
+        $currentDirectory = $ExecutionContext.SessionState.Path.CurrentFileSystemLocation.ProviderPath
+        $resolvedProfilePath = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($directory, $currentDirectory))
+        if ($ResetProfile -or ($Sso -and -not $IsWindows)) {
+            if ($resolvedProfilePath -eq [IO.Path]::GetPathRoot($resolvedProfilePath)) {
                 throw [ArgumentException]::new()
             }
-            # FileSystem accepts either separator. The native browser expects a platform path.
-            $separator = [System.IO.Path]::DirectorySeparatorChar
-            $profileDirectory = $profileDirectory.Replace([char]'\', $separator).Replace([char]'/', $separator)
-            if (-not [System.IO.Path]::IsPathFullyQualified($profileDirectory)) {
-                $fileSystemLocation = $ExecutionContext.SessionState.Path.CurrentFileSystemLocation.ProviderPath
-                $profileDirectory = [System.IO.Path]::GetFullPath($profileDirectory, $fileSystemLocation)
+            foreach ($protectedPath in @($HOME, $currentDirectory, [IO.Path]::GetTempPath())) {
+                $protectedPath = [IO.Path]::TrimEndingDirectorySeparator($protectedPath)
+                if ($resolvedProfilePath -eq $protectedPath -or $protectedPath.StartsWith("$resolvedProfilePath$separator", [StringComparison]::OrdinalIgnoreCase)) {
+                    throw [ArgumentException]::new()
+                }
             }
-            $profileDirectory
-        }
-        catch {
-            $ErrorActionPreference = 'Stop'
-            throw [System.Management.Automation.ErrorRecord]::new(
-                [ArgumentException]::new('Use -ProfilePath with a dedicated filesystem directory.'),
-                'M365BrowserProfilePathInvalid', 'InvalidArgument', $null
-            )
         }
     }
-    else {
-        Get-M365BrowserDefaultProfilePath
-    }
-    if ($ResetProfile -and (Test-Path -LiteralPath $resolvedProfilePath)) {
-        Remove-Item -Path $resolvedProfilePath -Recurse -Force -ErrorAction Stop
+    catch {
+        throw [System.Management.Automation.ErrorRecord]::new(
+            [ArgumentException]::new('Use -ProfilePath with a dedicated filesystem directory.'),
+            'M365BrowserProfilePathInvalid', 'InvalidArgument', $null
+        )
     }
 
-    Initialize-M365BrowserProfile -ProfilePath $resolvedProfilePath
+    if ($ResetProfile) {
+        Reset-M365BrowserProfileDirectory -ProfilePath $resolvedProfilePath -Sso:$Sso
+    }
+
+    # Unix SSO reuses Chromium state in place. Other flows migrate Default to the named profile.
+    if (-not $Sso -or $IsWindows) {
+        Initialize-M365BrowserProfile -ProfilePath $resolvedProfilePath
+    }
 
     return [pscustomobject]@{
         ProfilePath          = $resolvedProfilePath
@@ -722,35 +799,31 @@ function Test-M365BrowserProcessOutputSuppression {
     return (-not $IsWindows) -and ($VerbosePreference -ne [System.Management.Automation.ActionPreference]::Continue)
 }
 
-function Test-M365BrowserAuthenticationCompletion {
-    [OutputType([bool])]
+function Get-M365BrowserSignInTimeoutError {
+    [OutputType([System.Management.Automation.ErrorRecord])]
     [CmdletBinding()]
     param(
-        [Microsoft.PowerShell.Commands.WebRequestSession]$PortalWebSession,
-
-        [object]$EstsCookie,
-
-        [Nullable[datetime]]$FirstEstsCookieObservedAt,
-
-        [datetime]$Deadline,
-
-        [int]$PortalCookieGracePeriodSeconds = 10
+        [switch]$Sso,
+        [switch]$Visible
     )
 
-    if ($PortalWebSession) {
-        return $true
+    $message = if ($Sso) {
+        'SSO authentication did not complete before the timeout expired.'
+    } else {
+        'Browser sign-in timed out before authentication completed.'
     }
-
-    if (-not $EstsCookie -or -not $FirstEstsCookieObservedAt) {
-        return $false
+    if ($Sso -and -not $Visible) {
+        $message += ' Retry with -Visible using the same profile and tenant.'
+    } else {
+        $message += ' Retry in the browser using the same profile and tenant.'
     }
-
-    $portalCookieGraceDeadline = ([datetime]$FirstEstsCookieObservedAt).AddSeconds($PortalCookieGracePeriodSeconds)
-    if ($portalCookieGraceDeadline -gt $Deadline) {
-        $portalCookieGraceDeadline = $Deadline
-    }
-
-    return (Get-Date) -ge $portalCookieGraceDeadline
+    $message += ' Select the intended account and complete any MFA prompts.'
+    return [System.Management.Automation.ErrorRecord]::new(
+        [System.TimeoutException]::new($message),
+        'M365PortalBrowserTimeout',
+        [System.Management.Automation.ErrorCategory]::OperationTimeout,
+        $null
+    )
 }
 
 function Get-M365BrowserFreeTcpPort {
@@ -811,33 +884,49 @@ function Get-M365BrowserTargetList {
     return @($targets | Where-Object { $_ })
 }
 
-function Get-M365BrowserPreferredWebSocketUrl {
+function Get-M365BrowserDebuggerUrl {
     [OutputType([string])]
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory)]
         [int]$Port,
-
-        [string]$FallbackWebSocketUrl
+        [string]$WebSocketUrl
     )
 
+    $endpoint = $null
+    if (-not [uri]::TryCreate($WebSocketUrl, [UriKind]::Absolute, [ref]$endpoint) -or
+        $endpoint.Scheme -ne 'ws' -or $endpoint.UserInfo -or $endpoint.Port -ne $Port -or
+        $endpoint.IdnHost -notin '127.0.0.1', 'localhost', '::1' -or
+        $endpoint.AbsolutePath -notlike '/devtools/browser/*') {
+        throw 'Browser sign-in startup failed: the browser did not become ready. Check the browser profile and retry.'
+    }
+
+    return $WebSocketUrl
+}
+
+function Open-M365BrowserSignInTab {
+    [OutputType([string])]
+    [CmdletBinding()]
+    param(
+        [string]$BrowserWebSocketUrl,
+        [string]$StartUrl
+    )
+
+    if ((Format-M365BrowserTargetDescription -Url $StartUrl) -notin
+        'https://admin.cloud.microsoft', 'https://login.microsoftonline.com', 'https://login.microsoft.com') {
+        throw 'Cannot open the sign-in tab because the sign-in address was not recognized.'
+    }
+
     try {
-        $targets = @(Get-M365BrowserTargetList -Port $Port)
-    } catch {
-        return $FallbackWebSocketUrl
+        $result = Invoke-M365BrowserCdpCommand -WebSocketUrl $BrowserWebSocketUrl -Method 'Target.createTarget' -Params @{ url = $StartUrl }
+    }
+    catch {
+        throw 'The browser could not open the sign-in tab. Close the dedicated browser and retry.'
     }
 
-    $preferredTarget = @(
-        $targets | Where-Object { $_.type -eq 'page' -and $_.url -like 'https://admin.cloud.microsoft/*' -and $_.webSocketDebuggerUrl }
-        $targets | Where-Object { $_.type -eq 'page' -and $_.url -like 'https://login.microsoftonline.com/*' -and $_.webSocketDebuggerUrl }
-        $targets | Where-Object { $_.type -eq 'page' -and $_.webSocketDebuggerUrl }
-    ) | Where-Object { $_ } | Select-Object -First 1
-
-    if ($preferredTarget) {
-        return [string]$preferredTarget.webSocketDebuggerUrl
+    if ($result.targetId -isnot [string] -or [string]::IsNullOrWhiteSpace($result.targetId)) {
+        throw 'The browser did not identify the new sign-in tab. Close the dedicated browser and retry.'
     }
-
-    return $FallbackWebSocketUrl
+    return $result.targetId
 }
 
 function Get-M365BrowserPreferredTargetContext {
@@ -847,39 +936,55 @@ function Get-M365BrowserPreferredTargetContext {
         [Parameter(Mandatory)]
         [int]$Port,
 
-        [string]$FallbackWebSocketUrl
+        [Parameter(Mandatory)]
+        [string]$TargetId
     )
 
+    $context = [pscustomobject]@{
+        Description        = $null
+        Type               = $null
+        WebSocketUrl       = $null
+        TargetId           = $null
+        IsAdminApplication = $false
+    }
+    # A missing or closed sign-in tab can never be replaced by a restored tab.
     try {
-        $targets = @(Get-M365BrowserTargetList -Port $Port)
+        $pages = @(Get-M365BrowserTargetList -Port $Port | Where-Object {
+            $_.type -eq 'page' -and $_.id -is [string] -and $_.id -ceq $TargetId
+        })
     }
     catch {
-        return [pscustomobject]@{
-            Description  = $null
-            Type         = $null
-            WebSocketUrl = $FallbackWebSocketUrl
-        }
+        return $context
     }
 
-    $preferredTarget = @(
-        $targets | Where-Object { $_.type -eq 'page' -and $_.url -like 'https://admin.cloud.microsoft/*' -and $_.webSocketDebuggerUrl }
-        $targets | Where-Object { $_.type -eq 'page' -and $_.url -like 'https://login.microsoftonline.com/*' -and $_.webSocketDebuggerUrl }
-        $targets | Where-Object { $_.type -eq 'page' -and $_.webSocketDebuggerUrl }
-    ) | Where-Object { $_ } | Select-Object -First 1
-
-    if (-not $preferredTarget) {
-        return [pscustomobject]@{
-            Description  = $null
-            Type         = $null
-            WebSocketUrl = $FallbackWebSocketUrl
-        }
+    if ($pages.Count -ne 1) { return $context }
+    $page = $pages[0]
+    $context.Description = Format-M365BrowserTargetDescription -Url $page.url
+    $context.Type = 'page'
+    if ($page.webSocketDebuggerUrl) {
+        $context.WebSocketUrl = [string]$page.webSocketDebuggerUrl
     }
+    $context.TargetId = $TargetId
+    # Only the application page qualifies. The origin also hosts sign-in,
+    # landing, error and API endpoints. Keep paths and queries out of diagnostics.
+    $context.IsAdminApplication = -not [string]::IsNullOrWhiteSpace($page.webSocketDebuggerUrl) -and
+        $context.Description -eq 'https://admin.cloud.microsoft' -and
+        $page.url -match '\Ahttps://admin\.cloud\.microsoft(?::443)?/adminportal/?(?:[?#]|\z)'
+    return $context
+}
 
-    return [pscustomobject]@{
-        Description  = Format-M365BrowserTargetDescription -Url $preferredTarget.url
-        Type         = [string]$preferredTarget.type
-        WebSocketUrl = [string]$preferredTarget.webSocketDebuggerUrl
-    }
+function Test-M365BrowserSignInCompletion {
+    [OutputType([bool])]
+    [CmdletBinding()]
+    param(
+        [int]$Port,
+        [string]$TargetId,
+        [datetime]$Deadline
+    )
+
+    if (-not $TargetId -or (Get-Date) -ge $Deadline) { return $false }
+    $current = Get-M365BrowserPreferredTargetContext -Port $Port -TargetId $TargetId
+    return $current.IsAdminApplication -and $current.TargetId -ceq $TargetId -and (Get-Date) -lt $Deadline
 }
 
 function Format-M365BrowserTargetDescription {
@@ -1010,35 +1115,6 @@ function Get-M365BrowserCookieJar {
     return @($cookieResult.cookies)
 }
 
-function Get-M365BestBrowserEstsCookie {
-    [CmdletBinding()]
-    param(
-        [object[]]$Cookies
-    )
-
-    if ($null -eq $Cookies -or $Cookies.Count -eq 0) {
-        return $null
-    }
-
-    $estsCookies = @($Cookies | Where-Object { $_.name -like 'ESTS*' -and $_.value })
-    if (-not $estsCookies) {
-        return $null
-    }
-
-    $preferenceRank = @{
-        ESTSAUTH           = 0
-        ESTSAUTHPERSISTENT = 1
-        ESTSAUTHLIGHT      = 2
-    }
-
-    return $estsCookies |
-        Sort-Object -Property @(
-            @{ Expression = { if ($preferenceRank.ContainsKey([string]$_.name)) { $preferenceRank[[string]$_.name] } else { 99 } } },
-            @{ Expression = { $_.value.Length }; Descending = $true }
-        ) |
-        Select-Object -First 1
-}
-
 function Get-M365BrowserCookieValue {
     [CmdletBinding()]
     param(
@@ -1079,7 +1155,8 @@ function New-M365BrowserPortalWebSession {
         [string]$UserAgent
     )
 
-    $requiredCookieNames = 'RootAuthToken', 'SPAAuthCookie', 'OIDCAuthCookie', 's.AjaxSessionKey'
+    # The portal bootstrap can initialize an Ajax session after authentication.
+    $requiredCookieNames = 'RootAuthToken', 'SPAAuthCookie', 'OIDCAuthCookie'
     $requiredCookieValues = @{}
     foreach ($cookieName in $requiredCookieNames) {
         $requiredCookieValues[$cookieName] = Get-M365BrowserCookieValue -Cookies $Cookies -Name $cookieName -DomainLike 'admin.cloud.microsoft'
@@ -1110,7 +1187,7 @@ function New-M365BrowserPortalWebSession {
 function Invoke-M365BrowserAuthentication {
     <#
     .SYNOPSIS
-        Launches a browser-driven sign-in flow and returns captured authentication artifacts.
+        Waits for the browser to complete admin portal sign-in.
 
     .DESCRIPTION
         This helper launches a dedicated Chromium-based browser profile, waits for the user to
@@ -1118,9 +1195,9 @@ function Invoke-M365BrowserAuthentication {
 
         When the Microsoft 365 admin portal session cookies are already present, those are
         returned so the caller can connect directly through the normal portal bootstrap path.
-        ESTS authentication cookies are also captured when available as a fallback path.
+        Account selection and MFA remain in the browser until sign-in completes or times out.
 
-        This is an internal function used by Connect-M365PortalByBrowser.
+        This is an internal function used by Connect-M365Portal -Browser.
 
     .PARAMETER Username
         Optional username to display to the user while they complete the sign-in.
@@ -1185,7 +1262,7 @@ function Invoke-M365BrowserAuthentication {
 
     try {
         $startUrl = Get-M365BrowserInteractiveStartUrl -Username $Username -TenantId $TenantId -UserAgent $UserAgent
-        $arguments = Get-M365BrowserLaunchArgumentList -Browser $browser -UsePrivateSession:$profileConfiguration.UsePrivateSession -DebugPort $debugPort -ProfileDirectory $profileDirectory -StartUrl $startUrl -UserAgent $UserAgent
+        $arguments = Get-M365BrowserLaunchArgumentList -Browser $browser -UsePrivateSession:$profileConfiguration.UsePrivateSession -DebugPort $debugPort -ProfileDirectory $profileDirectory -StartUrl 'about:blank' -UserAgent $UserAgent
 
         Write-Host "Launching $($browser.Name) for browser sign-in..."
         if ($profileConfiguration.UsePrivateSession) {
@@ -1206,80 +1283,58 @@ function Invoke-M365BrowserAuthentication {
             throw 'Browser sign-in launch failed: the browser could not be started. Check the browser installation and retry.'
         }
         $versionInfo = Get-M365BrowserCdpVersion -Port $debugPort -TimeoutSeconds 20 -Process $browserProcess
-        $browserWebSocketUrl = $versionInfo.webSocketDebuggerUrl
-        if ([string]::IsNullOrWhiteSpace($browserWebSocketUrl)) {
-            throw 'Browser sign-in startup failed: the browser did not become ready. Check the browser profile and retry.'
-        }
-
+        $browserWebSocketUrl = Get-M365BrowserDebuggerUrl -Port $debugPort -WebSocketUrl $versionInfo.webSocketDebuggerUrl
         $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
-        $selectedEstsCookie = $null
         $selectedPortalWebSession = $null
-        $firstEstsCookieObservedAt = $null
         $lastObservedTargetDescription = $null
+        $signInTargetId = Open-M365BrowserSignInTab -BrowserWebSocketUrl $browserWebSocketUrl -StartUrl $startUrl
         $lastPollFailed = $false
 
         do {
             Start-Sleep -Seconds 2
+            if ((Get-Date) -ge $deadline) { break }
 
             if ($browserProcess) {
                 $browserProcess.Refresh()
                 if ($browserProcess.HasExited) {
-                    if ($selectedPortalWebSession -or $selectedEstsCookie) {
-                        break
-                    }
-
                     throw 'Browser sign-in stopped because the browser closed before authentication completed. Retry sign-in.'
                 }
             }
 
             try {
-                $targetContext = Get-M365BrowserPreferredTargetContext -Port $debugPort -FallbackWebSocketUrl $browserWebSocketUrl
-                $browserWebSocketUrl = $targetContext.WebSocketUrl
+                $targetContext = Get-M365BrowserPreferredTargetContext -Port $debugPort -TargetId $signInTargetId
+                $lastPollFailed = $false
                 $currentTargetDescription = $targetContext.Description
                 if ($currentTargetDescription -and $currentTargetDescription -ne $lastObservedTargetDescription) {
                     $lastObservedTargetDescription = $currentTargetDescription
                     Write-Verbose "Observed browser page: $currentTargetDescription"
                 }
 
-                $cookies = @(Get-M365BrowserCookieJar -WebSocketUrl $browserWebSocketUrl)
-                $lastPollFailed = $false
+                if (-not $targetContext.IsAdminApplication) { continue }
+                if ((Get-Date) -ge $deadline) { break }
+                $cookies = @(Get-M365BrowserCookieJar -WebSocketUrl $targetContext.WebSocketUrl)
             } catch {
                 $lastPollFailed = $true
                 Write-Verbose "Cookie polling failed: $(Get-M365SafeFailureDetail -ErrorRecord $_)"
                 continue
             }
 
-            $currentEstsCookie = Get-M365BestBrowserEstsCookie -Cookies $cookies
-            if ($currentEstsCookie) {
-                $selectedEstsCookie = $currentEstsCookie
-                if (-not $firstEstsCookieObservedAt) {
-                    $firstEstsCookieObservedAt = Get-Date
-                    Write-Verbose 'Captured ESTS authentication cookie. Waiting briefly for the admin portal cookie set to appear before falling back to ESTS bootstrap.'
-                }
-            }
-
-            $selectedPortalWebSession = New-M365BrowserPortalWebSession -Cookies $cookies -UserAgent $UserAgent
-
-            if (Test-M365BrowserAuthenticationCompletion -PortalWebSession $selectedPortalWebSession -EstsCookie $selectedEstsCookie -FirstEstsCookieObservedAt $firstEstsCookieObservedAt -Deadline $deadline) {
+            if ((Get-Date) -ge $deadline) { break }
+            $candidate = New-M365BrowserPortalWebSession -Cookies $cookies -UserAgent $UserAgent
+            if ($candidate -and (Test-M365BrowserSignInCompletion -Port $debugPort -TargetId $signInTargetId -Deadline $deadline)) {
+                $selectedPortalWebSession = $candidate
                 break
             }
         } while ((Get-Date) -lt $deadline)
 
-        if (-not $selectedPortalWebSession -and -not $selectedEstsCookie) {
+        if (-not $selectedPortalWebSession) {
             if ($lastPollFailed) {
                 throw 'Browser sign-in lost its browser connection before completion. Check that the browser is running and retry.'
             }
-            throw 'Browser sign-in timed out before authentication completed. Retry and complete sign-in in the browser.'
-        }
-
-        if ($selectedPortalWebSession) {
-            Write-Verbose 'Captured admin portal session cookies from the signed-in browser session.'
-        } elseif ($selectedEstsCookie) {
-            Write-Verbose 'Captured ESTS authentication cookie before the admin portal cookie set appeared. Continuing with ESTS cookie bootstrap.'
+            throw (Get-M365BrowserSignInTimeoutError)
         }
 
         return [pscustomobject]@{
-            EstsAuthCookieValue = if ($selectedEstsCookie) { $selectedEstsCookie.value } else { $null }
             PortalWebSession    = $selectedPortalWebSession
             RetainedProfilePath = if (-not $profileConfiguration.CleanupProfileOnExit) { $profileDirectory }
         }

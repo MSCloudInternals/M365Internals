@@ -1,7 +1,7 @@
 ﻿function Connect-M365PortalByEstsCookie {
     <#
     .SYNOPSIS
-        Connects to the Microsoft 365 admin portal by using an ESTS authentication cookie.
+        Compatibility wrapper for Connect-M365Portal -EstsCookie.
 
     .DESCRIPTION
         This is a convenience wrapper around Connect-M365Portal for callers that already
@@ -52,20 +52,14 @@
     )
 
     process {
-        $connectParams = @{
-            UserAgent      = $UserAgent
-            SkipValidation = $SkipValidation
-        }
-        if ($TenantId) {
-            $connectParams.TenantId = $TenantId
-        }
+        # Mixed pipelines can leave the preceding record's parameter in PSBoundParameters.
+        $options = @{} + $PSBoundParameters
         if ($PSCmdlet.ParameterSetName -eq 'SecureString') {
-            $connectParams.SecureEstsAuthCookieValue = $SecureEstsAuthCookieValue
+            $options.Remove('EstsAuthCookieValue')
         }
         else {
-            $connectParams.EstsAuthCookieValue = $EstsAuthCookieValue
+            $options.Remove('SecureEstsAuthCookieValue')
         }
-
-        Connect-M365Portal @connectParams
+        Connect-M365Portal -EstsCookie @options
     }
 }

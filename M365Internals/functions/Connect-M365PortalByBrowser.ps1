@@ -1,7 +1,7 @@
 ﻿function Connect-M365PortalByBrowser {
     <#
     .SYNOPSIS
-        Connects to the Microsoft 365 admin portal by using an interactive browser sign-in flow.
+        Compatibility wrapper for Connect-M365Portal -Browser.
 
     .DESCRIPTION
         This is a convenience wrapper around Connect-M365Portal for the interactive
@@ -64,31 +64,6 @@
     )
 
     process {
-        $connectParams = @{
-            BrowserSignIn = $true
-            TimeoutSeconds = $TimeoutSeconds
-            UserAgent = $UserAgent
-            SkipValidation = $SkipValidation
-        }
-        if ($PSBoundParameters.ContainsKey('Username')) {
-            $connectParams.Username = $Username
-        }
-        if ($TenantId) {
-            $connectParams.TenantId = $TenantId
-        }
-        if ($BrowserPath) {
-            $connectParams.BrowserPath = $BrowserPath
-        }
-        if ($ProfilePath) {
-            $connectParams.ProfilePath = $ProfilePath
-        }
-        if ($ResetProfile) {
-            $connectParams.ResetProfile = $true
-        }
-        if ($PrivateSession) {
-            $connectParams.PrivateSession = $true
-        }
-
-        Connect-M365Portal @connectParams
+        Connect-M365Portal -Browser @PSBoundParameters
     }
 }

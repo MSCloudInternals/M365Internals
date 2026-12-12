@@ -1,13 +1,12 @@
 ﻿function Connect-M365PortalBySSO {
     <#
     .SYNOPSIS
-        Connects to the Microsoft 365 admin portal by using browser-based single sign-on.
+        Compatibility wrapper for Connect-M365Portal -SSO.
 
     .DESCRIPTION
-        This is a convenience wrapper around Connect-M365Portal for the browser-based
-        single sign-on flow. It is intended for Windows-first scenarios where the local
-        browser and operating-system account state can silently establish the admin session.
-        The SSO helper currently supports Windows only for now.
+        Forwards to the browser-based single sign-on flow in Connect-M365Portal.
+        Windows can use native device sign-in. Linux and macOS reuse sign-in state
+        in a dedicated Chromium profile.
 
     .PARAMETER TenantId
         Optional tenant ID (GUID) used to scope the Entra sign-in bootstrap.
@@ -39,7 +38,7 @@
     .EXAMPLE
         Connect-M365PortalBySSO -Visible
 
-        Launches a visible browser window and attempts to capture a Microsoft 365 admin session through SSO on Windows for now.
+        Launches a visible browser window for Microsoft 365 admin portal SSO.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
@@ -66,29 +65,6 @@
     )
 
     process {
-        $connectParams = @{
-            SSO = $true
-            Visible = $Visible
-            TimeoutSeconds = $TimeoutSeconds
-            UserAgent = $UserAgent
-            SkipValidation = $SkipValidation
-        }
-        if ($TenantId) {
-            $connectParams.TenantId = $TenantId
-        }
-        if ($BrowserPath) {
-            $connectParams.BrowserPath = $BrowserPath
-        }
-        if ($ProfilePath) {
-            $connectParams.ProfilePath = $ProfilePath
-        }
-        if ($ResetProfile) {
-            $connectParams.ResetProfile = $true
-        }
-        if ($PrivateSession) {
-            $connectParams.PrivateSession = $true
-        }
-
-        Connect-M365Portal @connectParams
+        Connect-M365Portal -SSO @PSBoundParameters
     }
 }

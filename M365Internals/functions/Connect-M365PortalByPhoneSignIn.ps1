@@ -1,7 +1,7 @@
 ﻿function Connect-M365PortalByPhoneSignIn {
     <#
     .SYNOPSIS
-        Connects to the Microsoft 365 admin portal by using Microsoft Authenticator phone sign-in.
+        Compatibility wrapper for Connect-M365Portal -PhoneSignIn.
 
     .DESCRIPTION
         This is a convenience wrapper around Connect-M365Portal for the phone sign-in flow.
@@ -45,26 +45,6 @@
     )
 
     process {
-        $resolvedUsername = $Username
-        if (-not $resolvedUsername) {
-            $resolvedUsername = Read-Host 'Username'
-        }
-
-        if (-not $resolvedUsername) {
-            throw 'No username provided.'
-        }
-
-        $connectParams = @{
-            PhoneSignIn    = $true
-            Username       = $resolvedUsername
-            TimeoutSeconds = $TimeoutSeconds
-            UserAgent      = $UserAgent
-            SkipValidation = $SkipValidation
-        }
-        if ($TenantId) {
-            $connectParams.TenantId = $TenantId
-        }
-
-        Connect-M365Portal @connectParams
+        Connect-M365Portal -PhoneSignIn @PSBoundParameters
     }
 }

@@ -50,7 +50,7 @@
             [Microsoft.PowerShell.Commands.WebRequestSession]$WebSession
         )
 
-        $connection = Set-M365PortalConnectionSettings -WebSession $WebSession -AuthSource 'WebSession' -AuthFlow 'WebSession' -RetainedProfilePath $RetainedProfilePath -UserAgent $UserAgent -SkipValidation:$SkipValidation
+        $connection = Set-M365PortalConnectionSettings -WebSession $WebSession -AuthSource 'WebSession' -AuthFlow 'WebSession' -ExpectedTenantId $TenantId -RetainedProfilePath $RetainedProfilePath -UserAgent $UserAgent -SkipValidation:$SkipValidation
         Set-ResolvedAuthFlow -Connection $connection
     }
 
@@ -65,7 +65,7 @@
         }
 
         $portalSession = Complete-M365AdminPortalSignIn -WebSession $WebSession -UserAgent $UserAgent
-        $connection = Set-M365PortalConnectionSettings -WebSession $portalSession -AuthSource 'ESTSAUTHPERSISTENT' -AuthFlow 'EstsCookie' -RetainedProfilePath $RetainedProfilePath -UserAgent $UserAgent -SkipValidation:$SkipValidation
+        $connection = Set-M365PortalConnectionSettings -WebSession $portalSession -AuthSource 'ESTSAUTHPERSISTENT' -AuthFlow 'EstsCookie' -ExpectedTenantId $TenantId -RetainedProfilePath $RetainedProfilePath -UserAgent $UserAgent -SkipValidation:$SkipValidation
         Set-ResolvedAuthFlow -Connection $connection
     }
 
@@ -120,6 +120,7 @@
             return Connect-FromEstsWebSession -WebSession $EstsWebSession
         }
         catch {
+            if ($_.FullyQualifiedErrorId -eq 'M365PortalInteractionRequired') { throw }
             $attemptErrors.Add("ESTS session bootstrap: $(Get-M365SafeFailureDetail -ErrorRecord $_)")
         }
     }
@@ -133,6 +134,7 @@
             return Connect-FromEstsCookieValue -CookieValue $EstsAuthCookieValue
         }
         catch {
+            if ($_.FullyQualifiedErrorId -eq 'M365PortalInteractionRequired') { throw }
             $attemptErrors.Add("ESTS bootstrap: $(Get-M365SafeFailureDetail -ErrorRecord $_)")
         }
     }

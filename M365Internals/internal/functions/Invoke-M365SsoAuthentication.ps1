@@ -17,6 +17,20 @@
     throw 'Connect-M365PortalBySSO is not supported on this operating system.'
 }
 
+function Resolve-M365SsoProfileConfiguration {
+    [CmdletBinding()]
+    param(
+        [string]$ProfilePath,
+        [switch]$ResetProfile,
+        [switch]$PrivateSession
+    )
+
+    if (-not $PrivateSession -and -not $ProfilePath) {
+        $ProfilePath = Get-M365SsoDefaultProfilePath
+    }
+    return Resolve-M365BrowserProfileConfiguration -Sso -ProfilePath $ProfilePath -ResetProfile:$ResetProfile -PrivateSession:$PrivateSession
+}
+
 function Initialize-M365SsoProfile {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private helper that prepares the dedicated SSO browser profile.')]
     [CmdletBinding()]
@@ -25,12 +39,17 @@ function Initialize-M365SsoProfile {
         [string]$ProfilePath
     )
 
-    if (-not (Test-Path -LiteralPath $ProfilePath)) {
-        $null = New-Item -ItemType Directory -Path $ProfilePath -Force
+    if (-not $IsWindows) {
+        try {
+            $null = [IO.Directory]::CreateDirectory($ProfilePath, [IO.UnixFileMode]'UserRead,UserWrite,UserExecute')
+        } catch {
+            throw 'Cannot prepare the SSO profile. Use a writable dedicated filesystem directory.'
+        }
+        return
     }
 
-    if (-not $IsWindows) {
-        return
+    if (-not (Test-Path -LiteralPath $ProfilePath)) {
+        $null = New-Item -ItemType Directory -Path $ProfilePath -Force
     }
 
     $defaultProfilePath = Join-Path $ProfilePath 'Default'
@@ -71,13 +90,15 @@ function Get-M365SsoLaunchArgumentList {
 
     $arguments = @(
         "--remote-debugging-port=$DebugPort",
-        '--remote-allow-origins=*',
         "--user-data-dir=$ProfilePath",
         '--no-first-run',
         '--no-default-browser-check',
-        '--disable-default-apps',
-        '--disable-features=msEdgeSyncConsent,EdgeSync,msEdgeWelcomePage,msEdgeSidebarV2'
+        '--disable-default-apps'
     )
+
+    if ($IsWindows) {
+        $arguments += '--remote-allow-origins=*', '--disable-features=msEdgeSyncConsent,EdgeSync,msEdgeWelcomePage,msEdgeSidebarV2'
+    }
 
     if (-not $Visible) {
         $arguments = @(
@@ -118,11 +139,20 @@ function Start-M365SsoBrowserProcess {
 
     $formattedArgumentList = Format-M365BrowserProcessArgumentList -Arguments $ArgumentList
 
-    if ($Visible -or -not $IsWindows) {
-        return Start-Process -FilePath $BrowserPath -ArgumentList $formattedArgumentList -PassThru
+    $options = @{}
+    if (-not $IsWindows) {
+        # Chromium prints its debugging endpoint to stderr even on successful startup.
+        $options.RedirectStandardError = '/dev/null'
+    } elseif (-not $Visible) {
+        $options.WindowStyle = 'Hidden'
+        $options.RedirectStandardError = 'NUL'
     }
 
-    return Start-Process -FilePath $BrowserPath -ArgumentList $formattedArgumentList -PassThru -WindowStyle Hidden -RedirectStandardError 'NUL'
+    try {
+        return Start-Process -FilePath $BrowserPath -ArgumentList $formattedArgumentList -PassThru -ErrorAction Stop @options
+    } catch {
+        throw 'SSO browser launch failed. Check the browser installation and retry.'
+    }
 }
 
 function Invoke-M365SsoAuthentication {
@@ -133,11 +163,11 @@ function Invoke-M365SsoAuthentication {
     .DESCRIPTION
         Starts a dedicated browser profile, lets the operating system and browser perform silent
         sign-in when possible, and extracts admin portal cookies through the browser DevTools
-        protocol. This is intended for Windows-first SSO scenarios and may support additional
-        operating systems later.
+        protocol. Windows can use native device sign-in. Linux and macOS rely on existing
+        sign-in state in the dedicated Chromium user data directory.
 
     .PARAMETER TenantId
-        Optional tenant ID (GUID) used to select the final tenant after sign-in.
+        Optional tenant ID (GUID) used to scope the Entra sign-in bootstrap.
 
     .PARAMETER Visible
         Shows the browser window instead of using a headless launch.
@@ -196,13 +226,12 @@ function Invoke-M365SsoAuthentication {
         [string]$UserAgent
     )
 
-    if (-not $IsWindows) {
-        throw 'Connect-M365PortalBySSO currently supports Windows only for now.'
+    if (-not ($IsWindows -or $IsMacOS -or $IsLinux)) {
+        throw 'Connect-M365PortalBySSO is not supported on this operating system.'
     }
 
     $browser = Resolve-M365BrowserPath -BrowserPath $BrowserPath
-    $selectedProfilePath = if ($ProfilePath) { $ProfilePath } elseif (-not $PrivateSession) { Get-M365SsoDefaultProfilePath }
-    $profileConfiguration = Resolve-M365BrowserProfileConfiguration -ProfilePath $selectedProfilePath -ResetProfile:$ResetProfile -PrivateSession:$PrivateSession
+    $profileConfiguration = Resolve-M365SsoProfileConfiguration -ProfilePath $ProfilePath -ResetProfile:$ResetProfile -PrivateSession:$PrivateSession
     $resolvedProfilePath = $profileConfiguration.ProfilePath
     $browserProcess = $null
     $browserWebSocketUrl = $null
@@ -221,7 +250,7 @@ function Invoke-M365SsoAuthentication {
             'https://admin.cloud.microsoft/'
         }
         $privateModeArgument = if ($profileConfiguration.UsePrivateSession) { Get-M365BrowserPrivateModeArgument -Browser $browser } else { $null }
-        $arguments = Get-M365SsoLaunchArgumentList -ProfilePath $resolvedProfilePath -DebugPort $debugPort -StartUrl $startUrl -PrivateModeArgument $privateModeArgument -Visible:$Visible -UserAgent $UserAgent
+        $arguments = Get-M365SsoLaunchArgumentList -ProfilePath $resolvedProfilePath -DebugPort $debugPort -StartUrl 'about:blank' -PrivateModeArgument $privateModeArgument -Visible:$Visible -UserAgent $UserAgent
 
         Write-Host "Launching $($browser.Name) for SSO sign-in..."
         if ($Visible) {
@@ -232,24 +261,21 @@ function Invoke-M365SsoAuthentication {
 
         $browserProcess = Start-M365SsoBrowserProcess -BrowserPath $browser.Path -ArgumentList $arguments -Visible:$Visible
 
-        $versionInfo = Get-M365BrowserCdpVersion -Port $debugPort -TimeoutSeconds 20
-        $browserWebSocketUrl = $versionInfo.webSocketDebuggerUrl
+        $versionInfo = Get-M365BrowserCdpVersion -Port $debugPort -TimeoutSeconds 20 -Process $browserProcess
+        $browserWebSocketUrl = Get-M365BrowserDebuggerUrl -Port $debugPort -WebSocketUrl $versionInfo.webSocketDebuggerUrl
         $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
-        $estsAuthCookieValue = $null
         $portalWebSession = $null
-        $firstEstsCookieObservedAt = $null
+        $lastPollFailed = $false
         $lastObservedTargetDescription = $null
+        $signInTargetId = Open-M365BrowserSignInTab -BrowserWebSocketUrl $browserWebSocketUrl -StartUrl $startUrl
 
         do {
             Start-Sleep -Seconds 2
+            if ((Get-Date) -ge $deadline) { break }
 
             if ($browserProcess) {
                 $browserProcess.Refresh()
                 if ($browserProcess.HasExited) {
-                    if ($portalWebSession -or $estsAuthCookieValue) {
-                        break
-                    }
-
                     if ($Visible) {
                         $message = 'The browser window closed before SSO authentication completed.'
                         if ($lastObservedTargetDescription) {
@@ -269,47 +295,39 @@ function Invoke-M365SsoAuthentication {
             }
 
             try {
-                $targetContext = Get-M365BrowserPreferredTargetContext -Port $debugPort -FallbackWebSocketUrl $browserWebSocketUrl
-                $browserWebSocketUrl = $targetContext.WebSocketUrl
+                $targetContext = Get-M365BrowserPreferredTargetContext -Port $debugPort -TargetId $signInTargetId
+                $lastPollFailed = $false
                 $currentTargetDescription = $targetContext.Description
                 if ($currentTargetDescription -and $currentTargetDescription -ne $lastObservedTargetDescription) {
                     $lastObservedTargetDescription = $currentTargetDescription
                     Write-Verbose "Observed browser page: $currentTargetDescription"
                 }
 
-                $cookies = @(Get-M365BrowserCookieJar -WebSocketUrl $browserWebSocketUrl)
+                if (-not $targetContext.IsAdminApplication) { continue }
+                if ((Get-Date) -ge $deadline) { break }
+                $cookies = @(Get-M365BrowserCookieJar -WebSocketUrl $targetContext.WebSocketUrl)
             } catch {
+                $lastPollFailed = $true
                 Write-Verbose "Cookie polling failed: $(Get-M365SafeFailureDetail -ErrorRecord $_)"
                 continue
             }
 
-            $currentEstsCookie = Get-M365BestBrowserEstsCookie -Cookies $cookies
-            if ($currentEstsCookie) {
-                $estsAuthCookieValue = $currentEstsCookie.value
-                if (-not $firstEstsCookieObservedAt) {
-                    $firstEstsCookieObservedAt = Get-Date
-                    Write-Verbose 'Captured ESTS authentication cookie. Waiting briefly for the admin portal cookie set to appear before falling back to ESTS bootstrap.'
-                }
-            }
-
-            $portalWebSession = New-M365BrowserPortalWebSession -Cookies $cookies -UserAgent $UserAgent
-
-            if (Test-M365BrowserAuthenticationCompletion -PortalWebSession $portalWebSession -EstsCookie $currentEstsCookie -FirstEstsCookieObservedAt $firstEstsCookieObservedAt -Deadline $deadline) {
+            if ((Get-Date) -ge $deadline) { break }
+            $candidate = New-M365BrowserPortalWebSession -Cookies $cookies -UserAgent $UserAgent
+            if ($candidate -and (Test-M365BrowserSignInCompletion -Port $debugPort -TargetId $signInTargetId -Deadline $deadline)) {
+                $portalWebSession = $candidate
                 break
             }
         } while ((Get-Date) -lt $deadline)
 
-        if (-not $portalWebSession -and -not $estsAuthCookieValue) {
-            $message = 'SSO authentication did not produce admin portal or ESTS cookies before the timeout expired.'
-            if ($lastObservedTargetDescription) {
-                $message += " Last observed browser page: $lastObservedTargetDescription"
+        if (-not $portalWebSession) {
+            if ($lastPollFailed) {
+                throw 'SSO lost its browser connection before completion. Check that the browser is running and retry.'
             }
-
-            throw $message
+            throw (Get-M365BrowserSignInTimeoutError -Sso -Visible:$Visible)
         }
 
         return [pscustomobject]@{
-            EstsAuthCookieValue = $estsAuthCookieValue
             PortalWebSession    = $portalWebSession
             TenantId            = $TenantId
             ProfilePath         = $resolvedProfilePath
