@@ -78,6 +78,10 @@ InModuleScope M365Internals {
 
         It 'rejects <Url> as proof of admin application completion' -ForEach @(
             @{ Url = 'https://admin.cloud.microsoft/' }
+            @{ Url = 'https://admin.cloud.microsoft/#/error' }
+            @{ Url = 'https://admin.cloud.microsoft/#/homepage-other' }
+            @{ Url = 'https://admin.cloud.microsoft/?test=auth#/homepage' }
+            @{ Url = 'https://admin.cloud.microsoft/landing#/homepage' }
             @{ Url = 'https://admin.cloud.microsoft/login?ru=/adminportal' }
             @{ Url = 'https://admin.cloud.microsoft/landing' }
             @{ Url = 'https://admin.cloud.microsoft/adminportal/home/ClassicModernAdminDataStream' }

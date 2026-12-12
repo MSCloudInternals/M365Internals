@@ -137,9 +137,11 @@ InModuleScope M365Internals {
             Should -Invoke Stop-M365BrowserProcess -Times 1 -Exactly
         }
 
-        It 'tracks only the created <Flow> tab across a lone restored tab, redirects and an unrelated Entra tab' -ForEach @(
-            @{ Flow = 'Browser'; Options = @{ Browser = $true } }
-            @{ Flow = 'SSO'; Options = @{ SSO = $true; Visible = $true } }
+        It 'tracks only the created <Flow> tab across a lone restored tab, redirects and an unrelated Entra tab on <CompletionRoute>' -ForEach @(
+            @{ Flow = 'Browser'; Options = @{ Browser = $true }; CompletionRoute = '/AdminPortal/#/homepage' }
+            @{ Flow = 'SSO'; Options = @{ SSO = $true; Visible = $true }; CompletionRoute = '/AdminPortal/#/homepage' }
+            @{ Flow = 'Browser'; Options = @{ Browser = $true }; CompletionRoute = '/#/homepage' }
+            @{ Flow = 'SSO'; Options = @{ SSO = $true; Visible = $true }; CompletionRoute = '/#/homepage' }
         ) {
             Mock Get-M365BrowserInteractiveStartUrl { 'https://login.microsoftonline.com/authorize?prompt=select_account' }
             $script:now = [datetime]'2026-01-01'
@@ -150,7 +152,7 @@ InModuleScope M365Internals {
                 @{ id = 'old'; type = 'page'; url = 'https://admin.cloud.microsoft/adminportal'; webSocketDebuggerUrl = 'ws://localhost/old' }
                 if ($script:step -eq 1) { return }
                 @{ id = 'unrelated'; type = 'page'; url = 'https://login.microsoftonline.com/prompt'; webSocketDebuggerUrl = 'ws://localhost/unrelated' }
-                $url = if ($script:step -lt 3) { 'https://login.microsoftonline.com/prompt' } else { 'https://admin.cloud.microsoft/AdminPortal/#/homepage' }
+                $url = if ($script:step -lt 3) { 'https://login.microsoftonline.com/prompt' } else { "https://admin.cloud.microsoft$CompletionRoute" }
                 @{ id = 'launched'; type = 'page'; url = $url; webSocketDebuggerUrl = 'ws://localhost/current' }
             }
             Connect-M365Portal @Options -BrowserPath $script:browserFile -ProfilePath (Join-Path $TestDrive "Restored $Flow") -TimeoutSeconds 30 -SkipValidation | Should -Be 'connected'
