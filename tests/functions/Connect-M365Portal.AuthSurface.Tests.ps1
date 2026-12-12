@@ -739,6 +739,23 @@ $Config = {"pgid":"ConvergedSignIn","arrSessions":[{"id":"session-123"}],"urlLog
             }
         }
 
+        It 'returns the completed portal session for bootstrap when the Ajax cookie is absent' {
+            $script:browserPollTime = [datetime]'2026-01-01'
+            Mock Get-Date { $script:browserPollTime }
+            Mock Start-Sleep { $script:browserPollTime = $script:browserPollTime.AddSeconds(10) }
+            Mock Get-M365BrowserCookieJar {
+                foreach ($name in 'RootAuthToken', 'SPAAuthCookie', 'OIDCAuthCookie') {
+                    [pscustomobject]@{ name = $name; value = 'synthetic-cookie'; domain = 'admin.cloud.microsoft' }
+                }
+            }
+
+            $result = Invoke-M365BrowserAuthentication -TimeoutSeconds 30 -UserAgent 'UnitTestAgent/1.0'
+
+            $cookies = $result.PortalWebSession.Cookies.GetCookies('https://admin.cloud.microsoft/')
+            $cookies.Count | Should -Be 3
+            $cookies['s.AjaxSessionKey'] | Should -BeNullOrEmpty
+        }
+
         It 'returns only the completed portal session after an incomplete sign-in' {
             $result = Invoke-M365BrowserAuthentication -TimeoutSeconds 30 -UserAgent 'UnitTestAgent/1.0'
 

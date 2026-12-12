@@ -1155,7 +1155,8 @@ function New-M365BrowserPortalWebSession {
         [string]$UserAgent
     )
 
-    $requiredCookieNames = 'RootAuthToken', 'SPAAuthCookie', 'OIDCAuthCookie', 's.AjaxSessionKey'
+    # The portal bootstrap can initialize an Ajax session after authentication.
+    $requiredCookieNames = 'RootAuthToken', 'SPAAuthCookie', 'OIDCAuthCookie'
     $requiredCookieValues = @{}
     foreach ($cookieName in $requiredCookieNames) {
         $requiredCookieValues[$cookieName] = Get-M365BrowserCookieValue -Cookies $Cookies -Name $cookieName -DomainLike 'admin.cloud.microsoft'
