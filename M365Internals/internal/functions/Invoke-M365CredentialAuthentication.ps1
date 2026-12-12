@@ -604,6 +604,7 @@ function Invoke-M365CredentialAuthentication {
 
     #region Submit credentials (type=11 = password)
     Write-Host "Submitting credentials for $Username..."
+    $preSubmissionCookie = Get-M365BestEstsCookieValue -Session $session
     $passwordHandle = [IntPtr]::Zero
     $plainPassword = $null
 
@@ -638,6 +639,11 @@ function Invoke-M365CredentialAuthentication {
     $credOutcome = Resolve-M365AuthenticationResponse -Response $credResponse -Session $session
     $authState = $credOutcome.AuthState
     if (-not $authState) {
+        $statusCode = [int]$credOutcome.Response.StatusCode
+        $terminalCookie = Get-M365BestEstsCookieValue -Session $session
+        if ($statusCode -ge 200 -and $statusCode -lt 300 -and $terminalCookie -and $terminalCookie -cne $preSubmissionCookie) {
+            return New-M365EstsAuthenticationResult -WebSession $session -EstsAuthCookieValue $terminalCookie
+        }
         throw "Unexpected response after credential submission."
     }
 
