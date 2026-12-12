@@ -144,12 +144,24 @@
         }
 
         try {
-            return Get-M365LoginPageConfig -Content $responseContent
+            $config = Get-M365LoginPageConfig -Content $responseContent
         }
         catch {
             Write-Verbose 'Could not parse the ESTS page config while resolving the admin portal authorize handoff.'
             return $null
         }
+
+        # Stop before selecting another session when Entra has rejected the account selection.
+        $code = $config.PSObject.Properties['sErrorCode']?.Value
+        if (($code -is [string] -or $code -is [int] -or $code -is [long]) -and [string]$code -ceq '160011') {
+            throw [System.Management.Automation.ErrorRecord]::new(
+                [System.InvalidOperationException]::new('Entra rejected the account selection (160011). Retry interactively with Connect-M365Portal -Browser and select the intended account. Keep any requested -TenantId.'),
+                'M365PortalInteractionRequired',
+                [System.Management.Automation.ErrorCategory]::AuthenticationError,
+                $null
+            )
+        }
+        return $config
     }
 
     function Resolve-AuthorizeInterruptResult {

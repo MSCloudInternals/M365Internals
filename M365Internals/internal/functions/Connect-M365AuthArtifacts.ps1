@@ -120,6 +120,7 @@
             return Connect-FromEstsWebSession -WebSession $EstsWebSession
         }
         catch {
+            if ($_.FullyQualifiedErrorId -eq 'M365PortalInteractionRequired') { throw }
             $attemptErrors.Add("ESTS session bootstrap: $(Get-M365SafeFailureDetail -ErrorRecord $_)")
         }
     }
@@ -133,6 +134,7 @@
             return Connect-FromEstsCookieValue -CookieValue $EstsAuthCookieValue
         }
         catch {
+            if ($_.FullyQualifiedErrorId -eq 'M365PortalInteractionRequired') { throw }
             $attemptErrors.Add("ESTS bootstrap: $(Get-M365SafeFailureDetail -ErrorRecord $_)")
         }
     }

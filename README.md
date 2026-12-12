@@ -360,7 +360,7 @@ If you only want to check whether this PowerShell session has a connection, run
 - Browser sign-in resolves an explicit `-ProfilePath` to an absolute filesystem directory before launch. Repeat the same browser and profile to reuse its sign-in state.
 - Reconnect validation uses a separate candidate web session and routing headers. The stored connection stays active until the candidate succeeds.
 - `Test-M365PortalIdentity` corroborates the current-user principal and active tenant against the authenticated admin shell on the same session. It returns only verdicts. Missing evidence returns `Unknown`. The software-passkey flow was qualified on the Linux lab; Windows SSO and cold browser sign-in still need qualification.
-- `-SSO` supports native device sign-in on Windows and dedicated Chromium profile reuse on Linux and macOS. Use `-Visible` to sign in to a dedicated profile, then reuse the same browser and profile for subsequent headless connections.
+- `-SSO` supports native device sign-in on Windows and dedicated Chromium profile reuse on Linux and macOS. Use `-Visible` to sign in to a dedicated profile, then use the same browser and profile for headless sign-in. If Entra rejects account selection with code `160011`, retry interactively with `Connect-M365Portal -Browser`, keeping any requested `-TenantId`. Verify the result with `Test-M365PortalIdentity`.
 - The portal can reject stale cookies. `-EstsCookie` (alias `-ESTS`) accepts plain or secure input through the pipeline. The named cookie parameters also work without the switch.
 
 ### Authentication examples

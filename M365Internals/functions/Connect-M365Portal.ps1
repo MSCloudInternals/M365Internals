@@ -110,6 +110,8 @@
         Uses browser-based single sign-on to capture an authenticated admin portal session.
         Windows can use native device sign-in. Linux and macOS reuse sign-in state
         in a dedicated Chromium profile. Use Visible to sign in to that profile.
+        If Entra rejects an account selection (160011), retry with -Browser and
+        the same tenant constraint. Verify the new connection with Test-M365PortalIdentity.
 
     .PARAMETER Passkey
         Selects software passkey sign-in. Alias: SoftwarePasskey.

@@ -73,7 +73,7 @@ Current validation work has confirmed the public cmdlet surface live by using so
 - `-ResetWebSession` revalidates an independent copy of the active session. Missing or conflicting tenant evidence leaves the original connection in place. Reset cannot be combined with `-SkipValidation`.
 - Use `Test-M365PortalIdentity` with trusted expected principal and resource tenant IDs after connecting or resetting. Require both verdicts to be `Verified` before using the session. A sign-in hint such as `-TenantId` alone cannot verify identity.
 - `Get-M365PortalConnectionStatus` reports whether this PowerShell session has a portal connection and whether its retained browser profile directory is available. It uses local state and makes no portal requests.
-- `-SSO` supports native device sign-in on Windows and dedicated Chromium profile reuse on Linux and macOS. Use `-Visible` to sign in to a dedicated profile, then reuse the same browser and profile for subsequent headless connections.
+- `-SSO` supports native device sign-in on Windows and dedicated Chromium profile reuse on Linux and macOS. Use `-Visible` to sign in to a dedicated profile, then use the same browser and profile for headless sign-in. If Entra rejects account selection with code `160011`, retry interactively with `Connect-M365Portal -Browser`, keeping any requested `-TenantId`. Verify the result with `Test-M365PortalIdentity`.
 - The portal can reject stale cookies. `-EstsCookie` (alias `-ESTS`) accepts plain or secure input through the pipeline. The named cookie parameters also work without the switch.
 
 ## Available Cmdlets
