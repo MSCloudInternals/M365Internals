@@ -1,3 +1,7 @@
+$adapterRoot = Join-Path $PSScriptRoot '../../M365Internals/internal/functions'
+. (Join-Path $adapterRoot 'Get-M365McpPortalContext.ps1')
+. (Join-Path $adapterRoot 'Get-M365McpDomainPayload.ps1')
+
 function New-FixtureSession([string]$Product) {
     $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
     if ($Product -ceq 'purview') {
