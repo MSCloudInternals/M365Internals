@@ -1,0 +1,57 @@
+name: Validate release artifact handoff
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/sign-release.yml'
+      - '.github/workflows/smoke-release-candidate.yml'
+      - '.github/workflows/validate-release-handoff.yml'
+      - '.github/actions/setup-powershell/action.yml'
+      - 'build/Stage-M365Release.ps1'
+      - 'build/Test-M365ReleaseImport.ps1'
+
+permissions: {}
+
+jobs:
+  stage:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      artifact-name: ${{ steps.stage.outputs.artifact-name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-powershell
+        id: powershell
+        with:
+          version: 7.6.6
+      - name: Stage an unsigned test candidate
+        id: stage
+        shell: bash
+        env:
+          PWSH: ${{ steps.powershell.outputs.executable }}
+        run: |
+          stage="$RUNNER_TEMP/m365-handoff"
+          "$PWSH" -NoProfile -NonInteractive -File build/Stage-M365Release.ps1 -Commit "$GITHUB_SHA" -Destination "$stage"
+          echo "root=$stage" >> "$GITHUB_OUTPUT"
+          echo "artifact-name=m365-unsigned-handoff-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Upload the unsigned test candidate
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ steps.stage.outputs.artifact-name }}
+          path: ${{ steps.stage.outputs.root }}/
+          if-no-files-found: error
+          retention-days: 1
+
+  smoke-test:
+    needs: stage
+    uses: ./.github/workflows/smoke-release-candidate.yml
+    permissions:
+      actions: read
+      contents: read
+    with:
+      artifact-name: ${{ needs.stage.outputs.artifact-name }}

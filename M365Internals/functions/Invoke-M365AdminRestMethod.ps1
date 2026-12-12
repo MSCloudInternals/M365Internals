@@ -5,8 +5,7 @@
 
     .DESCRIPTION
         Executes REST API requests against admin.cloud.microsoft by using the active portal
-        session and headers established by Connect-M365Portal. Before each request, the cmdlet
-        refreshes the stored portal connection settings from the current cookie jar so headers
+        session or a request-specific web session. The cmdlet reads the selected cookie jar so headers
         such as AjaxSessionKey and x-portal-routekey stay in sync with the session.
         Requests use the HTTPS admin.cloud.microsoft origin. Reads may follow up to five
         redirects within that origin. Writes make one attempt and report an unconfirmed
@@ -25,10 +24,11 @@
         The content type to use for the request. Defaults to 'application/json'.
 
     .PARAMETER WebSession
-        The web session to use for the request. Defaults to the current script-scoped portal session.
+        Defaults to the active portal session. An alternate session applies only to this request.
+        Use Connect-M365Portal -WebSession to change the active connection.
 
     .PARAMETER Headers
-        Additional headers to merge with the current portal headers.
+        Additional headers to merge with the selected session headers.
 
     .PARAMETER Body
         The request body, if applicable.
@@ -99,26 +99,16 @@
             throw 'No Microsoft 365 admin portal session is available. Run Connect-M365Portal first or provide -WebSession.'
         }
 
-        if ($WebSession -eq $script:m365PortalSession) {
+        if ([object]::ReferenceEquals($WebSession, $script:m365PortalSession)) {
             Update-M365PortalConnectionSettings
+            $resolvedHeaders = $script:m365PortalHeaders.Clone()
         }
         else {
-            $authSource = if ($script:m365PortalConnection -and $script:m365PortalConnection.Source) {
-                $script:m365PortalConnection.Source
-            }
-            else {
-                'WebSession'
-            }
-
-            $null = Set-M365PortalConnectionSettings -WebSession $WebSession -AuthSource $authSource -UserAgent $WebSession.UserAgent -SkipValidation
+            $resolvedHeaders = Set-M365PortalConnectionSettings -WebSession $WebSession -UserAgent $WebSession.UserAgent -RequestHeadersOnly
         }
     }
 
     process {
-        $resolvedHeaders = @{}
-        foreach ($headerEntry in @($script:m365PortalHeaders.GetEnumerator())) {
-            $resolvedHeaders[$headerEntry.Key] = $headerEntry.Value
-        }
         if ($Headers) {
             foreach ($headerEntry in @($Headers.GetEnumerator())) {
                 $resolvedHeaders[$headerEntry.Key] = $headerEntry.Value

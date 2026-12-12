@@ -255,7 +255,7 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
         ]);
         const scripts = formTab.scripts();
         for (const [index, body] of ['id=second+%26+%2B&empty=&id=first', 'id=own+text', '', 'null'].entries()) {
-            assert.ok(scripts[index].includes("\n$Body = @'\n" + body + "\n'@\n"));
+            assert.ok(scripts[index].includes("\n$Body = '" + body + "'\n"));
             assert.ok(scripts[index].endsWith(" -ContentType 'application/x-www-form-urlencoded' -Body $Body"));
         }
         for (const script of scripts.slice(4)) {

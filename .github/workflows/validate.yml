@@ -22,6 +22,20 @@ jobs:
         run: '"${{ steps.powershell.outputs.executable }}" -NoProfile -File ./build/vsts-validate.ps1'
         shell: bash
 
+  m365ray-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: node --test tests/m365ray/*.test.cjs
+
   windows-signature-check:
     runs-on: windows-2025
     timeout-minutes: 10
@@ -31,7 +45,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Run release staging and signature tests
+      - name: Run Windows release and private SSO tests
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -47,21 +61,27 @@ jobs:
               $ErrorActionPreference = 'Stop'
               Install-Module -Name Pester -RequiredVersion 6.2.0 -Repository PSGallery -Scope CurrentUser -Force
               Import-Module Pester -RequiredVersion 6.2.0
-              Invoke-Pester -Path ./tests/general/ReleaseStage.Tests.ps1, ./tests/general/ReleaseSignature.Tests.ps1 -Output Detailed -CI
+              Import-Module ./M365Internals/M365Internals.psd1
+              Invoke-Pester -Path @(
+                  './tests/general/ReleaseStage.Tests.ps1'
+                  './tests/general/ReleaseSignature.Tests.ps1'
+                  './tests/functions/Connect-M365Portal.PrivateSso.Tests.ps1'
+              ) -Output Detailed -CI
           }
           exit $LASTEXITCODE
 
   # Keep the exact status check required by the main branch ruleset.
   validate:
     if: always()
-    needs: [validate-matrix, windows-signature-check]
+    needs: [validate-matrix, windows-signature-check, m365ray-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Require PowerShell and Windows signature checks to pass
+      - name: Require PowerShell, Windows signature, and M365Ray checks to pass
         shell: bash
         env:
           MATRIX_RESULT: ${{ needs.validate-matrix.result }}
           SIGNATURE_RESULT: ${{ needs.windows-signature-check.result }}
-        run: test "$MATRIX_RESULT" = success && test "$SIGNATURE_RESULT" = success
+          M365RAY_RESULT: ${{ needs.m365ray-tests.result }}
+        run: test "$MATRIX_RESULT" = success && test "$SIGNATURE_RESULT" = success && test "$M365RAY_RESULT" = success

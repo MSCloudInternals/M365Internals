@@ -15,6 +15,8 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 25
     environment: artifact-signing
+    outputs:
+      artifact-name: ${{ steps.stage.outputs.artifact-name }}
     permissions:
       contents: read
       id-token: write
@@ -63,6 +65,7 @@ jobs:
           $stage = Join-Path $env:RUNNER_TEMP 'm365-release'
           ./build/Stage-M365Release.ps1 -Commit $env:GITHUB_SHA -Destination $stage
           "root=$stage" >> $env:GITHUB_OUTPUT
+          "artifact-name=M365Internals-signed-$env:GITHUB_SHA-$env:GITHUB_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT
 
       - name: Authenticate the dedicated signer with OIDC
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
@@ -108,7 +111,16 @@ jobs:
       - name: Retain the verified candidate
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: M365Internals-signed-${{ github.sha }}-${{ github.run_attempt }}
+          name: ${{ steps.stage.outputs.artifact-name }}
           path: ${{ steps.stage.outputs.root }}/
           if-no-files-found: error
           retention-days: 14
+
+  smoke-test:
+    needs: sign
+    uses: ./.github/workflows/smoke-release-candidate.yml
+    permissions:
+      actions: read
+      contents: read
+    with:
+      artifact-name: ${{ needs.sign.outputs.artifact-name }}
