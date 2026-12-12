@@ -25,5 +25,22 @@ InModuleScope M365Internals {
 
             (Get-M365Cache @key).Value.nested.items[0].name | Should -BeExactly 'original'
         }
+
+        It 'preserves ordered provider keys that shadow hashtable properties' {
+            $key = @{ CacheKey = 'CacheIsolationFixture'; TenantId = 'synthetic-tenant' }
+            $response = ConvertFrom-Json '{"Keys":"provider value","Id":1,"id":2,"nested":{"name":"original"}}' -AsHashtable
+            $null = Set-M365Cache @key -Value $response
+            $response['nested']['name'] = 'changed after write'
+
+            $firstRead = (Get-M365Cache @key).Value
+            ($firstRead.PSBase.Keys -join ',') | Should -BeExactly 'Keys,Id,id,nested'
+            $firstRead['Keys'] | Should -BeExactly 'provider value'
+            $firstRead['Id'] | Should -Be 1
+            $firstRead['id'] | Should -Be 2
+            $firstRead['nested']['name'] | Should -BeExactly 'original'
+            $firstRead['nested']['name'] = 'changed after read'
+
+            (Get-M365Cache @key).Value['nested']['name'] | Should -BeExactly 'original'
+        }
     }
 }

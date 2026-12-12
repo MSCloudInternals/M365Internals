@@ -14,7 +14,7 @@
 
     if ($Value -is [hashtable]) {
         $copy = $Value.Clone()
-        foreach ($key in @($Value.Keys)) {
+        foreach ($key in @($Value.PSBase.Keys)) {
             $copy[$key] = Copy-M365CacheValue -Value $Value[$key]
         }
         return $copy
