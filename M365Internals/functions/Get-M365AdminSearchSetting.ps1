@@ -111,15 +111,6 @@
             return $InputObject
         }
 
-        function Get-CacheToken {
-            param(
-                [Parameter(Mandatory)]
-                [string]$Value
-            )
-
-            return ([regex]::Replace($Value, '[^A-Za-z0-9]+', '_')).Trim('_')
-        }
-
         function Get-ConfigurationSettingsResult {
             $result = Get-SearchPortalData -Path '/admin/api/searchadminapi/ConfigurationSettings' -CacheKey 'M365AdminSearchSetting:ConfigurationSettings' -Force:$Force
             if ($null -ne $result) {
@@ -221,13 +212,14 @@
         }
 
         if ($Name -eq 'Qnas') {
-            $serviceToken = Get-CacheToken -Value $QnasServiceType
-            $filterToken = Get-CacheToken -Value $QnasFilter
             try {
-                $result = Get-SearchPortalData -Path '/admin/api/searchadminapi/Qnas' -CacheKey ("M365AdminSearchSetting:Qnas:{0}:{1}" -f $serviceToken, $filterToken) -Method Post -Body @{
+                $body = ConvertTo-Json -InputObject ([ordered]@{
                     ServiceType = $QnasServiceType
-                    Filter = $QnasFilter
-                } -Force:$Force
+                    Filter      = $QnasFilter
+                }) -Compress
+                $bodyBytes = [System.Text.Encoding]::UTF8.GetBytes($body)
+                $bodyHash = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($bodyBytes))
+                $result = Get-SearchPortalData -Path '/admin/api/searchadminapi/Qnas' -CacheKey "M365AdminSearchSetting:Qnas:$bodyHash" -Method Post -Body $body -Force:$Force
                 $result = Add-SearchSettingTypeName -InputObject $result -SectionName $Name
             }
             catch {
