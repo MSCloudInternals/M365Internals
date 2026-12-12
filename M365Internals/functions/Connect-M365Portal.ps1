@@ -107,7 +107,8 @@
 
     .PARAMETER SSO
         Uses browser-based single sign-on to capture an authenticated admin portal session.
-        This flow currently supports Windows only for now.
+        Windows can use native device sign-in. Linux and macOS reuse sign-in state
+        in a dedicated Chromium profile. Use Visible to sign in to that profile.
 
     .PARAMETER Passkey
         Selects software passkey sign-in. Alias: SoftwarePasskey.
