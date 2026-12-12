@@ -118,38 +118,9 @@ jobs:
 
   smoke-test:
     needs: sign
-    runs-on: windows-2025
-    timeout-minutes: 10
+    uses: ./.github/workflows/smoke-release-candidate.yml
     permissions:
       actions: read
       contents: read
-    steps:
-      - name: Check out the smoke test at the dispatched commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-
-      - name: Download the verified candidate
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CANDIDATE_ARTIFACT_NAME: ${{ needs.sign.outputs.artifact-name }}
-        run: |
-          if ([string]::IsNullOrWhiteSpace($env:CANDIDATE_ARTIFACT_NAME)) { throw 'Signing job did not identify its candidate artifact.' }
-          $destination = Join-Path $env:RUNNER_TEMP 'signed-candidate'
-          gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY `
-              --name $env:CANDIDATE_ARTIFACT_NAME `
-              --dir $destination
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Verify that the signed artifact imports and builds its command catalog
-        shell: pwsh
-        working-directory: ${{ runner.temp }}
-        run: |
-          #Requires -Version 7.6
-          $ErrorActionPreference = 'Stop'
-          $script = Join-Path $env:GITHUB_WORKSPACE 'build/Test-M365ReleaseImport.ps1'
-          $module = Join-Path $env:RUNNER_TEMP 'signed-candidate/M365Internals'
-          pwsh -NoProfile -NonInteractive -File $script -ModulePath $module
-          exit $LASTEXITCODE
+    with:
+      artifact-name: ${{ needs.sign.outputs.artifact-name }}

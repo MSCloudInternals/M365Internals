@@ -54,6 +54,14 @@ and [Microsoft certificate and timestamp guidance](https://learn.microsoft.com/e
    Authentication uses the federated Azure CLI session.
    [Microsoft profile-level role assignment](https://learn.microsoft.com/en-us/azure/artifact-signing/tutorial-assign-roles).
 
+## Pull request handoff check
+
+Changes to release handoff files trigger a hosted check for branches in this
+repository. It stages and uploads an unsigned test package, then calls the same
+Windows download and clean-import workflow used by signed candidates. The test
+artifact expires after one day. The check uses neither the signing environment
+nor the publishing workflow.
+
 ## First signing control
 
 After setup and explicit approval to create production signatures, dispatch

@@ -1,0 +1,62 @@
+name: Smoke-test release candidate
+
+on:
+  workflow_call:
+    inputs:
+      artifact-name:
+        description: Name of the staged candidate uploaded by the calling workflow
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  import:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out the smoke test at the candidate commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Install pinned PowerShell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Join-Path $env:RUNNER_TEMP 'PowerShell-7.6.6-win-x64.zip'
+          $install = Join-Path $env:RUNNER_TEMP 'm365-smoke-pwsh'
+          $uri = 'https://github.com/PowerShell/PowerShell/releases/download/v7.6.6/PowerShell-7.6.6-win-x64.zip'
+          Invoke-WebRequest -Uri $uri -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ine '02fe458be20493fbdf43f61ea20610b811ee6c738ab1676c61b9cfcd1a33c860') {
+              throw 'PowerShell archive checksum mismatch.'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $install
+
+      - name: Download the staged candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_ARTIFACT_NAME: ${{ inputs.artifact-name }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:CANDIDATE_ARTIFACT_NAME)) { throw 'The producer did not identify a candidate artifact.' }
+          $destination = Join-Path $env:RUNNER_TEMP 'm365-smoke-candidate'
+          gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY `
+              --name $env:CANDIDATE_ARTIFACT_NAME `
+              --dir $destination
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Import the candidate and build its command catalog
+        working-directory: ${{ runner.temp }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $script = Join-Path $env:GITHUB_WORKSPACE 'build/Test-M365ReleaseImport.ps1'
+          $module = Join-Path $env:RUNNER_TEMP 'm365-smoke-candidate/M365Internals'
+          $pwsh = Join-Path $env:RUNNER_TEMP 'm365-smoke-pwsh/pwsh.exe'
+          & $pwsh -NoProfile -NonInteractive -File $script -ModulePath $module
+          exit $LASTEXITCODE
