@@ -920,39 +920,87 @@ function Get-M365BrowserPreferredTargetContext {
         [Parameter(Mandatory)]
         [int]$Port,
 
-        [string]$FallbackWebSocketUrl
+        [string]$FallbackWebSocketUrl,
+
+        [string]$TargetId,
+
+        [string]$StartUrl,
+
+        [switch]$RequireLaunchMatch
     )
 
+    $context = [pscustomobject]@{
+        Description        = $null
+        Type               = $null
+        WebSocketUrl       = $FallbackWebSocketUrl
+        TargetId           = $null
+        IsAdminApplication = $false
+        RequireLaunchMatch = [bool]$RequireLaunchMatch
+    }
     try {
-        $targets = @(Get-M365BrowserTargetList -Port $Port)
+        $pages = @(Get-M365BrowserTargetList -Port $Port | Where-Object { $_.type -eq 'page' })
     }
     catch {
-        return [pscustomobject]@{
-            Description  = $null
-            Type         = $null
-            WebSocketUrl = $FallbackWebSocketUrl
+        return $context
+    }
+
+    # A restored admin tab cannot stand in for the sign-in tab. Never switch
+    # identities after a redirect, a missing target list, or a closed tab.
+    $signInPages = @($pages | Where-Object {
+        (Format-M365BrowserTargetDescription -Url $_.url) -in 'https://login.microsoftonline.com', 'https://login.microsoft.com'
+    })
+    if ($TargetId) {
+        $matchesById = @($pages | Where-Object { $_.id -ceq $TargetId })
+        if ($matchesById.Count -ne 1) { return $context }
+        $page = $matchesById[0]
+    }
+    elseif ($pages.Count -eq 1 -and -not $RequireLaunchMatch) {
+        $page = $pages[0]
+    }
+    else {
+        # Once several pages have been observed, closing one cannot establish
+        # which remaining page was launched for this connection.
+        if ($pages.Count -gt 1) { $context.RequireLaunchMatch = $true }
+        $launched = @($pages | Where-Object { $StartUrl -and $_.url -ceq $StartUrl })
+        if ($launched.Count -eq 1) {
+            $page = $launched[0]
+        }
+        elseif ($signInPages.Count -eq 1) {
+            $page = $signInPages[0]
+        }
+        else {
+            return $context
         }
     }
 
-    $preferredTarget = @(
-        $targets | Where-Object { $_.type -eq 'page' -and $_.url -like 'https://admin.cloud.microsoft/*' -and $_.webSocketDebuggerUrl }
-        $targets | Where-Object { $_.type -eq 'page' -and $_.url -like 'https://login.microsoftonline.com/*' -and $_.webSocketDebuggerUrl }
-        $targets | Where-Object { $_.type -eq 'page' -and $_.webSocketDebuggerUrl }
-    ) | Where-Object { $_ } | Select-Object -First 1
-
-    if (-not $preferredTarget) {
-        return [pscustomobject]@{
-            Description  = $null
-            Type         = $null
-            WebSocketUrl = $FallbackWebSocketUrl
-        }
+    $context.Description = Format-M365BrowserTargetDescription -Url $page.url
+    $context.Type = 'page'
+    if ($page.webSocketDebuggerUrl) {
+        $context.WebSocketUrl = [string]$page.webSocketDebuggerUrl
     }
+    if ([string]::IsNullOrWhiteSpace($page.id)) { return $context }
+    $context.TargetId = [string]$page.id
+    # Only the application page qualifies. The origin also hosts sign-in,
+    # landing, error and API endpoints. Keep paths and queries out of diagnostics.
+    $context.IsAdminApplication = $signInPages.Count -eq 0 -and
+        -not [string]::IsNullOrWhiteSpace($page.webSocketDebuggerUrl) -and
+        $context.Description -eq 'https://admin.cloud.microsoft' -and
+        $page.url -match '\Ahttps://admin\.cloud\.microsoft(?::443)?/adminportal/?(?:[?#]|\z)'
+    return $context
+}
 
-    return [pscustomobject]@{
-        Description  = Format-M365BrowserTargetDescription -Url $preferredTarget.url
-        Type         = [string]$preferredTarget.type
-        WebSocketUrl = [string]$preferredTarget.webSocketDebuggerUrl
-    }
+function Test-M365BrowserSignInCompletion {
+    [OutputType([bool])]
+    [CmdletBinding()]
+    param(
+        [int]$Port,
+        [string]$TargetId,
+        [datetime]$Deadline
+    )
+
+    if (-not $TargetId -or (Get-Date) -ge $Deadline) { return $false }
+    $current = Get-M365BrowserPreferredTargetContext -Port $Port -TargetId $TargetId
+    return $current.IsAdminApplication -and $current.TargetId -ceq $TargetId -and (Get-Date) -lt $Deadline
 }
 
 function Format-M365BrowserTargetDescription {
@@ -1258,10 +1306,13 @@ function Invoke-M365BrowserAuthentication {
         $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
         $selectedPortalWebSession = $null
         $lastObservedTargetDescription = $null
+        $signInTargetId = $null
+        $requireLaunchMatch = $false
         $lastPollFailed = $false
 
         do {
             Start-Sleep -Seconds 2
+            if ((Get-Date) -ge $deadline) { break }
 
             if ($browserProcess) {
                 $browserProcess.Refresh()
@@ -1271,25 +1322,31 @@ function Invoke-M365BrowserAuthentication {
             }
 
             try {
-                $targetContext = Get-M365BrowserPreferredTargetContext -Port $debugPort -FallbackWebSocketUrl $browserWebSocketUrl
-                $browserWebSocketUrl = $targetContext.WebSocketUrl
+                $targetContext = Get-M365BrowserPreferredTargetContext -Port $debugPort -TargetId $signInTargetId -StartUrl $startUrl -RequireLaunchMatch:$requireLaunchMatch
+                if (-not $signInTargetId) {
+                    $signInTargetId = $targetContext.TargetId
+                    $requireLaunchMatch = $targetContext.RequireLaunchMatch
+                }
+                $lastPollFailed = $false
                 $currentTargetDescription = $targetContext.Description
                 if ($currentTargetDescription -and $currentTargetDescription -ne $lastObservedTargetDescription) {
                     $lastObservedTargetDescription = $currentTargetDescription
                     Write-Verbose "Observed browser page: $currentTargetDescription"
                 }
 
-                $cookies = @(Get-M365BrowserCookieJar -WebSocketUrl $browserWebSocketUrl)
-                $lastPollFailed = $false
+                if (-not $signInTargetId -or -not $targetContext.IsAdminApplication) { continue }
+                if ((Get-Date) -ge $deadline) { break }
+                $cookies = @(Get-M365BrowserCookieJar -WebSocketUrl $targetContext.WebSocketUrl)
             } catch {
                 $lastPollFailed = $true
                 Write-Verbose "Cookie polling failed: $(Get-M365SafeFailureDetail -ErrorRecord $_)"
                 continue
             }
 
-            $selectedPortalWebSession = New-M365BrowserPortalWebSession -Cookies $cookies -UserAgent $UserAgent
-
-            if ($selectedPortalWebSession) {
+            if ((Get-Date) -ge $deadline) { break }
+            $candidate = New-M365BrowserPortalWebSession -Cookies $cookies -UserAgent $UserAgent
+            if ($candidate -and (Test-M365BrowserSignInCompletion -Port $debugPort -TargetId $signInTargetId -Deadline $deadline)) {
+                $selectedPortalWebSession = $candidate
                 break
             }
         } while ((Get-Date) -lt $deadline)

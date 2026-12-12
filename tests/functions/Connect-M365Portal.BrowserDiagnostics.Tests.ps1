@@ -66,11 +66,48 @@ InModuleScope M365Internals {
             Mock Stop-M365BrowserProcess {}
             Mock Remove-M365BrowserProcessRedirectFiles {}
             Mock Get-M365BrowserCdpVersion { [pscustomobject]@{ webSocketDebuggerUrl = 'ws://127.0.0.1/test' } }
-            Mock Get-M365BrowserPreferredTargetContext { [pscustomobject]@{ WebSocketUrl = 'ws://127.0.0.1/test' } }
-            Mock Start-Sleep {}
-            Mock Get-Date { $script:clock = $script:clock.AddSeconds(31); $script:clock }
+            Mock Get-M365BrowserTargetList {
+                @{ type = 'page'; id = 'flow'; url = 'https://admin.cloud.microsoft/adminportal'; webSocketDebuggerUrl = 'ws://127.0.0.1/test' }
+            }
+            Mock Start-Sleep { $script:clock = $script:clock.AddSeconds(15) }
+            Mock Get-Date { $script:clock }
             Mock Invoke-M365BrowserCdpCommand { [pscustomobject]@{ cookies = @() } }
             Mock New-M365BrowserPortalWebSession { $null }
+        }
+
+        It 'rejects <Url> as proof of admin application completion' -ForEach @(
+            @{ Url = 'https://admin.cloud.microsoft/' }
+            @{ Url = 'https://admin.cloud.microsoft/login?ru=/adminportal' }
+            @{ Url = 'https://admin.cloud.microsoft/landing' }
+            @{ Url = 'https://admin.cloud.microsoft/adminportal/home/ClassicModernAdminDataStream' }
+            @{ Url = 'https://admin.cloud.microsoft/adminportal-other' }
+            @{ Url = 'https://admin.cloud.microsoft.example.invalid/adminportal' }
+            @{ Url = 'https://other@admin.cloud.microsoft/adminportal' }
+            @{ Url = 'http://admin.cloud.microsoft/adminportal' }
+            @{ Url = 'https://admin.cloud.microsoft:444/adminportal' }
+        ) {
+            Mock Get-M365BrowserTargetList {
+                @{ type = 'page'; id = 'flow'; url = $Url; webSocketDebuggerUrl = 'ws://localhost/flow' }
+            }
+            (Get-M365BrowserPreferredTargetContext -Port 1234).IsAdminApplication | Should -BeFalse
+        }
+
+        It 'requires a stable page identity and a fresh target list' {
+            Mock Get-M365BrowserTargetList {
+                @{ type = 'page'; url = 'https://admin.cloud.microsoft/adminportal'; webSocketDebuggerUrl = 'ws://localhost/test' }
+            }
+            (Get-M365BrowserPreferredTargetContext -Port 1234).IsAdminApplication | Should -BeFalse
+            Mock Get-M365BrowserTargetList { throw 'unavailable' }
+            Test-M365BrowserSignInCompletion -Port 1234 -TargetId 'flow' -Deadline $script:clock.AddSeconds(5) | Should -BeFalse
+        }
+
+        It 'rejects a final target check that returns at the deadline' {
+            Mock Get-M365BrowserTargetList {
+                $script:clock = $script:clock.AddSeconds(5)
+                @{ type = 'page'; id = 'flow'; url = 'https://admin.cloud.microsoft/adminportal'; webSocketDebuggerUrl = 'ws://localhost/test' }
+            }
+            Test-M365BrowserSignInCompletion -Port 1234 -TargetId 'flow' -Deadline $script:clock.AddSeconds(5) | Should -BeFalse
+            Should -Invoke Get-M365BrowserTargetList -Times 1 -Exactly
         }
 
         It 'reports a sanitized launch failure' {

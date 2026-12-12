@@ -709,12 +709,12 @@ $Config = {"pgid":"ConvergedSignIn","arrSessions":[{"id":"session-123"}],"urlLog
                     webSocketDebuggerUrl = 'ws://127.0.0.1:9222/devtools/browser/test'
                 }
             }
-            Mock Get-M365BrowserPreferredTargetContext {
+            Mock Get-M365BrowserTargetList {
                 [pscustomobject]@{
-                    Url          = 'https://admin.cloud.microsoft/'
-                    Title        = 'Microsoft 365 admin center'
-                    Type         = 'page'
-                    WebSocketUrl = 'ws://127.0.0.1:9222/devtools/browser/test'
+                    id                   = 'launched'
+                    url                  = 'https://admin.cloud.microsoft/adminportal'
+                    type                 = 'page'
+                    webSocketDebuggerUrl = 'ws://127.0.0.1:9222/devtools/browser/test'
                 }
             }
             Mock Start-Sleep { }

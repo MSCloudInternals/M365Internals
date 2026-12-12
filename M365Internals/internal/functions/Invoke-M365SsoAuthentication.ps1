@@ -267,9 +267,12 @@ function Invoke-M365SsoAuthentication {
         $portalWebSession = $null
         $lastPollFailed = $false
         $lastObservedTargetDescription = $null
+        $signInTargetId = $null
+        $requireLaunchMatch = $false
 
         do {
             Start-Sleep -Seconds 2
+            if ((Get-Date) -ge $deadline) { break }
 
             if ($browserProcess) {
                 $browserProcess.Refresh()
@@ -293,25 +296,31 @@ function Invoke-M365SsoAuthentication {
             }
 
             try {
-                $targetContext = Get-M365BrowserPreferredTargetContext -Port $debugPort -FallbackWebSocketUrl $browserWebSocketUrl
-                $browserWebSocketUrl = $targetContext.WebSocketUrl
+                $targetContext = Get-M365BrowserPreferredTargetContext -Port $debugPort -TargetId $signInTargetId -StartUrl $startUrl -RequireLaunchMatch:$requireLaunchMatch
+                if (-not $signInTargetId) {
+                    $signInTargetId = $targetContext.TargetId
+                    $requireLaunchMatch = $targetContext.RequireLaunchMatch
+                }
+                $lastPollFailed = $false
                 $currentTargetDescription = $targetContext.Description
                 if ($currentTargetDescription -and $currentTargetDescription -ne $lastObservedTargetDescription) {
                     $lastObservedTargetDescription = $currentTargetDescription
                     Write-Verbose "Observed browser page: $currentTargetDescription"
                 }
 
-                $cookies = @(Get-M365BrowserCookieJar -WebSocketUrl $browserWebSocketUrl)
-                $lastPollFailed = $false
+                if (-not $signInTargetId -or -not $targetContext.IsAdminApplication) { continue }
+                if ((Get-Date) -ge $deadline) { break }
+                $cookies = @(Get-M365BrowserCookieJar -WebSocketUrl $targetContext.WebSocketUrl)
             } catch {
                 $lastPollFailed = $true
                 Write-Verbose "Cookie polling failed: $(Get-M365SafeFailureDetail -ErrorRecord $_)"
                 continue
             }
 
-            $portalWebSession = New-M365BrowserPortalWebSession -Cookies $cookies -UserAgent $UserAgent
-
-            if ($portalWebSession) {
+            if ((Get-Date) -ge $deadline) { break }
+            $candidate = New-M365BrowserPortalWebSession -Cookies $cookies -UserAgent $UserAgent
+            if ($candidate -and (Test-M365BrowserSignInCompletion -Port $debugPort -TargetId $signInTargetId -Deadline $deadline)) {
+                $portalWebSession = $candidate
                 break
             }
         } while ((Get-Date) -lt $deadline)

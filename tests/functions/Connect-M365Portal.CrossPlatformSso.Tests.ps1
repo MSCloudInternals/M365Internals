@@ -18,7 +18,7 @@ InModuleScope M365Internals {
             Mock Get-M365BrowserFreeTcpPort { 9333 }
             Mock Get-M365BrowserCdpVersion { @{ webSocketDebuggerUrl = 'ws://localhost/browser' } }
             Mock Get-M365BrowserTargetList {
-                @{ type = 'page'; url = 'https://admin.cloud.microsoft/private-marker?code=query-marker'; webSocketDebuggerUrl = 'ws://localhost/page' }
+                @{ id = 'launched'; type = 'page'; url = 'https://admin.cloud.microsoft/adminportal?code=query-marker#/private-marker'; webSocketDebuggerUrl = 'ws://localhost/page' }
             }
             Mock Get-M365BrowserCookieJar { @{ value = 'artifact-marker' } }
             Mock New-M365BrowserPortalWebSession { [Microsoft.PowerShell.Commands.WebRequestSession]::new() }
@@ -71,7 +71,7 @@ InModuleScope M365Internals {
                 Should -Throw -ErrorId 'M365PortalBrowserTimeout*' -PassThru
             $failure.Exception.Message | Should -Not -Match 'private-marker|query-marker|Dedicated Profile'
             $failure.Exception.Message | Should -Match 'account.*MFA'
-            $script:pollCount | Should -Be 3
+            $script:pollCount | Should -Be 2
             Should -Invoke Connect-M365AuthArtifactSet -Times 0
             Should -Invoke Complete-M365AdminPortalSignIn -Times 0
             Should -Invoke Stop-M365BrowserProcess -Exactly -Times 1
@@ -80,13 +80,69 @@ InModuleScope M365Internals {
         It 'distinguishes a lost SSO browser connection from a timeout without exposing details' {
             $script:now = [datetime]'2026-01-01'
             Mock Get-Date { $script:now }
-            Mock Start-Sleep { $script:now = $script:now.AddSeconds(31) }
-            Mock Get-M365BrowserCookieJar { throw 'private-marker' }
+            Mock Get-M365BrowserCookieJar { $script:now = $script:now.AddSeconds(31); throw 'private-marker' }
             $failure = { Connect-M365Portal -SSO -BrowserPath $script:browserFile -ProfilePath (Join-Path $TestDrive 'Lost connection') -TimeoutSeconds 30 } |
                 Should -Throw -ExpectedMessage '*lost its browser connection*' -PassThru
             $failure.Exception.Message | Should -Not -Match 'private-marker|query-marker|MFA'
             Should -Invoke Connect-M365AuthArtifactSet -Times 0
             Should -Invoke Stop-M365BrowserProcess -Exactly -Times 1
+        }
+
+        It 'blocks <Scenario> before publication with SkipValidation' -ForEach @(
+            @{ Scenario = 'Browser at Entra'; Options = @{ Browser = $true } }
+            @{ Scenario = 'SSO at Entra'; Options = @{ SSO = $true; Visible = $true } }
+            @{ Scenario = 'restored portal and pending Entra'; Options = @{ SSO = $true }; Restored = $true }
+            @{ Scenario = 'restored portal after the launched tab closed'; Options = @{ Browser = $true }; Restored = $true; Closed = $true }
+            @{ Scenario = 'ambiguous admin tabs reduced to one'; Options = @{ SSO = $true }; Restored = $true; Closed = $true; Ambiguous = $true }
+            @{ Scenario = 'navigation back to Entra during polling'; Options = @{ SSO = $true }; Navigated = $true }
+            @{ Scenario = 'Browser late poll'; Options = @{ Browser = $true }; Late = $true }
+            @{ Scenario = 'SSO late poll'; Options = @{ SSO = $true }; Late = $true }
+        ) {
+            $script:now = [datetime]'2026-01-01'
+            $script:observations = 0
+            Mock Get-Date { $script:now }
+            Mock Start-Sleep { $script:now = $script:now.AddSeconds(10) }
+            Mock Get-M365BrowserInteractiveStartUrl { 'https://login.microsoftonline.com/authorize' }
+            Mock Get-M365BrowserTargetList {
+                $script:observations++
+                if ($Restored) {
+                    @{ id = 'old'; type = 'page'; url = 'https://admin.cloud.microsoft/adminportal'; webSocketDebuggerUrl = 'ws://localhost/old' }
+                }
+                if (-not $Closed -or $script:observations -eq 1) {
+                    $url = if ($Ambiguous -or $Late -or ($Navigated -and $script:observations -eq 1)) {
+                        'https://admin.cloud.microsoft/adminportal'
+                    } else { 'https://login.microsoftonline.com/authorize' }
+                    @{ id = 'launched'; type = 'page'; url = $url; webSocketDebuggerUrl = 'ws://localhost/current' }
+                }
+            }
+            Mock Get-M365BrowserCookieJar {
+                if ($Late) { $script:now = $script:now.AddSeconds(21) }
+                @{ value = 'retained-marker' }
+            }
+            # The default session builder would return a complete candidate if reached.
+            { Connect-M365Portal @Options -BrowserPath $script:browserFile -ProfilePath (Join-Path $TestDrive $Scenario) -TimeoutSeconds 30 -SkipValidation } |
+                Should -Throw -ErrorId 'M365PortalBrowserTimeout*'
+            Should -Invoke Connect-M365AuthArtifactSet -Times 0
+            if (-not $Navigated) { Should -Invoke New-M365BrowserPortalWebSession -Times 0 }
+            if (-not $Late -and -not $Navigated) { Should -Invoke Get-M365BrowserCookieJar -Times 0 }
+            Should -Invoke Stop-M365BrowserProcess -Times 1 -Exactly
+        }
+
+        It 'waits for the same sign-in tab to redirect even when the restored admin tab is first' {
+            $script:now = [datetime]'2026-01-01'
+            $script:step = 0
+            Mock Get-Date { $script:now }
+            Mock Start-Sleep { $script:step++; $script:now = $script:now.AddSeconds(5) }
+            Mock Get-M365BrowserTargetList {
+                @{ id = 'old'; type = 'page'; url = 'https://admin.cloud.microsoft/adminportal'; webSocketDebuggerUrl = 'ws://localhost/old' }
+                $url = if ($script:step -lt 3) { 'https://login.microsoftonline.com/prompt' } else { 'https://admin.cloud.microsoft/AdminPortal/#/homepage' }
+                @{ id = 'launched'; type = 'page'; url = $url; webSocketDebuggerUrl = 'ws://localhost/current' }
+            }
+            Connect-M365Portal -SSO -Visible -BrowserPath $script:browserFile -ProfilePath (Join-Path $TestDrive 'Two tabs') -TimeoutSeconds 30 -SkipValidation | Should -Be 'connected'
+            $script:step | Should -Be 3
+            Should -Invoke Get-M365BrowserCookieJar -Times 1 -Exactly -ParameterFilter { $WebSocketUrl -eq 'ws://localhost/current' }
+            Should -Invoke Get-M365BrowserCookieJar -Times 0 -ParameterFilter { $WebSocketUrl -eq 'ws://localhost/old' }
+            Should -Invoke Connect-M365AuthArtifactSet -Times 1 -Exactly
         }
 
         It 'uses the dedicated default headlessly without a tenant override' {
@@ -259,11 +315,8 @@ InModuleScope M365Internals {
 
         It 'times out without disclosing the page or deleting the persistent profile' -Skip:$IsWindows {
             $script:now = [datetime]'2026-01-01'
-            Mock Get-Date {
-                $script:now = $script:now.AddSeconds(31)
-                $script:now
-            }
-            Mock New-M365BrowserPortalWebSession {}
+            Mock Get-Date { $script:now }
+            Mock New-M365BrowserPortalWebSession { $script:now = $script:now.AddSeconds(31) }
             $failure = { Connect-M365Portal -SSO -BrowserPath $script:browserFile -ProfilePath $script:profileRoot -TimeoutSeconds 30 } |
                 Should -Throw -ExpectedMessage '*timeout expired*retry with -Visible*' -PassThru
             $failure.Exception.Message | Should -Not -Match 'private-marker|query-marker|artifact-marker|Dedicated Profile'
