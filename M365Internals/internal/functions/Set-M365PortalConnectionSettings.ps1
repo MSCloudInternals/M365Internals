@@ -23,6 +23,9 @@
     .PARAMETER SkipValidation
         Skips the bootstrap endpoint validation probes.
 
+    .PARAMETER RequestHeadersOnly
+        Prepare headers for a single request without validating or committing a connection.
+
     .EXAMPLE
         Set-M365PortalConnectionSettings -WebSession $session -AuthSource 'PortalCookies'
 
@@ -31,6 +34,7 @@
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification = 'ConnectionSettings is singular by design')]
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Updates session state only for the current PowerShell session')]
     [CmdletBinding()]
+    [OutputType([hashtable], [psobject])]
     param (
         [Parameter(Mandatory)]
         [Microsoft.PowerShell.Commands.WebRequestSession]$WebSession,
@@ -43,7 +47,9 @@
 
         [string]$UserAgent,
 
-        [switch]$SkipValidation
+        [switch]$SkipValidation,
+
+        [switch]$RequestHeadersOnly
     )
 
     function Get-PortalCookieValue {
@@ -98,9 +104,10 @@
             '\\"TID\\":\\"(?<value>[0-9a-fA-F-]{36})\\"',
             '"TID":"(?<value>[0-9a-fA-F-]{36})"'
         )) {
-            $match = [regex]::Match($Content, $pattern)
-            if ($match.Success) {
-                return $match.Groups['value'].Value
+            foreach ($match in [regex]::Matches($Content, $pattern)) {
+                if (Test-IsGuidValue -Value $match.Groups['value'].Value) {
+                    return $match.Groups['value'].Value
+                }
             }
         }
 
@@ -135,7 +142,8 @@
             return $false
         }
 
-        return ($Value -match '^[0-9a-fA-F-]{36}$')
+        $tenantGuid = [guid]::Empty
+        return [guid]::TryParseExact($Value, 'D', [ref]$tenantGuid) -and $tenantGuid -ne [guid]::Empty
     }
 
     function Get-BootstrapFailureDetails {
@@ -300,6 +308,11 @@
         Update-PortalHeaderState
     }
 
+    # Scoped requests share cookie checks and bootstrap, but never enter connection validation or publication.
+    if ($RequestHeadersOnly) {
+        return $candidateHeaders
+    }
+
     $validationResults = New-Object System.Collections.Generic.List[object]
     $shellInfoContent = $null
     $resolvedTenantId = if (Test-IsGuidValue -Value $cookieValues['s.UserTenantId']) {
@@ -318,7 +331,7 @@
         }
 
         Sync-PortalCookieValues
-        if ([string]::IsNullOrWhiteSpace($resolvedTenantId)) {
+        if ([string]::IsNullOrWhiteSpace($resolvedTenantId) -and (Test-IsGuidValue -Value $cookieValues['s.UserTenantId'])) {
             $resolvedTenantId = $cookieValues['s.UserTenantId']
         }
 
@@ -446,7 +459,8 @@
     }
     if (-not [string]::IsNullOrWhiteSpace($shellInfoContent)) {
         try {
-            $null = Set-M365Cache -CacheKey 'ShellInfo' -Value $shellInfoContent -TTLMinutes 15 -TenantId $resolvedTenantId -ErrorAction Stop
+            $shellInfo = ConvertFrom-Json -InputObject $shellInfoContent -Depth 20 -ErrorAction Stop
+            $null = Set-M365Cache -CacheKey 'ShellInfo' -Value $shellInfo -TTLMinutes 15 -TenantId $resolvedTenantId -ErrorAction Stop
         }
         catch {
             Write-Verbose 'The validated shell information could not be cached.'

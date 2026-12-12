@@ -38,7 +38,6 @@
             }
 
             Mock Get-M365PortalContextHeaders { @{} }
-            Mock Set-M365Cache { }
         }
 
         AfterEach {
@@ -46,6 +45,95 @@
             Set-Variable -Scope Script -Name m365PortalHeaders -Value $null
             Set-Variable -Scope Script -Name m365PortalConnection -Value $null
             $script:m365CacheStore = @{}
+        }
+
+        It 'isolates a scoped <Method> through bootstrap, transport and subsequent active self-heal' -TestCases @(
+            @{ Method = 'Get' }
+            @{ Method = 'Post' }
+        ) {
+            param($Method)
+            $active = & $script:newTestPortalWebSession
+            $original = Set-M365PortalConnectionSettings -WebSession $active -AuthSource PortalCookies -AuthFlow BrowserSignIn -RetainedProfilePath 'active-profile' -SkipValidation
+            $generation = $script:m365PortalConnectionGeneration
+            $activeHeaders = $script:m365PortalHeaders
+            $null = Set-M365Cache -CacheKey 'CurrentUser' -Value 'active-user'
+            $alternate = & $script:newTestPortalWebSession -WithoutAjaxSessionKey -TenantId '22222222-2222-2222-2222-222222222222'
+            $alternate.Cookies.Add([Net.Cookie]::new('x-portal-routekey', 'alternate-route', '/', 'admin.cloud.microsoft'))
+            $alternate.MaximumRetryCount = 3
+
+            Mock Invoke-M365PortalPostLandingBootstrap {
+                $key = if ([object]::ReferenceEquals($WebSession, $script:m365PortalSession)) { 'renewed' } else { 'alternate' }
+                $WebSession.Cookies.Add([Net.Cookie]::new('s.AjaxSessionKey', $key, '/', 'admin.cloud.microsoft'))
+            }
+            Mock Invoke-RestMethod {
+                if ($Method -eq 'Post') { throw 'Synthetic failure' }
+                if ($Uri -like '*/start') {
+                    $response = [Net.Http.HttpResponseMessage]::new([Net.HttpStatusCode]::Found)
+                    $response.Headers.Location = [uri]'/next'
+                    throw [Microsoft.PowerShell.Commands.HttpResponseException]::new('Redirect', $response)
+                }
+                'done'
+            }
+            $request = @{ Path = '/start'; Method = $Method; WebSession = $alternate; Headers = @{ Accept = 'application/json' } }
+            if ($Method -eq 'Post') {
+                { Invoke-M365AdminRestMethod @request } | Should -Throw '*unconfirmed*'
+                $attempts = 1
+            }
+            else {
+                Invoke-M365AdminRestMethod @request | Should -BeExactly 'done'
+                $attempts = 2
+            }
+            Should -Invoke Invoke-RestMethod -Times $attempts -Exactly -ParameterFilter {
+                [object]::ReferenceEquals($WebSession, $alternate) -and $Headers.AjaxSessionKey -eq 'alternate' -and
+                $Headers['x-portal-routekey'] -eq 'alternate-route' -and $Headers.Accept -eq 'application/json'
+            }
+            $alternate.MaximumRetryCount | Should -Be 3
+            [object]::ReferenceEquals($script:m365PortalSession, $active) | Should -BeTrue
+            [object]::ReferenceEquals($script:m365PortalConnection, $original) | Should -BeTrue
+            [object]::ReferenceEquals($script:m365PortalHeaders, $activeHeaders) | Should -BeTrue
+            $script:m365PortalHeaders.AjaxSessionKey | Should -BeExactly 'ajax-session'
+            $script:m365PortalConnectionGeneration | Should -Be $generation
+            (Get-M365Cache -CacheKey 'CurrentUser').Value | Should -BeExactly 'active-user'
+
+            Mock Invoke-WebRequest {
+                if ($Headers.AjaxSessionKey -eq 'ajax-session') { throw 'Unauthorized' }
+                [pscustomobject]@{ StatusCode = 200; Content = $Headers.AjaxSessionKey; Headers = @{} }
+            }
+            Invoke-M365PortalRequest -Path '/read' | Should -BeExactly 'renewed'
+            Should -Invoke Invoke-WebRequest -Times 2 -Exactly -ParameterFilter { [object]::ReferenceEquals($WebSession, $active) }
+            $script:m365PortalConnection.Source | Should -BeExactly 'PortalCookies'
+            $script:m365PortalConnection.AuthFlow | Should -BeExactly 'BrowserSignIn'
+            $script:m365PortalRetainedProfilePath | Should -BeExactly 'active-profile'
+            $script:m365PortalConnectionGeneration | Should -Be $generation
+            (Get-M365Cache -CacheKey 'CurrentUser').Value | Should -BeExactly 'active-user'
+        }
+
+        It 'leaves a disconnected module disconnected until explicit Connect' {
+            $session = & $script:newTestPortalWebSession
+            Mock Invoke-RestMethod { 'ok' }
+            Invoke-M365AdminRestMethod -Path '/read' -WebSession $session | Should -BeExactly 'ok'
+            $script:m365PortalSession | Should -BeNullOrEmpty
+            $script:m365PortalConnection | Should -BeNullOrEmpty
+            (Connect-M365Portal -WebSession $session -SkipValidation).Source | Should -BeExactly 'WebSession'
+            [object]::ReferenceEquals($script:m365PortalSession, $session) | Should -BeTrue
+        }
+
+        It 'falls back to ShellInfo for invalid tenant evidence and caches the same object shape as a fresh read' {
+            $session = & $script:newTestPortalWebSession -TenantId 'invalid'
+            Mock Invoke-WebRequest {
+                $content = if ($Uri -like '*/shellinfo') {
+                    '{"TID":"22222222-2222-2222-2222-222222222222","shellInfo":{"name":"test"}}'
+                }
+                else { '{"TID":"00000000-0000-0000-0000-000000000000"}' }
+                [pscustomobject]@{ StatusCode = 200; Content = $content; Headers = @{ 'Content-Type' = 'application/json' } }
+            }
+
+            (Connect-M365Portal -WebSession $session).TenantId | Should -BeExactly '22222222-2222-2222-2222-222222222222'
+            (Get-M365AdminShellInfo -Raw).shellInfo.name | Should -BeExactly 'test'
+            $cached = Get-M365AdminShellInfo -RawJson
+            Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Uri -like '*/shellinfo' }
+            Get-M365AdminShellInfo -Force -RawJson | Should -BeExactly $cached
+            Should -Invoke Invoke-WebRequest -Times 2 -Exactly -ParameterFilter { $Uri -like '*/shellinfo' }
         }
 
         It 'returns a successful connection with safe optional probe failure details' {
