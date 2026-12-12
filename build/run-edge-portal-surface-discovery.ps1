@@ -22,6 +22,7 @@
 )
 
 $artifactRoot = Join-Path (Join-Path $PSScriptRoot '..\TestResults') 'Artifacts'
+$useScopedBaseline = [string]::IsNullOrWhiteSpace($SnapshotPath)
 if ([string]::IsNullOrWhiteSpace($OutputPath)) {
     $OutputPath = Join-Path $artifactRoot 'browser-portal-surface-discovery.json'
 }
@@ -107,6 +108,23 @@ function ConvertTo-PortalSurfaceDiscoverySnapshot {
     }
 }
 
+function Get-PortalSurfaceDiscoveryScopeKey {
+    param($Snapshot)
+
+    $tenant = [guid]::Empty
+    $plans = @($Snapshot.PlanIds | ForEach-Object { ([string]$_).Trim().ToLowerInvariant() } |
+        Where-Object { $_ } | Sort-Object -Unique)
+    if (-not [guid]::TryParse([string]$Snapshot.TenantId, [ref]$tenant) -or
+        $tenant -eq [guid]::Empty -or $plans.Count -eq 0) {
+        return
+    }
+
+    $prefixes = @($Snapshot.TrackedPrefixes | Where-Object { $_ } | Sort-Object -CaseSensitive -Unique)
+    $scope = ConvertTo-Json -InputObject @([string]$tenant, $plans, $prefixes) -Compress
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($scope)
+    [System.Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+}
+
 function Compare-PortalSurfaceDiscoverySnapshots {
     param(
         [Parameter(Mandatory)]
@@ -123,6 +141,19 @@ function Compare-PortalSurfaceDiscoverySnapshots {
             PreviousSnapshotTakenAt = $null
             CurrentSnapshotTakenAt = [string]$CurrentSnapshot.SnapshotTakenAt
             AddedRequests = @($CurrentSnapshot.ObservedRequests)
+            RemovedRequests = @()
+            ChangedRoutes = @()
+        }
+    }
+
+    $scope = Get-PortalSurfaceDiscoveryScopeKey -Snapshot $CurrentSnapshot
+    if (-not $scope -or $scope -cne (Get-PortalSurfaceDiscoveryScopeKey -Snapshot $PreviousSnapshot)) {
+        return [ordered]@{
+            ComparedAt = (Get-Date).ToUniversalTime().ToString('o')
+            Status = 'IncomparableSnapshots'
+            PreviousSnapshotTakenAt = [string]$PreviousSnapshot.SnapshotTakenAt
+            CurrentSnapshotTakenAt = [string]$CurrentSnapshot.SnapshotTakenAt
+            AddedRequests = @()
             RemovedRequests = @()
             ChangedRoutes = @()
         }
@@ -254,16 +285,29 @@ try {
     & (Join-Path $PSScriptRoot 'run-edge-browser-capture.ps1') -SpecPath $SpecPath -OutputPath $OutputPath
 
     $discoveryResult = Get-Content -Path $OutputPath -Raw | ConvertFrom-Json -Depth 100
-    $previousSnapshot = if (Test-Path -LiteralPath $SnapshotPath) {
-        (Get-Content -Path $SnapshotPath -Raw).TrimStart([char]0xFEFF) | ConvertFrom-Json -Depth 100
+    $snapshot = ConvertTo-PortalSurfaceDiscoverySnapshot -DiscoveryResult $discoveryResult
+    $scope = Get-PortalSurfaceDiscoveryScopeKey -Snapshot $snapshot
+    $baselinePath = if ($useScopedBaseline -and $scope) {
+        Join-Path (Join-Path $artifactRoot 'portal-surface-discovery-baselines') "$scope.json"
     }
     else {
-        $null
+        $SnapshotPath
     }
 
-    $snapshot = ConvertTo-PortalSurfaceDiscoverySnapshot -DiscoveryResult $discoveryResult
+    $previousSnapshot = if (Test-Path -LiteralPath $baselinePath) {
+        Get-Content -LiteralPath $baselinePath -Raw | ConvertFrom-Json -Depth 100
+    }
+    elseif ($useScopedBaseline -and $scope -and (Test-Path -LiteralPath $SnapshotPath)) {
+        $legacySnapshot = Get-Content -LiteralPath $SnapshotPath -Raw | ConvertFrom-Json -Depth 100
+        if ($scope -ceq (Get-PortalSurfaceDiscoveryScopeKey -Snapshot $legacySnapshot)) {
+            $legacySnapshot
+        }
+    }
     $diff = Compare-PortalSurfaceDiscoverySnapshots -CurrentSnapshot $snapshot -PreviousSnapshot $previousSnapshot
 
+    if ($baselinePath -ne $SnapshotPath) {
+        Write-JsonArtifact -Path $baselinePath -InputObject $snapshot
+    }
     Write-JsonArtifact -Path $SnapshotPath -InputObject $snapshot
     Write-JsonArtifact -Path $DiffPath -InputObject $diff
 
