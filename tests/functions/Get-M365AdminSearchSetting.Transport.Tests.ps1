@@ -73,4 +73,48 @@ InModuleScope M365Internals {
             $payload['Filter'] | Should -BeExactly $Filter
         }
     }
+
+    Describe 'Get-M365AdminSearchSetting QnAs cache' {
+        BeforeEach {
+            $previousSession = $script:m365PortalSession
+            $previousCache = $script:m365CacheStore
+            $script:m365PortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $script:m365CacheStore = @{}
+            Mock Update-M365PortalConnectionSettings {}
+            Mock Test-M365PortalConnectionNeedsRefresh { $false }
+            Mock Invoke-WebRequest {
+                [pscustomobject]@{
+                    StatusCode = 200
+                    Headers = @{ 'Content-Type' = 'application/json' }
+                    Content = [string]$PesterBoundParameters.Body
+                }
+            }
+        }
+
+        AfterEach {
+            $script:m365PortalSession = $previousSession
+            $script:m365CacheStore = $previousCache
+        }
+
+        It 'caches distinct QnAs requests separately for <Scenario>' -ForEach @(
+            @{ Scenario = 'filter punctuation'; FirstService = 'Bing'; SecondService = 'Bing'; FirstFilter = 'Draft-A'; SecondFilter = 'Draft A' }
+            @{ Scenario = 'filter case'; FirstService = 'Bing'; SecondService = 'Bing'; FirstFilter = 'Draft'; SecondFilter = 'draft' }
+            @{ Scenario = 'service punctuation'; FirstService = 'Search-A'; SecondService = 'Search A'; FirstFilter = 'Draft'; SecondFilter = 'Draft' }
+        ) {
+            $first = Get-M365AdminSearchSetting -Name Qnas -QnasServiceType $FirstService -QnasFilter $FirstFilter -Raw
+            $second = Get-M365AdminSearchSetting -Name Qnas -QnasServiceType $SecondService -QnasFilter $SecondFilter -Raw
+            $cachedFirst = Get-M365AdminSearchSetting -Name Qnas -QnasServiceType $FirstService -QnasFilter $FirstFilter -Raw
+            $cachedSecond = Get-M365AdminSearchSetting -Name Qnas -QnasServiceType $SecondService -QnasFilter $SecondFilter -Raw
+
+            foreach ($result in @($first, $cachedFirst)) {
+                $result.ServiceType | Should -BeExactly $FirstService
+                $result.Filter | Should -BeExactly $FirstFilter
+            }
+            foreach ($result in @($second, $cachedSecond)) {
+                $result.ServiceType | Should -BeExactly $SecondService
+                $result.Filter | Should -BeExactly $SecondFilter
+            }
+            Should -Invoke Invoke-WebRequest -Exactly -Times 2
+        }
+    }
 }

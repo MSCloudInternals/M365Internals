@@ -24,9 +24,12 @@
 
         $script:lastSearchPortalCall.Path | Should -Be '/admin/api/searchadminapi/Qnas'
         $script:lastSearchPortalCall.Method | Should -Be 'Post'
-        $script:lastSearchPortalCall.Body.ServiceType | Should -Be 'SharePoint'
-        $script:lastSearchPortalCall.Body.Filter | Should -Be 'Draft'
-        $script:lastSearchPortalCall.CacheKey | Should -Be 'M365AdminSearchSetting:Qnas:SharePoint:Draft'
+        $body = ConvertFrom-Json -InputObject $script:lastSearchPortalCall.Body
+        $body.ServiceType | Should -BeExactly 'SharePoint'
+        $body.Filter | Should -BeExactly 'Draft'
+        $bodyBytes = [System.Text.Encoding]::UTF8.GetBytes($script:lastSearchPortalCall.Body)
+        $bodyHash = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($bodyBytes))
+        $script:lastSearchPortalCall.CacheKey | Should -BeExactly "M365AdminSearchSetting:Qnas:$bodyHash"
         $result.PSObject.TypeNames | Should -Contain 'M365Admin.SearchSetting.Qnas'
     }
 
