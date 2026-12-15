@@ -66,6 +66,11 @@ InModuleScope M365Internals {
             $script:searchWebRequest.Uri | Should -BeExactly 'https://admin.cloud.microsoft/admin/api/searchadminapi/Qnas'
             $script:searchWebRequest.Method | Should -Be 'Post'
             $script:searchWebRequest.ContentType | Should -BeExactly 'application/json'
+            $legacyBody = ConvertTo-Json -InputObject @{
+                ServiceType = $ServiceType
+                Filter      = $Filter
+            } -Depth 10
+            $script:searchWebRequest.Body | Should -BeExactly $legacyBody
             $payload = ConvertFrom-Json -InputObject $script:searchWebRequest.Body -AsHashtable -NoEnumerate
             $payload | Should -BeOfType [System.Collections.IDictionary]
             $payload.Keys.Count | Should -Be 2

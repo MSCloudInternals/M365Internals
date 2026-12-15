@@ -213,10 +213,10 @@
 
         if ($Name -eq 'Qnas') {
             try {
-                $body = ConvertTo-Json -InputObject ([ordered]@{
+                $body = ConvertTo-Json -InputObject @{
                     ServiceType = $QnasServiceType
                     Filter      = $QnasFilter
-                }) -Compress
+                } -Depth 10
                 $bodyBytes = [System.Text.Encoding]::UTF8.GetBytes($body)
                 $bodyHash = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($bodyBytes))
                 $result = Get-SearchPortalData -Path '/admin/api/searchadminapi/Qnas' -CacheKey "M365AdminSearchSetting:Qnas:$bodyHash" -Method Post -Body $body -Force:$Force
