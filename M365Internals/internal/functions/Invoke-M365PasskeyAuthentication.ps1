@@ -620,6 +620,51 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
             } | ConvertTo-Json -Compress
         }
 
+        function Get-FidoSubmissionErrorCode {
+            param ([string]$Content)
+
+            if ([string]::IsNullOrWhiteSpace($Content)) {
+                return
+            }
+
+            if ($Content -match '\A\s*AADSTS([1-9][0-9]{3,7}):') {
+                return $Matches[1]
+            }
+
+            try {
+                $state = if ($Content.TrimStart().StartsWith('{')) {
+                    ConvertFrom-Json -InputObject $Content -Depth 32 -ErrorAction Stop
+                }
+                elseif ($Content -match '\$Config\s*=\s*\{') {
+                    Get-M365LoginPageConfig -Content $Content -ErrorAction Stop
+                }
+            }
+            catch {
+                return
+            }
+
+            if (-not $state) {
+                return
+            }
+
+            foreach ($field in 'sErrorCode', 'errorCode', 'error_codes') {
+                foreach ($code in $state.PSObject.Properties[$field]?.Value) {
+                    if (($code -is [string] -or $code -is [int] -or $code -is [long]) -and
+                        [string]$code -match '\A(?:AADSTS)?([1-9][0-9]{3,7})\z') {
+                        return $Matches[1]
+                    }
+                }
+            }
+
+            # Only recognize the marker in dedicated ESTS/OAuth error text fields.
+            foreach ($field in 'strServiceExceptionMessage', 'sErrTxt', 'error_description') {
+                $errorText = $state.PSObject.Properties[$field]?.Value
+                if ($errorText -is [string] -and $errorText -match '\bAADSTS([1-9][0-9]{3,7}):') {
+                    return $Matches[1]
+                }
+            }
+        }
+
         function Submit-FidoAssertion {
             param (
                 [Parameter(Mandatory)]
@@ -636,20 +681,37 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
             )
 
             $config = $FidoState.Config
-            $submitResponse = Invoke-WebRequest -Debug:$false -Verbose:$false -Method Post -Uri (Resolve-M365EstsUrl -Url $config.urlPost) -Body ([ordered]@{
-                type         = 23
-                ps           = 23
-                assertion    = $Assertion
-                lmcCanary    = $config.sCrossDomainCanary
-                hpgrequestid = ([guid]::NewGuid().Guid)
-                ctx          = $config.sCtx
-                canary       = $config.canary
-                flowToken    = $config.sFT
-            }) -ContentType 'application/x-www-form-urlencoded' -WebSession $Session -UserAgent $Agent -Headers @{ Origin = 'https://login.microsoft.com'; Referer = 'https://login.microsoft.com/' }
+            $submitCode = $null
+            try {
+                $submitResponse = Invoke-WebRequest -Debug:$false -Verbose:$false -Method Post -Uri (Resolve-M365EstsUrl -Url $config.urlPost) -Body ([ordered]@{
+                    type         = 23
+                    ps           = 23
+                    assertion    = $Assertion
+                    lmcCanary    = $config.sCrossDomainCanary
+                    hpgrequestid = ([guid]::NewGuid().Guid)
+                    ctx          = $config.sCtx
+                    canary       = $config.canary
+                    flowToken    = $config.sFT
+                }) -ContentType 'application/x-www-form-urlencoded' -WebSession $Session -UserAgent $Agent -Headers @{ Origin = 'https://login.microsoft.com'; Referer = 'https://login.microsoft.com/' }
+            }
+            catch [Microsoft.PowerShell.Commands.HttpResponseException] {
+                $submitCode = Get-FidoSubmissionErrorCode -Content $_.ErrorDetails?.Message
+                if (-not $submitCode) {
+                    throw
+                }
+            }
+
+            if ($submitCode) {
+                throw "Entra rejected the passkey assertion submission. $(Get-M365SafeFailureDetail -ServiceCode $submitCode)"
+            }
 
             $cookieCollection = $Session.Cookies.GetCookies([uri]'https://login.microsoftonline.com/')
             $estsCookie = $cookieCollection['ESTSAUTHPERSISTENT']
             if (-not $estsCookie -or [string]::IsNullOrWhiteSpace($estsCookie.Value)) {
+                $submitCode = Get-FidoSubmissionErrorCode -Content (${submitResponse}?.Content)
+                if ($submitCode) {
+                    throw "Entra rejected the passkey assertion submission. $(Get-M365SafeFailureDetail -ServiceCode $submitCode)"
+                }
                 throw 'The ESTS login flow completed without returning an ESTSAUTHPERSISTENT cookie.'
             }
 
