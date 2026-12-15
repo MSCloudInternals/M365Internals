@@ -55,8 +55,12 @@
             username     = 'fixture@example.test'
             userHandle   = 'ZmFrZQ'
             credentialId = 'c2VjdXJl'
+            signCount    = 4
             keyVault     = @{ keyId = $keyId }
         } | ConvertTo-Json | Set-Content -LiteralPath $descriptorPath
+
+        $sidecarPath = "$descriptorPath.browser-counter"
+        [System.IO.File]::WriteAllText($sidecarPath, 'ignored synthetic sidecar')
 
         Mock Get-M365AdminLoginState -ModuleName M365Internals {
             [pscustomobject]@{
@@ -90,6 +94,9 @@
             @{ Content = 'fixture' }
         }
         Mock Invoke-WebRequest -ModuleName M365Internals -ParameterFilter { ([uri]$Uri).AbsolutePath -eq '/common/login' } {
+            $wire = ($Body.assertion | ConvertFrom-Json).authenticatorData.Replace('-', '+').Replace('_', '/')
+            $authenticatorData = [Convert]::FromBase64String($wire.PadRight(4 * [int][Math]::Ceiling($wire.Length / 4), '='))
+            $authenticatorData[33..36] | Should -Be @(0, 0, 0, 4)
             $WebSession.Cookies.Add([System.Net.Cookie]::new('ESTSAUTHPERSISTENT', 'fixture', '/', 'login.microsoftonline.com'))
             @{ Content = '<form action="https://admin.cloud.microsoft/"></form>' }
         }
@@ -99,6 +106,8 @@
         Mock Connect-M365AuthArtifactSet -ModuleName M365Internals { 'synthetic portal connection' }
 
         Connect-M365Portal -Passkey -KeyFilePath $descriptorPath | Should -Be 'synthetic portal connection'
+        [System.IO.File]::ReadAllText($sidecarPath) | Should -BeExactly 'ignored synthetic sidecar'
+        "$sidecarPath.lock" | Should -Not -Exist
         Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $Uri -eq "$keyId/sign?api-version=7.4" -and $Method -eq 'Post' -and $MaximumRedirection -eq 0 -and
             $Headers.Authorization -eq 'Bearer synthetic-vault-token' -and

@@ -359,12 +359,209 @@
             }
         }
 
+        function ConvertTo-LocalPasskeyCounter {
+            param ($Value)
+
+            $count = [uint32]0
+            if (($Value -isnot [string] -and $Value -isnot [int] -and $Value -isnot [long]) -or
+                [string]$Value -cnotmatch '\A(?:0|[1-9][0-9]{0,9})\z' -or
+                -not [uint32]::TryParse([string]$Value, [ref]$count)) {
+                throw 'The local passkey signature counter is malformed or out of range.'
+            }
+            return $count
+        }
+
+        function Initialize-LocalPasskeyFileIO {
+            if ('M365Internals.LocalPasskeyFileIO' -as [type]) {
+                return
+            }
+
+            # Catch path-bearing filesystem exceptions before they enter PowerShell's error streams.
+            Add-Type -ErrorAction Stop -TypeDefinition @'
+using System;
+using System.Globalization;
+using System.IO;
+
+namespace M365Internals
+{
+    public static class LocalPasskeyFileIO
+    {
+        public enum Status { Ok, ReadFailed, InvalidCount, Exhausted, LinkedSidecar, LinkedLock, LockUnavailable, LockPermissions, SaveFailed }
+        private enum Entry { Missing, File, Link, Invalid }
+        private const UnixFileMode PrivateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+
+        private static bool IsFileError(Exception error) =>
+            error is IOException || error is UnauthorizedAccessException ||
+            error is System.Security.SecurityException || error is ArgumentException ||
+            error is NotSupportedException;
+
+        // GetAttributes reports reparse points even when their targets are missing.
+        private static Entry Inspect(string path)
+        {
+            try
+            {
+                var attributes = File.GetAttributes(path);
+                if ((attributes & FileAttributes.ReparsePoint) != 0) return Entry.Link;
+                return (attributes & FileAttributes.Directory) != 0 ? Entry.Invalid : Entry.File;
+            }
+            catch (FileNotFoundException) { return Entry.Missing; }
+            catch (Exception error) when (IsFileError(error)) { return Entry.Invalid; }
+        }
+
+        private static Status ReadCount(string path, out uint count)
+        {
+            count = 0;
+            var entry = Inspect(path);
+            if (entry == Entry.Missing) return Status.Ok;
+            if (entry == Entry.Link) return Status.LinkedSidecar;
+            if (entry != Entry.File) return Status.ReadFailed;
+
+            try
+            {
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                entry = Inspect(path);
+                if (entry == Entry.Link) return Status.LinkedSidecar;
+                // A cooperating writer can have atomically replaced the opened snapshot.
+                if (entry != Entry.File) return Status.ReadFailed;
+                using var reader = new StreamReader(stream);
+                char[] buffer = new char[64];
+                int length = reader.ReadBlock(buffer, 0, buffer.Length);
+                if (length == buffer.Length) return Status.InvalidCount;
+                string text = new string(buffer, 0, length).Trim();
+                if (text.Length == 0 || text.Length > 10 || (text.Length > 1 && text[0] == '0'))
+                    return Status.InvalidCount;
+                foreach (char digit in text)
+                    if (digit < '0' || digit > '9') return Status.InvalidCount;
+                return uint.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out count)
+                    ? Status.Ok : Status.InvalidCount;
+            }
+            catch (Exception error) when (IsFileError(error)) { return Status.ReadFailed; }
+        }
+
+        private static FileStream OpenPrivate(string path, FileMode mode)
+        {
+            var options = new FileStreamOptions { Mode = mode, Access = FileAccess.Write, Share = FileShare.None };
+            if (!OperatingSystem.IsWindows() && mode == FileMode.CreateNew) options.UnixCreateMode = PrivateMode;
+            return new FileStream(path, options);
+        }
+
+        private static Status SaveCount(string path, uint count)
+        {
+            string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            bool created = false;
+            try
+            {
+                using (var stream = OpenPrivate(temp, FileMode.CreateNew))
+                {
+                    created = true;
+                    byte[] bytes = System.Text.Encoding.ASCII.GetBytes(count.ToString(CultureInfo.InvariantCulture) + "\n");
+                    stream.Write(bytes);
+                    stream.Flush(true);
+                }
+
+                var entry = Inspect(path);
+                if (entry == Entry.Link) return Status.LinkedSidecar;
+                if (entry == Entry.Invalid) return Status.SaveFailed;
+                File.Move(temp, path, true);
+                created = false;
+                return Status.Ok;
+            }
+            catch (Exception error) when (IsFileError(error)) { return Status.SaveFailed; }
+            finally
+            {
+                if (created)
+                {
+                    try { File.Delete(temp); }
+                    catch (Exception error) when (IsFileError(error)) {}
+                }
+            }
+        }
+
+        public static Status Reserve(string keyPath, uint credentialCount, out uint count, out FileStream lease)
+        {
+            count = 0;
+            lease = null;
+            string sidecar = keyPath + ".browser-counter";
+            uint observed = 0;
+            if (credentialCount == 0)
+            {
+                var initial = ReadCount(sidecar, out observed);
+                if (initial != Status.Ok || observed == 0) return initial;
+            }
+            else if (Inspect(sidecar) == Entry.Link)
+            {
+                return Status.LinkedSidecar;
+            }
+
+            string lockPath = sidecar + ".lock";
+            var entry = Inspect(lockPath);
+            if (entry == Entry.Link) return Status.LinkedLock;
+            if (entry == Entry.Invalid) return Status.LockUnavailable;
+
+            FileStream locked = null;
+            try
+            {
+                // CreateNew cannot follow a dangling link that appeared after the check.
+                locked = OpenPrivate(lockPath, entry == Entry.Missing ? FileMode.CreateNew : FileMode.Open);
+                entry = Inspect(lockPath);
+                if (entry == Entry.Link) return Status.LinkedLock;
+                if (entry != Entry.File) return Status.LockUnavailable;
+                if (!OperatingSystem.IsWindows() && (File.GetUnixFileMode(locked.SafeFileHandle) & ~PrivateMode) != 0)
+                    return Status.LockPermissions;
+
+                var readStatus = ReadCount(sidecar, out uint stored);
+                if (readStatus != Status.Ok) return readStatus;
+                uint previous = Math.Max(credentialCount, Math.Max(observed, stored));
+                if (previous == uint.MaxValue) return Status.Exhausted;
+                count = previous + 1;
+                var writeStatus = SaveCount(sidecar, count);
+                if (writeStatus != Status.Ok) return writeStatus;
+                lease = locked;
+                return Status.Ok;
+            }
+            catch (Exception error) when (IsFileError(error)) { return Status.LockUnavailable; }
+            finally { if (lease == null) Release(locked); }
+        }
+
+        public static void Release(FileStream lease)
+        {
+            try { lease?.Dispose(); }
+            catch (Exception error) when (IsFileError(error)) {}
+        }
+    }
+}
+'@
+        }
+
+        function Lock-LocalPasskeyCounter {
+            param (
+                [string]$KeyPath,
+                [uint32]$CredentialCount
+            )
+
+            Initialize-LocalPasskeyFileIO
+            $count = [uint32]0
+            $counterLock = $null
+            $status = [M365Internals.LocalPasskeyFileIO]::Reserve($KeyPath, $CredentialCount, [ref]$count, [ref]$counterLock)
+            switch ($status.ToString()) {
+                'Ok'               { return [pscustomobject]@{ Count = $count; Lock = $counterLock } }
+                'LinkedSidecar'    { throw 'The local passkey signature counter cannot be a link or reparse point.' }
+                'LinkedLock'       { throw 'The local passkey signature counter lock cannot be a link or reparse point.' }
+                'LockPermissions'  { throw 'The local passkey signature counter lock must be accessible only to its owner.' }
+                'ReadFailed'       { throw 'The local passkey signature counter could not be read.' }
+                'InvalidCount'     { throw 'The local passkey signature counter is malformed or out of range.' }
+                'Exhausted'        { throw 'The local passkey signature counter is exhausted.' }
+                'SaveFailed'       { throw 'The local passkey signature counter could not be saved.' }
+                default            { throw 'The local passkey signature counter lock is unavailable.' }
+            }
+        }
+
         function Get-AuthenticatorData {
             param (
                 [Parameter(Mandatory)]
                 [string]$RpId,
 
-                [int]$SignatureCounter = 0
+                [uint32]$SignatureCounter = 0
             )
 
             $rpIdHash = Get-Sha256Hash -Bytes ([System.Text.Encoding]::UTF8.GetBytes($RpId))
@@ -541,7 +738,7 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
                 [Parameter(Mandatory)]
                 [string]$Challenge,
 
-                [int]$SignatureCounter = 0,
+                [uint32]$SignatureCounter = 0,
 
                 [string]$PrivateKeyPem,
 
@@ -620,6 +817,74 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
             } | ConvertTo-Json -Compress
         }
 
+        function Get-FidoSubmissionJsonString {
+            param ([System.Text.Json.JsonElement]$Value)
+
+            if ($Value.ValueKind -ne 'String') {
+                return
+            }
+
+            # JSON syntax validation accepts unpaired surrogate escapes, but GetString throws on them.
+            # Check whole escape sequences so an escaped backslash does not start a Unicode escape.
+            if ($Value.GetRawText() -match '\A"(?:[^"\\]|\\(?:["\\/bfnrt]|u(?!d[89a-f])[0-9a-f]{4})|\\ud[89ab][0-9a-f]{2}\\ud[c-f][0-9a-f]{2})*"\z') {
+                return $Value.GetString()
+            }
+        }
+
+        function Get-FidoSubmissionErrorCode {
+            param ([string]$Content)
+
+            if ([string]::IsNullOrWhiteSpace($Content)) {
+                return
+            }
+
+            if ($Content -match '\A\s*AADSTS([1-9][0-9]{3,7}):') {
+                return $Matches[1]
+            }
+
+            $json = if ($Content.TrimStart().StartsWith('{')) {
+                $Content
+            }
+            elseif ($Content -match '\$Config\s*=\s*\{') {
+                Get-M365LoginPageConfig -Content $Content -AsJson
+            }
+
+            # Test-Json uses the same strict JSON parser and can discard validation errors
+            # before they reach $Error. Read numeric tokens without converting their values.
+            if (-not $json -or -not (Test-Json -Json $json -ErrorAction Ignore)) {
+                return
+            }
+
+            $document = [System.Text.Json.JsonDocument]::Parse($json)
+            try {
+                $value = [System.Text.Json.JsonElement]::new()
+                foreach ($field in 'sErrorCode', 'errorCode', 'error_codes') {
+                    if (-not $document.RootElement.TryGetProperty($field, [ref]$value)) {
+                        continue
+                    }
+                    $codes = if ($value.ValueKind -eq 'Array') { $value.EnumerateArray() } else { $value }
+                    foreach ($code in $codes) {
+                        if ($code.ValueKind -eq 'Number' -and $code.GetRawText() -match '\A([1-9][0-9]{3,7})\z') {
+                            return $Matches[1]
+                        }
+                        if ((Get-FidoSubmissionJsonString -Value $code) -match '\A(?:AADSTS)?([1-9][0-9]{3,7})\z') {
+                            return $Matches[1]
+                        }
+                    }
+                }
+
+                foreach ($field in 'strServiceExceptionMessage', 'sErrTxt', 'error_description') {
+                    if ($document.RootElement.TryGetProperty($field, [ref]$value) -and
+                        (Get-FidoSubmissionJsonString -Value $value) -match '\bAADSTS([1-9][0-9]{3,7}):') {
+                        return $Matches[1]
+                    }
+                }
+            }
+            finally {
+                $document.Dispose()
+            }
+        }
+
         function Submit-FidoAssertion {
             param (
                 [Parameter(Mandatory)]
@@ -636,21 +901,42 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
             )
 
             $config = $FidoState.Config
-            $submitResponse = Invoke-WebRequest -Debug:$false -Verbose:$false -Method Post -Uri (Resolve-M365EstsUrl -Url $config.urlPost) -Body ([ordered]@{
-                type         = 23
-                ps           = 23
-                assertion    = $Assertion
-                lmcCanary    = $config.sCrossDomainCanary
-                hpgrequestid = ([guid]::NewGuid().Guid)
-                ctx          = $config.sCtx
-                canary       = $config.canary
-                flowToken    = $config.sFT
-            }) -ContentType 'application/x-www-form-urlencoded' -WebSession $Session -UserAgent $Agent -Headers @{ Origin = 'https://login.microsoft.com'; Referer = 'https://login.microsoft.com/' }
+            $submitCode = $null
+            try {
+                $submitResponse = Invoke-WebRequest -Debug:$false -Verbose:$false -Method Post -Uri (Resolve-M365EstsUrl -Url $config.urlPost) -Body ([ordered]@{
+                    type         = 23
+                    ps           = 23
+                    assertion    = $Assertion
+                    lmcCanary    = $config.sCrossDomainCanary
+                    hpgrequestid = ([guid]::NewGuid().Guid)
+                    ctx          = $config.sCtx
+                    canary       = $config.canary
+                    flowToken    = $config.sFT
+                }) -ContentType 'application/x-www-form-urlencoded' -WebSession $Session -UserAgent $Agent -Headers @{ Origin = 'https://login.microsoft.com'; Referer = 'https://login.microsoft.com/' }
+            }
+            catch [Microsoft.PowerShell.Commands.HttpResponseException] {
+                $submitCode = Get-FidoSubmissionErrorCode -Content $_.ErrorDetails?.Message
+                if (-not $submitCode) {
+                    $status = [int]$_.Exception.Response?.StatusCode
+                    if ($status -ge 100 -and $status -le 599) {
+                        throw "Passkey assertion submission failed (HTTP $status)."
+                    }
+                    throw 'Passkey assertion submission failed.'
+                }
+            }
+
+            if ($submitCode) {
+                throw "Entra rejected the passkey assertion submission. $(Get-M365SafeFailureDetail -ServiceCode $submitCode)"
+            }
 
             $cookieCollection = $Session.Cookies.GetCookies([uri]'https://login.microsoftonline.com/')
             $estsCookie = $cookieCollection['ESTSAUTHPERSISTENT']
             if (-not $estsCookie -or [string]::IsNullOrWhiteSpace($estsCookie.Value)) {
-                throw 'The ESTS login flow completed without returning an ESTSAUTHPERSISTENT cookie.'
+                $submitCode = Get-FidoSubmissionErrorCode -Content (${submitResponse}?.Content)
+                if ($submitCode) {
+                    throw "Entra rejected the passkey assertion submission. $(Get-M365SafeFailureDetail -ServiceCode $submitCode)"
+                }
+                throw 'Passkey assertion submission completed without returning an ESTSAUTHPERSISTENT cookie.'
             }
 
             $submitFields = if ($submitResponse -and $submitResponse.Content) { Get-HiddenFormFieldMap -Html $submitResponse.Content } else { @{} }
@@ -666,18 +952,23 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
             throw 'Invoke-M365PasskeyAuthentication requires PowerShell 7.0 or later.'
         }
 
-        try {
-            $resolvedKeyFilePath = (Resolve-Path -LiteralPath $KeyFilePath -ErrorAction Stop).Path
+        $keyFile = Get-Item -LiteralPath $KeyFilePath -Force -ErrorAction Ignore
+        if (-not $keyFile -or $keyFile.PSProvider.Name -ne 'FileSystem') {
+            throw 'The passkey file could not be resolved.'
         }
-        catch {
-            throw "The passkey file '$KeyFilePath' could not be resolved."
+        if ($keyFile.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+            throw 'The passkey file cannot be a link or reparse point.'
         }
 
+        $credentialJson = Get-Content -LiteralPath $keyFile.PSPath -Raw -ErrorAction Ignore
+        if ($null -eq $credentialJson) {
+            throw 'The passkey file could not be read.'
+        }
         try {
-            $credential = Get-Content -LiteralPath $resolvedKeyFilePath -Raw | ConvertFrom-Json -Depth 8
+            $credential = ConvertFrom-Json -InputObject $credentialJson -Depth 8 -ErrorAction Stop
         }
         catch {
-            throw "The passkey file '$resolvedKeyFilePath' does not contain valid JSON."
+            throw 'The passkey file does not contain valid JSON.'
         }
 
         $targetUser = if ($credential.PSObject.Properties.Name -contains 'username' -and $credential.username) {
@@ -796,33 +1087,47 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
             throw 'The supplied software passkey is not present in the ESTS FIDO allow list for this sign-in flow.'
         }
 
-        $signatureCounter = 0
-        if ($credential.PSObject.Properties['signatureCounter']) {
-            $signatureCounter = [int]$credential.signatureCounter
+        $credentialCount = [uint32]0
+        $counterFields = @('signatureCounter', 'signCount', 'counter') |
+            Where-Object { $credential.PSObject.Properties[$_] }
+        if (-not $useKeyVault -and $counterFields -and -not (Test-Json -Json $credentialJson -ErrorAction Ignore)) {
+            throw 'The local passkey signature counter requires valid JSON.'
         }
-        elseif ($credential.PSObject.Properties['signCount']) {
-            $signatureCounter = [int]$credential.signCount
-        }
-        elseif ($credential.PSObject.Properties['counter']) {
-            $signatureCounter = [int]$credential.counter
+        foreach ($field in $counterFields) {
+            $property = $credential.PSObject.Properties[$field]
+            if ($useKeyVault) {
+                $credentialCount = [int]$property.Value
+                break
+            }
+            $credentialCount = [Math]::Max($credentialCount, (ConvertTo-LocalPasskeyCounter -Value $property.Value))
         }
 
         $assertionParams = @{
-            PasskeyCredential = $passkeyCredential
-            Challenge         = $fidoState.Config.sFidoChallenge
-            SignatureCounter  = $signatureCounter
+            PasskeyCredential  = $passkeyCredential
+            Challenge          = $fidoState.Config.sFidoChallenge
+            SignatureCounter   = $credentialCount
             KeyVaultApiVersion = $KeyVaultApiVersion
         }
+        $reservation = $null
         if ($useKeyVault) {
             $assertionParams.KeyVaultInfo = $keyVaultInfo
             $assertionParams.KeyVaultToken = $keyVaultToken
         }
         else {
             $assertionParams.PrivateKeyPem = $privateKeyPem
+            $reservation = Lock-LocalPasskeyCounter -KeyPath $keyFile.FullName -CredentialCount $credentialCount
+            $assertionParams.SignatureCounter = $reservation.Count
         }
 
-        $assertion = Get-AssertionPayload @assertionParams
-        $assertionResult = Submit-FidoAssertion -Session $webSession -FidoState $fidoState -Assertion $assertion -Agent $UserAgent
+        try {
+            $assertion = Get-AssertionPayload @assertionParams
+            $assertionResult = Submit-FidoAssertion -Session $webSession -FidoState $fidoState -Assertion $assertion -Agent $UserAgent
+        }
+        finally {
+            if ($reservation -and $reservation.Lock) {
+                [M365Internals.LocalPasskeyFileIO]::Release($reservation.Lock)
+            }
+        }
         return Complete-M365AdminPortalSignIn -WebSession $webSession -UserAgent $UserAgent -InitialHiddenFields $assertionResult.HiddenFields -InitialFormAction $assertionResult.FormAction
     }
 }

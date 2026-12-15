@@ -11,19 +11,26 @@
     .PARAMETER Content
         The full HTML content returned by an Entra sign-in page.
 
+    .PARAMETER AsJson
+        Returns the extracted JSON text, or no value when the block is incomplete.
+
     .EXAMPLE
         $config = Get-M365LoginPageConfig -Content $response.Content
 
         Parses the ESTS page configuration from an Entra sign-in response.
     #>
     [CmdletBinding()]
+    [OutputType([pscustomobject], [string])]
     param(
         [Parameter(Mandatory)]
-        [string]$Content
+        [string]$Content,
+
+        [switch]$AsJson
     )
 
     $assignmentMatch = [regex]::Match($Content, '\$Config\s*=\s*\{')
     if (-not $assignmentMatch.Success) {
+        if ($AsJson) { return }
         throw 'Failed to parse the ESTS page configuration block.'
     }
 
@@ -73,8 +80,12 @@
     }
 
     if ($endIndex -lt $startIndex) {
+        if ($AsJson) { return }
         throw 'Failed to parse the ESTS page configuration block.'
     }
 
-    return $Content.Substring($startIndex, ($endIndex - $startIndex) + 1) | ConvertFrom-Json -Depth 32
+    $json = $Content.Substring($startIndex, ($endIndex - $startIndex) + 1)
+    if ($AsJson) { return $json }
+
+    return $json | ConvertFrom-Json -Depth 32
 }

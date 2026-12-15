@@ -364,6 +364,10 @@ If you only want to check whether this PowerShell session has a connection, run
 - `-Browser` and `-SSO` wait for the admin portal session until the configured timeout. They leave Entra account selection and MFA in the browser. If headless sign-in times out, retry with `Connect-M365Portal -SSO -Visible` using the same browser, profile and tenant. Verify the result with `Test-M365PortalIdentity`.
 - The portal can reject stale cookies. `-EstsCookie` (alias `-ESTS`) accepts plain or secure input through the pipeline. The named cookie parameters also work without the switch.
 
+For a local passkey with a positive signature counter in the credential or Chromium sidecar, PowerShell reserves the next value in `<key file>.browser-counter` before signing. It keeps that reservation even if sign-in fails, and leaves the credential JSON as it was. Keep the sidecar next to the key. PowerShell uses a persistent lock file beside it and fails if another PowerShell attempt holds the lock. Run the Chromium helper and PowerShell sequentially against the same key and sidecar because Chromium does not take that lock. Counterless local passkeys still send zero, and Key Vault-backed passkeys use their existing counter behavior.
+
+Keep the key, sidecar, and lock as ordinary files in an owner-controlled directory. PowerShell rejects symbolic links and reparse points on the key-file leaf, sidecar, and lock. Unix lock files require owner-only permissions. The link checks run separately from the filesystem operations. Keep the directory protected from other writers that could swap entries or create hard links.
+
 ### Authentication examples
 
 Choose one method. Keep credentials, key files and cookies private.
