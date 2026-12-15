@@ -376,6 +376,87 @@ Describe 'Connect-M365Portal standalone passkey submission' {
         }
     }
 
+    It 'rejects a descriptor alias before it could reserve the same count in a second sidecar' -Skip:$IsWindows {
+        $record = $descriptorJson | ConvertFrom-Json
+        $record | Add-Member -NotePropertyName signCount -NotePropertyValue 15
+        $record | ConvertTo-Json | Set-Content -LiteralPath $descriptorPath
+
+        Mock Invoke-WebRequest -ModuleName M365Internals -ParameterFilter { ([uri]$Uri).AbsolutePath -eq '/common/login' } {
+            @{ Content = '' }
+        }
+        { Connect-M365Portal -Passkey -KeyFilePath $descriptorPath } | Should -Throw '*without returning an ESTSAUTHPERSISTENT cookie*'
+        [System.IO.File]::ReadAllText($sidecarPath) | Should -BeExactly "16`n"
+        $descriptorHash = (Get-FileHash -LiteralPath $descriptorPath).Hash
+        $lockInfo = Get-Item -LiteralPath "$sidecarPath.lock"
+
+        # Without the leaf check, this alias has no sidecar and would reserve 16 again from signCount.
+        $aliasPath = Join-Path $TestDrive 'synthetic-secret-bearing-alias.json'
+        $null = [System.IO.File]::CreateSymbolicLink($aliasPath, $descriptorPath)
+        Mock Get-Content -ModuleName M365Internals -ParameterFilter { $LiteralPath -like '*synthetic-secret-bearing-alias.json' } {
+            throw 'Unexpected read of the descriptor alias'
+        }
+        $priorErrors = @($Error)
+        $captured = @()
+        try {
+            Connect-M365Portal -Passkey -KeyFilePath $aliasPath -ErrorVariable captured
+        }
+        catch {
+            $failure = $_
+        }
+
+        $expected = 'The passkey file cannot be a link or reparse point.'
+        $failure.Exception.Message | Should -BeExactly $expected
+        $newErrors = @($Error | Where-Object { $_ -notin $priorErrors })
+        $newErrors.Count | Should -Be 1
+        $captured.Count | Should -BeGreaterThan 0
+        foreach ($errorRecord in @($newErrors) + @($captured)) {
+            $errorRecord.Exception.Message | Should -BeExactly $expected
+            $errorRecord.TargetObject | Should -BeExactly $expected
+            $errorRecord.Exception.InnerException | Should -BeNullOrEmpty
+            $errorRecord.ErrorDetails | Should -BeNullOrEmpty
+        }
+        $aliasInfo = [System.IO.FileInfo]::new($aliasPath)
+        $aliasInfo.LinkTarget | Should -BeExactly $descriptorPath
+        "$aliasPath.browser-counter" | Should -Not -Exist
+        "$aliasPath.browser-counter.lock" | Should -Not -Exist
+        [System.IO.File]::ReadAllText($sidecarPath) | Should -BeExactly "16`n"
+        (Get-FileHash -LiteralPath $descriptorPath).Hash | Should -BeExactly $descriptorHash
+        (Get-Item -LiteralPath "$sidecarPath.lock").LastWriteTimeUtc | Should -Be $lockInfo.LastWriteTimeUtc
+        Should -Invoke Get-Content -ModuleName M365Internals -Times 0 -Exactly -ParameterFilter { $LiteralPath -like '*synthetic-secret-bearing-alias.json' }
+        Should -Invoke Invoke-WebRequest -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { ([uri]$Uri).AbsolutePath -eq '/common/login' }
+    }
+
+    It 'rejects a dangling descriptor link without revealing or creating its target' -Skip:$IsWindows {
+        $aliasPath = Join-Path $TestDrive 'synthetic-dangling-key.json'
+        $targetPath = Join-Path $TestDrive 'synthetic-missing-target.json'
+        $null = [System.IO.File]::CreateSymbolicLink($aliasPath, $targetPath)
+
+        $priorErrors = @($Error)
+        $captured = @()
+        try {
+            Connect-M365Portal -Passkey -KeyFilePath $aliasPath -ErrorVariable captured
+        }
+        catch {
+            $failure = $_
+        }
+        $expected = 'The passkey file cannot be a link or reparse point.'
+        $failure.Exception.Message | Should -BeExactly $expected
+        $newErrors = @($Error | Where-Object { $_ -notin $priorErrors })
+        $newErrors.Count | Should -Be 1
+        $captured.Count | Should -BeGreaterThan 0
+        foreach ($errorRecord in @($newErrors) + @($captured)) {
+            $errorRecord.Exception.Message | Should -BeExactly $expected
+            $errorRecord.TargetObject | Should -BeExactly $expected
+            $errorRecord.Exception.InnerException | Should -BeNullOrEmpty
+            $errorRecord.ErrorDetails | Should -BeNullOrEmpty
+        }
+        ([System.IO.FileInfo]::new($aliasPath)).LinkTarget | Should -BeExactly $targetPath
+        $targetPath | Should -Not -Exist
+        "$aliasPath.browser-counter" | Should -Not -Exist
+        "$aliasPath.browser-counter.lock" | Should -Not -Exist
+        Should -Invoke Invoke-WebRequest -ModuleName M365Internals -Times 0 -Exactly
+    }
+
     It 'rejects <Description> without touching the link or target' -Skip:$IsWindows -ForEach @(
         @{ Description = 'a linked sidecar'; LinkIsLock = $false; Dangling = $false }
         @{ Description = 'a dangling sidecar'; LinkIsLock = $false; Dangling = $true; PositiveBaseline = $true }

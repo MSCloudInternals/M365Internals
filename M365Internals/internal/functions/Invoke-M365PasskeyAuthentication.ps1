@@ -952,12 +952,15 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
             throw 'Invoke-M365PasskeyAuthentication requires PowerShell 7.0 or later.'
         }
 
-        $resolvedKeyFile = Resolve-Path -LiteralPath $KeyFilePath -ErrorAction Ignore
-        if (-not $resolvedKeyFile -or $resolvedKeyFile.Provider.Name -ne 'FileSystem') {
+        $keyFile = Get-Item -LiteralPath $KeyFilePath -Force -ErrorAction Ignore
+        if (-not $keyFile -or $keyFile.PSProvider.Name -ne 'FileSystem') {
             throw 'The passkey file could not be resolved.'
         }
+        if ($keyFile.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+            throw 'The passkey file cannot be a link or reparse point.'
+        }
 
-        $credentialJson = Get-Content -LiteralPath $resolvedKeyFile.Path -Raw -ErrorAction Ignore
+        $credentialJson = Get-Content -LiteralPath $keyFile.PSPath -Raw -ErrorAction Ignore
         if ($null -eq $credentialJson) {
             throw 'The passkey file could not be read.'
         }
@@ -1112,7 +1115,7 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
         }
         else {
             $assertionParams.PrivateKeyPem = $privateKeyPem
-            $reservation = Lock-LocalPasskeyCounter -KeyPath $resolvedKeyFile.ProviderPath -CredentialCount $credentialCount
+            $reservation = Lock-LocalPasskeyCounter -KeyPath $keyFile.FullName -CredentialCount $credentialCount
             $assertionParams.SignatureCounter = $reservation.Count
         }
 
