@@ -228,6 +228,11 @@ Describe 'Connect-M365Portal standalone passkey submission' {
         $reject = $true
         { Connect-M365Portal -Passkey -KeyFilePath $descriptorPath } | Should -Throw '*without returning an ESTSAUTHPERSISTENT cookie*'
         [System.IO.File]::ReadAllText($sidecarPath) | Should -BeExactly "16`n"
+        if (-not $IsWindows) {
+            $privateMode = [System.IO.UnixFileMode]'UserRead, UserWrite'
+            [System.IO.File]::GetUnixFileMode($sidecarPath) | Should -Be $privateMode
+            [System.IO.File]::GetUnixFileMode("$sidecarPath.lock") | Should -Be $privateMode
+        }
 
         $expectedCount = 17
         $reject = $false
@@ -270,8 +275,9 @@ Describe 'Connect-M365Portal standalone passkey submission' {
             [System.IO.File]::WriteAllText($sidecarPath, $Sidecar)
         }
         $priorErrors = @($Error)
+        $captured = @()
         try {
-            Connect-M365Portal -Passkey -KeyFilePath $descriptorPath
+            Connect-M365Portal -Passkey -KeyFilePath $descriptorPath -ErrorVariable captured
         }
         catch {
             $failure = $_
@@ -280,7 +286,10 @@ Describe 'Connect-M365Portal standalone passkey submission' {
         $expected = "The local passkey signature counter $ExpectedSuffix"
         $failure.Exception.Message | Should -BeExactly $expected
         $newErrors.Count | Should -Be 1
-        $newErrors[0].Exception.Message | Should -BeExactly $expected
+        foreach ($record in @($newErrors) + @($captured)) {
+            $record.Exception.Message | Should -BeExactly $expected
+            $record.Exception.InnerException | Should -BeNullOrEmpty
+        }
         if ($null -ne $Sidecar) {
             [System.IO.File]::ReadAllText($sidecarPath) | Should -BeExactly $Sidecar
         }
@@ -305,7 +314,25 @@ Describe 'Connect-M365Portal standalone passkey submission' {
         [System.IO.File]::WriteAllText($sidecarPath, "15`n")
         $held = [System.IO.FileStream]::new("$sidecarPath.lock", 'CreateNew', 'Write', 'None')
         try {
-            { Connect-M365Portal -Passkey -KeyFilePath $descriptorPath } | Should -Throw 'The local passkey signature counter lock is unavailable.'
+            $priorErrors = @($Error)
+            $captured = @()
+            try {
+                Connect-M365Portal -Passkey -KeyFilePath $descriptorPath -ErrorVariable captured
+            }
+            catch {
+                $failure = $_
+            }
+            $expected = 'The local passkey signature counter lock is unavailable.'
+            $failure.Exception.Message | Should -BeExactly $expected
+            $newErrors = @($Error | Where-Object { $_ -notin $priorErrors })
+            $newErrors.Count | Should -Be 1
+            $captured.Count | Should -BeGreaterThan 0
+            foreach ($record in @($newErrors) + @($captured)) {
+                $record.Exception.Message | Should -BeExactly $expected
+                $record.TargetObject | Should -BeExactly $expected
+                $record.ErrorDetails | Should -BeNullOrEmpty
+                $record.Exception.InnerException | Should -BeNullOrEmpty
+            }
             [System.IO.File]::ReadAllText($sidecarPath) | Should -BeExactly "15`n"
             Should -Invoke Invoke-WebRequest -ModuleName M365Internals -Times 0 -Exactly -ParameterFilter { ([uri]$Uri).AbsolutePath -eq '/common/login' }
         }
@@ -321,12 +348,14 @@ Describe 'Connect-M365Portal standalone passkey submission' {
         $sidecarPath = "$descriptorPath.browser-counter"
         [System.IO.File]::WriteAllText($sidecarPath, "15`n")
         [System.IO.File]::WriteAllText("$sidecarPath.lock", '')
+        [System.IO.File]::SetUnixFileMode("$sidecarPath.lock", [System.IO.UnixFileMode]'UserRead, UserWrite')
         $mode = [System.IO.File]::GetUnixFileMode($folder.FullName)
         [System.IO.File]::SetUnixFileMode($folder.FullName, [System.IO.UnixFileMode]'UserRead, UserExecute')
         try {
             $priorErrors = @($Error)
+            $captured = @()
             try {
-                Connect-M365Portal -Passkey -KeyFilePath $descriptorPath
+                Connect-M365Portal -Passkey -KeyFilePath $descriptorPath -ErrorVariable captured
             }
             catch {
                 $failure = $_
@@ -334,7 +363,10 @@ Describe 'Connect-M365Portal standalone passkey submission' {
             $newErrors = @($Error | Where-Object { $_ -notin $priorErrors })
             $failure.Exception.Message | Should -BeExactly 'The local passkey signature counter could not be saved.'
             $newErrors.Count | Should -Be 1
-            $newErrors[0].Exception.Message | Should -BeExactly 'The local passkey signature counter could not be saved.'
+            foreach ($record in @($newErrors) + @($captured)) {
+                $record.Exception.Message | Should -BeExactly 'The local passkey signature counter could not be saved.'
+                $record.Exception.InnerException | Should -BeNullOrEmpty
+            }
             [System.IO.File]::ReadAllText($sidecarPath) | Should -BeExactly "15`n"
             @(Get-ChildItem -LiteralPath $folder.FullName -Filter '*.tmp').Count | Should -Be 0
             Should -Invoke Invoke-WebRequest -ModuleName M365Internals -Times 0 -Exactly -ParameterFilter { ([uri]$Uri).AbsolutePath -eq '/common/login' }
@@ -342,6 +374,96 @@ Describe 'Connect-M365Portal standalone passkey submission' {
         finally {
             [System.IO.File]::SetUnixFileMode($folder.FullName, $mode)
         }
+    }
+
+    It 'rejects <Description> without touching the link or target' -Skip:$IsWindows -ForEach @(
+        @{ Description = 'a linked sidecar'; LinkIsLock = $false; Dangling = $false }
+        @{ Description = 'a dangling sidecar'; LinkIsLock = $false; Dangling = $true; PositiveBaseline = $true }
+        @{ Description = 'a linked sidecar with a positive credential counter'; LinkIsLock = $false; Dangling = $false; PositiveBaseline = $true }
+        @{ Description = 'a linked lock'; LinkIsLock = $true; Dangling = $false }
+        @{ Description = 'a dangling lock'; LinkIsLock = $true; Dangling = $true }
+    ) {
+        if ($PositiveBaseline) {
+            $record = $descriptorJson | ConvertFrom-Json
+            $record | Add-Member -NotePropertyName signCount -NotePropertyValue 30
+            $record | ConvertTo-Json | Set-Content -LiteralPath $descriptorPath
+        }
+        $target = Join-Path $TestDrive "$([guid]::NewGuid()).synthetic-link-target"
+        if (-not $Dangling) {
+            [System.IO.File]::WriteAllText($target, "75`n")
+        }
+        if ($LinkIsLock) {
+            [System.IO.File]::WriteAllText($sidecarPath, "15`n")
+            $link = "$sidecarPath.lock"
+            $expected = 'The local passkey signature counter lock cannot be a link or reparse point.'
+        }
+        else {
+            $link = $sidecarPath
+            $expected = 'The local passkey signature counter cannot be a link or reparse point.'
+        }
+        $null = [System.IO.File]::CreateSymbolicLink($link, $target)
+
+        $priorErrors = @($Error)
+        $captured = @()
+        try {
+            Connect-M365Portal -Passkey -KeyFilePath $descriptorPath -ErrorVariable captured
+        }
+        catch {
+            $failure = $_
+        }
+        $failure.Exception.Message | Should -BeExactly $expected
+        foreach ($record in @($Error | Where-Object { $_ -notin $priorErrors }) + @($captured)) {
+            $record.Exception.Message | Should -BeExactly $expected
+            $record.Exception.InnerException | Should -BeNullOrEmpty
+        }
+        ([System.IO.FileInfo]::new($link)).LinkTarget | Should -BeExactly $target
+        if ($Dangling) {
+            $target | Should -Not -Exist
+        }
+        else {
+            [System.IO.File]::ReadAllText($target) | Should -BeExactly "75`n"
+        }
+        if ($LinkIsLock) {
+            [System.IO.File]::ReadAllText($sidecarPath) | Should -BeExactly "15`n"
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName M365Internals -Times 0 -Exactly -ParameterFilter { ([uri]$Uri).AbsolutePath -eq '/common/login' }
+    }
+
+    It 'refuses an existing Unix lock accessible to other users without changing it' -Skip:$IsWindows {
+        [System.IO.File]::WriteAllText($sidecarPath, "15`n")
+        $lockPath = "$sidecarPath.lock"
+        [System.IO.File]::WriteAllText($lockPath, 'synthetic-existing-lock')
+        $permissive = [System.IO.UnixFileMode]'UserRead, UserWrite, GroupRead, OtherRead'
+        [System.IO.File]::SetUnixFileMode($lockPath, $permissive)
+
+        { Connect-M365Portal -Passkey -KeyFilePath $descriptorPath } | Should -Throw 'The local passkey signature counter lock must be accessible only to its owner.'
+        [System.IO.File]::GetUnixFileMode($lockPath) | Should -Be $permissive
+        [System.IO.File]::ReadAllText($lockPath) | Should -BeExactly 'synthetic-existing-lock'
+        [System.IO.File]::ReadAllText($sidecarPath) | Should -BeExactly "15`n"
+    }
+
+    It 'reports a <Description> descriptor without retaining its path' -ForEach @(
+        @{ Description = 'missing'; Expected = 'The passkey file could not be resolved.' }
+        @{ Description = 'unreadable'; Expected = 'The passkey file could not be read.' }
+    ) {
+        $missingPath = Join-Path $TestDrive 'synthetic-secret-bearing-path.json'
+        if ($Description -eq 'unreadable') {
+            $null = New-Item -ItemType Directory -Path $missingPath
+        }
+        $priorErrors = @($Error)
+        $captured = @()
+        try {
+            Connect-M365Portal -Passkey -KeyFilePath $missingPath -ErrorVariable captured
+        }
+        catch {
+            $failure = $_
+        }
+        $failure.Exception.Message | Should -BeExactly $expected
+        foreach ($record in @($Error | Where-Object { $_ -notin $priorErrors }) + @($captured)) {
+            $record.Exception.Message | Should -BeExactly $expected
+            $record.Exception.InnerException | Should -BeNullOrEmpty
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName M365Internals -Times 0 -Exactly
     }
 
     It 'hands off a counterless local assertion without creating a sidecar or lock' {
@@ -353,7 +475,11 @@ Describe 'Connect-M365Portal standalone passkey submission' {
             @{ Content = '<form action="https://admin.cloud.microsoft/"><input type="hidden" name="code" value="synthetic-code"></form>' }
         }
 
-        Connect-M365Portal -Passkey -KeyFilePath $descriptorPath | Should -BeExactly 'synthetic portal connection'
+        $priorErrors = @($Error)
+        $captured = @()
+        Connect-M365Portal -Passkey -KeyFilePath $descriptorPath -ErrorVariable captured | Should -BeExactly 'synthetic portal connection'
+        @($Error | Where-Object { $_ -notin $priorErrors }).Count | Should -Be 0
+        $captured | Should -BeNullOrEmpty
         $sidecarPath | Should -Not -Exist
         "$sidecarPath.lock" | Should -Not -Exist
         Should -Invoke Complete-M365AdminPortalSignIn -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {

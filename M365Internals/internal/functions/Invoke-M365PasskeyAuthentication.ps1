@@ -371,24 +371,166 @@
             return $count
         }
 
-        function Read-LocalPasskeyCounter {
-            param ([string]$SidecarPath)
-
-            try {
-                $stored = [System.IO.File]::ReadAllText($SidecarPath)
-            }
-            catch {
-                # The underlying filesystem error can include the sidecar path.
-                if ([object]::ReferenceEquals($global:Error[0].Exception, $_.Exception)) {
-                    $global:Error.RemoveAt(0)
-                }
-                if ($_.Exception.InnerException -is [System.IO.FileNotFoundException]) {
-                    return [uint32]0
-                }
-                throw 'The local passkey signature counter could not be read.'
+        function Initialize-LocalPasskeyFileIO {
+            if ('M365Internals.LocalPasskeyFileIO' -as [type]) {
+                return
             }
 
-            ConvertTo-LocalPasskeyCounter -Value $stored.Trim()
+            # Catch path-bearing filesystem exceptions before they enter PowerShell's error streams.
+            Add-Type -ErrorAction Stop -TypeDefinition @'
+using System;
+using System.Globalization;
+using System.IO;
+
+namespace M365Internals
+{
+    public static class LocalPasskeyFileIO
+    {
+        public enum Status { Ok, ReadFailed, InvalidCount, Exhausted, LinkedSidecar, LinkedLock, LockUnavailable, LockPermissions, SaveFailed }
+        private enum Entry { Missing, File, Link, Invalid }
+        private const UnixFileMode PrivateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+
+        private static bool IsFileError(Exception error) =>
+            error is IOException || error is UnauthorizedAccessException ||
+            error is System.Security.SecurityException || error is ArgumentException ||
+            error is NotSupportedException;
+
+        // GetAttributes reports reparse points even when their targets are missing.
+        private static Entry Inspect(string path)
+        {
+            try
+            {
+                var attributes = File.GetAttributes(path);
+                if ((attributes & FileAttributes.ReparsePoint) != 0) return Entry.Link;
+                return (attributes & FileAttributes.Directory) != 0 ? Entry.Invalid : Entry.File;
+            }
+            catch (FileNotFoundException) { return Entry.Missing; }
+            catch (Exception error) when (IsFileError(error)) { return Entry.Invalid; }
+        }
+
+        private static Status ReadCount(string path, out uint count)
+        {
+            count = 0;
+            var entry = Inspect(path);
+            if (entry == Entry.Missing) return Status.Ok;
+            if (entry == Entry.Link) return Status.LinkedSidecar;
+            if (entry != Entry.File) return Status.ReadFailed;
+
+            try
+            {
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                entry = Inspect(path);
+                if (entry == Entry.Link) return Status.LinkedSidecar;
+                // A cooperating writer can have atomically replaced the opened snapshot.
+                if (entry != Entry.File) return Status.ReadFailed;
+                using var reader = new StreamReader(stream);
+                char[] buffer = new char[64];
+                int length = reader.ReadBlock(buffer, 0, buffer.Length);
+                if (length == buffer.Length) return Status.InvalidCount;
+                string text = new string(buffer, 0, length).Trim();
+                if (text.Length == 0 || text.Length > 10 || (text.Length > 1 && text[0] == '0'))
+                    return Status.InvalidCount;
+                foreach (char digit in text)
+                    if (digit < '0' || digit > '9') return Status.InvalidCount;
+                return uint.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out count)
+                    ? Status.Ok : Status.InvalidCount;
+            }
+            catch (Exception error) when (IsFileError(error)) { return Status.ReadFailed; }
+        }
+
+        private static FileStream OpenPrivate(string path, FileMode mode)
+        {
+            var options = new FileStreamOptions { Mode = mode, Access = FileAccess.Write, Share = FileShare.None };
+            if (!OperatingSystem.IsWindows() && mode == FileMode.CreateNew) options.UnixCreateMode = PrivateMode;
+            return new FileStream(path, options);
+        }
+
+        private static Status SaveCount(string path, uint count)
+        {
+            string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            bool created = false;
+            try
+            {
+                using (var stream = OpenPrivate(temp, FileMode.CreateNew))
+                {
+                    created = true;
+                    byte[] bytes = System.Text.Encoding.ASCII.GetBytes(count.ToString(CultureInfo.InvariantCulture) + "\n");
+                    stream.Write(bytes);
+                    stream.Flush(true);
+                }
+
+                var entry = Inspect(path);
+                if (entry == Entry.Link) return Status.LinkedSidecar;
+                if (entry == Entry.Invalid) return Status.SaveFailed;
+                File.Move(temp, path, true);
+                created = false;
+                return Status.Ok;
+            }
+            catch (Exception error) when (IsFileError(error)) { return Status.SaveFailed; }
+            finally
+            {
+                if (created)
+                {
+                    try { File.Delete(temp); }
+                    catch (Exception error) when (IsFileError(error)) {}
+                }
+            }
+        }
+
+        public static Status Reserve(string keyPath, uint credentialCount, out uint count, out FileStream lease)
+        {
+            count = 0;
+            lease = null;
+            string sidecar = keyPath + ".browser-counter";
+            uint observed = 0;
+            if (credentialCount == 0)
+            {
+                var initial = ReadCount(sidecar, out observed);
+                if (initial != Status.Ok || observed == 0) return initial;
+            }
+            else if (Inspect(sidecar) == Entry.Link)
+            {
+                return Status.LinkedSidecar;
+            }
+
+            string lockPath = sidecar + ".lock";
+            var entry = Inspect(lockPath);
+            if (entry == Entry.Link) return Status.LinkedLock;
+            if (entry == Entry.Invalid) return Status.LockUnavailable;
+
+            FileStream locked = null;
+            try
+            {
+                // CreateNew cannot follow a dangling link that appeared after the check.
+                locked = OpenPrivate(lockPath, entry == Entry.Missing ? FileMode.CreateNew : FileMode.Open);
+                entry = Inspect(lockPath);
+                if (entry == Entry.Link) return Status.LinkedLock;
+                if (entry != Entry.File) return Status.LockUnavailable;
+                if (!OperatingSystem.IsWindows() && (File.GetUnixFileMode(locked.SafeFileHandle) & ~PrivateMode) != 0)
+                    return Status.LockPermissions;
+
+                var readStatus = ReadCount(sidecar, out uint stored);
+                if (readStatus != Status.Ok) return readStatus;
+                uint previous = Math.Max(credentialCount, Math.Max(observed, stored));
+                if (previous == uint.MaxValue) return Status.Exhausted;
+                count = previous + 1;
+                var writeStatus = SaveCount(sidecar, count);
+                if (writeStatus != Status.Ok) return writeStatus;
+                lease = locked;
+                return Status.Ok;
+            }
+            catch (Exception error) when (IsFileError(error)) { return Status.LockUnavailable; }
+            finally { if (lease == null) Release(locked); }
+        }
+
+        public static void Release(FileStream lease)
+        {
+            try { lease?.Dispose(); }
+            catch (Exception error) when (IsFileError(error)) {}
+        }
+    }
+}
+'@
         }
 
         function Lock-LocalPasskeyCounter {
@@ -397,70 +539,20 @@
                 [uint32]$CredentialCount
             )
 
-            $sidecarPath = "$KeyPath.browser-counter"
-            if ($CredentialCount -eq 0 -and (Read-LocalPasskeyCounter -SidecarPath $sidecarPath) -eq 0) {
-                return [pscustomobject]@{ Count = [uint32]0; Lock = $null }
-            }
-
-            $options = [System.IO.FileStreamOptions]::new()
-            $options.Mode = [System.IO.FileMode]::OpenOrCreate
-            $options.Access = [System.IO.FileAccess]::Write
-            $options.Share = [System.IO.FileShare]::None
-            if (-not $IsWindows) {
-                $options.UnixCreateMode = [System.IO.UnixFileMode]'UserRead, UserWrite'
-            }
-
-            try {
-                # Keep the lock file in place so all cooperating processes lock the same file.
-                $counterLock = [System.IO.FileStream]::new("$sidecarPath.lock", $options)
-            }
-            catch {
-                if ([object]::ReferenceEquals($global:Error[0].Exception, $_.Exception)) {
-                    $global:Error.RemoveAt(0)
-                }
-                throw 'The local passkey signature counter lock is unavailable.'
-            }
-
-            $reserved = $false
-            try {
-                $count = [Math]::Max($CredentialCount, (Read-LocalPasskeyCounter -SidecarPath $sidecarPath))
-                if ($count -eq [uint32]::MaxValue) {
-                    throw 'The local passkey signature counter is exhausted.'
-                }
-                $nextCount = [uint32]($count + 1)
-                $tempPath = "$sidecarPath.$([guid]::NewGuid().ToString('N')).tmp"
-                $tempCreated = $false
-                try {
-                    $options.Mode = [System.IO.FileMode]::CreateNew
-                    $stream = [System.IO.FileStream]::new($tempPath, $options)
-                    $tempCreated = $true
-                    try {
-                        $bytes = [System.Text.Encoding]::ASCII.GetBytes("$nextCount`n")
-                        $stream.Write($bytes)
-                        $stream.Flush($true)
-                    }
-                    finally {
-                        $stream.Dispose()
-                    }
-                    [System.IO.File]::Move($tempPath, $sidecarPath, $true)
-                }
-                catch {
-                    if ([object]::ReferenceEquals($global:Error[0].Exception, $_.Exception)) {
-                        $global:Error.RemoveAt(0)
-                    }
-                    if ($tempCreated) {
-                        Remove-Item -LiteralPath $tempPath -ErrorAction Ignore
-                    }
-                    throw 'The local passkey signature counter could not be saved.'
-                }
-
-                $reserved = $true
-                return [pscustomobject]@{ Count = $nextCount; Lock = $counterLock }
-            }
-            finally {
-                if (-not $reserved) {
-                    $counterLock.Dispose()
-                }
+            Initialize-LocalPasskeyFileIO
+            $count = [uint32]0
+            $counterLock = $null
+            $status = [M365Internals.LocalPasskeyFileIO]::Reserve($KeyPath, $CredentialCount, [ref]$count, [ref]$counterLock)
+            switch ($status.ToString()) {
+                'Ok'               { return [pscustomobject]@{ Count = $count; Lock = $counterLock } }
+                'LinkedSidecar'    { throw 'The local passkey signature counter cannot be a link or reparse point.' }
+                'LinkedLock'       { throw 'The local passkey signature counter lock cannot be a link or reparse point.' }
+                'LockPermissions'  { throw 'The local passkey signature counter lock must be accessible only to its owner.' }
+                'ReadFailed'       { throw 'The local passkey signature counter could not be read.' }
+                'InvalidCount'     { throw 'The local passkey signature counter is malformed or out of range.' }
+                'Exhausted'        { throw 'The local passkey signature counter is exhausted.' }
+                'SaveFailed'       { throw 'The local passkey signature counter could not be saved.' }
+                default            { throw 'The local passkey signature counter lock is unavailable.' }
             }
         }
 
@@ -860,20 +952,20 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
             throw 'Invoke-M365PasskeyAuthentication requires PowerShell 7.0 or later.'
         }
 
-        try {
-            $resolvedKeyFile = Resolve-Path -LiteralPath $KeyFilePath -ErrorAction Stop
-            $resolvedKeyFilePath = $resolvedKeyFile.Path
-        }
-        catch {
-            throw "The passkey file '$KeyFilePath' could not be resolved."
+        $resolvedKeyFile = Resolve-Path -LiteralPath $KeyFilePath -ErrorAction Ignore
+        if (-not $resolvedKeyFile -or $resolvedKeyFile.Provider.Name -ne 'FileSystem') {
+            throw 'The passkey file could not be resolved.'
         }
 
+        $credentialJson = Get-Content -LiteralPath $resolvedKeyFile.Path -Raw -ErrorAction Ignore
+        if ($null -eq $credentialJson) {
+            throw 'The passkey file could not be read.'
+        }
         try {
-            $credentialJson = Get-Content -LiteralPath $resolvedKeyFilePath -Raw
-            $credential = ConvertFrom-Json -InputObject $credentialJson -Depth 8
+            $credential = ConvertFrom-Json -InputObject $credentialJson -Depth 8 -ErrorAction Stop
         }
         catch {
-            throw "The passkey file '$resolvedKeyFilePath' does not contain valid JSON."
+            throw 'The passkey file does not contain valid JSON.'
         }
 
         $targetUser = if ($credential.PSObject.Properties.Name -contains 'username' -and $credential.username) {
@@ -1030,7 +1122,7 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
         }
         finally {
             if ($reservation -and $reservation.Lock) {
-                $reservation.Lock.Dispose()
+                [M365Internals.LocalPasskeyFileIO]::Release($reservation.Lock)
             }
         }
         return Complete-M365AdminPortalSignIn -WebSession $webSession -UserAgent $UserAgent -InitialHiddenFields $assertionResult.HiddenFields -InitialFormAction $assertionResult.FormAction
