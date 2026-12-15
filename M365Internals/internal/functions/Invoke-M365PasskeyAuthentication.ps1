@@ -620,6 +620,20 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
             } | ConvertTo-Json -Compress
         }
 
+        function Get-FidoSubmissionJsonString {
+            param ([System.Text.Json.JsonElement]$Value)
+
+            if ($Value.ValueKind -ne 'String') {
+                return
+            }
+
+            # JSON syntax validation accepts unpaired surrogate escapes, but GetString throws on them.
+            # Check whole escape sequences so an escaped backslash does not start a Unicode escape.
+            if ($Value.GetRawText() -match '\A"(?:[^"\\]|\\(?:["\\/bfnrt]|u(?!d[89a-f])[0-9a-f]{4})|\\ud[89ab][0-9a-f]{2}\\ud[c-f][0-9a-f]{2})*"\z') {
+                return $Value.GetString()
+            }
+        }
+
         function Get-FidoSubmissionErrorCode {
             param ([string]$Content)
 
@@ -656,7 +670,7 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
                         if ($code.ValueKind -eq 'Number' -and $code.GetRawText() -match '\A([1-9][0-9]{3,7})\z') {
                             return $Matches[1]
                         }
-                        if ($code.ValueKind -eq 'String' -and $code.GetRawText() -match '\A"(?:AADSTS)?([1-9][0-9]{3,7})"\z') {
+                        if ((Get-FidoSubmissionJsonString -Value $code) -match '\A(?:AADSTS)?([1-9][0-9]{3,7})\z') {
                             return $Matches[1]
                         }
                     }
@@ -664,7 +678,7 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
 
                 foreach ($field in 'strServiceExceptionMessage', 'sErrTxt', 'error_description') {
                     if ($document.RootElement.TryGetProperty($field, [ref]$value) -and
-                        $value.ValueKind -eq 'String' -and $value.GetRawText() -match '\bAADSTS([1-9][0-9]{3,7}):') {
+                        (Get-FidoSubmissionJsonString -Value $value) -match '\bAADSTS([1-9][0-9]{3,7}):') {
                         return $Matches[1]
                     }
                 }
@@ -706,7 +720,11 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
             catch [Microsoft.PowerShell.Commands.HttpResponseException] {
                 $submitCode = Get-FidoSubmissionErrorCode -Content $_.ErrorDetails?.Message
                 if (-not $submitCode) {
-                    throw
+                    $status = [int]$_.Exception.Response?.StatusCode
+                    if ($status -ge 100 -and $status -le 599) {
+                        throw "Passkey assertion submission failed (HTTP $status)."
+                    }
+                    throw 'Passkey assertion submission failed.'
                 }
             }
 
@@ -721,7 +739,7 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
                 if ($submitCode) {
                     throw "Entra rejected the passkey assertion submission. $(Get-M365SafeFailureDetail -ServiceCode $submitCode)"
                 }
-                throw 'The ESTS login flow completed without returning an ESTSAUTHPERSISTENT cookie.'
+                throw 'Passkey assertion submission completed without returning an ESTSAUTHPERSISTENT cookie.'
             }
 
             $submitFields = if ($submitResponse -and $submitResponse.Content) { Get-HiddenFormFieldMap -Html $submitResponse.Content } else { @{} }

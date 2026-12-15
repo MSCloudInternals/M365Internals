@@ -59,6 +59,24 @@ Describe 'Connect-M365Portal standalone passkey submission' {
             Code = '53003'
         }
         @{
+            Description = 'escaped newlines and colon in JSON error text'
+            Content = '{"error_description":"synthetic-private-response\nAADSTS53003\u003a synthetic-private-suffix"}'
+            HttpError = $false
+            Code = '53003'
+        }
+        @{
+            Description = 'escaped colon and a valid surrogate pair in ESTS HTML config'
+            Content = '<script>$Config = {"sErrTxt":"synthetic-private-response\ud83d\ude00\r\nAADSTS50074\u003A synthetic-private-suffix"};</script>'
+            HttpError = $false
+            Code = '50074'
+        }
+        @{
+            Description = 'an escaped digit in a structured code'
+            Content = '{"sErrorCode":"\u00350074"}'
+            HttpError = $false
+            Code = '50074'
+        }
+        @{
             Description = 'structured rejection on an HTTP error'
             Content = '{"error_codes":[500121],"error_description":"synthetic-server-text"}'
             HttpError = $true
@@ -103,7 +121,7 @@ Describe 'Connect-M365Portal standalone passkey submission' {
         }
 
         $failure = { Connect-M365Portal -Passkey -KeyFilePath $descriptorPath } | Should -Throw -PassThru
-        $failure.Exception.Message | Should -BeExactly 'The ESTS login flow completed without returning an ESTSAUTHPERSISTENT cookie.'
+        $failure.Exception.Message | Should -BeExactly 'Passkey assertion submission completed without returning an ESTSAUTHPERSISTENT cookie.'
         Should -Invoke Complete-M365AdminPortalSignIn -ModuleName M365Internals -Times 0 -Exactly
     }
 
@@ -133,6 +151,18 @@ Describe 'Connect-M365Portal standalone passkey submission' {
             Content = '{"sErrorCode":"\uD800","sErrTxt":"synthetic-private-response"}'
         }
         @{
+            Description = 'an escaped leading zero in a structured code'
+            Content = '{"sErrorCode":"\u003050074","sErrTxt":"synthetic-private-response"}'
+        }
+        @{
+            Description = 'a marker in error text with an unpaired surrogate'
+            Content = '{"sErrTxt":"\uDC00 AADSTS50074: synthetic-private-response"}'
+        }
+        @{
+            Description = 'a literal Unicode escape after an escaped backslash'
+            Content = '{"sErrTxt":"AADSTS50074\\u003a synthetic-private-response"}'
+        }
+        @{
             Description = 'exponent notation in a valid JSON number'
             Content = '{"error_codes":[50074e0],"sErrTxt":"synthetic-private-response"}'
         }
@@ -151,7 +181,7 @@ Describe 'Connect-M365Portal standalone passkey submission' {
         }
         $newErrors = @($Error | Where-Object { $_ -notin $priorErrors })
 
-        $expected = 'The ESTS login flow completed without returning an ESTSAUTHPERSISTENT cookie.'
+        $expected = 'Passkey assertion submission completed without returning an ESTSAUTHPERSISTENT cookie.'
         $failure.Exception.Message | Should -BeExactly $expected
         $newErrors.Count | Should -Be 1
         $newErrors[0].Exception.Message | Should -BeExactly $expected
@@ -168,7 +198,7 @@ Describe 'Connect-M365Portal standalone passkey submission' {
         }
 
         $failure = { Connect-M365Portal -Passkey -KeyFilePath $descriptorPath } | Should -Throw -PassThru
-        $failure.Exception.Message | Should -BeExactly 'Microsoft 365 portal sign-in request failed. HTTP 400 (BadRequest).'
+        $failure.Exception.Message | Should -BeExactly 'Passkey assertion submission failed (HTTP 400).'
         Should -Invoke Complete-M365AdminPortalSignIn -ModuleName M365Internals -Times 0 -Exactly
     }
 
