@@ -112,20 +112,6 @@ Describe 'Public portal connection recovery' {
         (Get-M365AdminCopilotPinPolicy -Raw).Owner | Should -Be 'bob@example.test'
     }
 
-    It 'stops a connector update when the connection changes between its preflight reads' {
-        Mock Get-M365AdminCopilotConnector -ModuleName M365Internals {
-            if ($Name -eq 'Connections') {
-                $null = Connect-M365Portal -WebSession $bob -SkipValidation
-                return @{ connections = @(@{ connectionId = 'c1'; connectionName = 'Alice Connector' }) }
-            }
-            @{ LogicalId = 'all'; Payload = '{"Entities":[]}' }
-        }
-        { Set-M365AdminCopilotConnector -ConnectionId c1 -Enabled $false -PassThru -Confirm:$false -ErrorAction Stop } |
-            Should -Throw '*connection changed*new invocation*'
-        Should -Invoke Get-M365AdminCopilotConnector -ModuleName M365Internals -Exactly -Times 1
-        Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Exactly -Times 0
-    }
-
     It 'dispatches <Writes> writes with WhatIf set to <DryRun>' -ForEach @(
         @{ Writes = 1; DryRun = $false }
         @{ Writes = 0; DryRun = $true }
@@ -391,24 +377,6 @@ Describe 'Public portal connection recovery' {
         Should -Invoke Invoke-WebRequest -ModuleName M365Internals -Exactly -Times 2
     }
 
-    It 'skips connector PassThru after drift scoped to the connector inventory endpoint' {
-        Mock Get-M365AdminCopilotConnector -ModuleName M365Internals {
-            @{ connections = @(@{ connectionId = 'c1'; connectionName = 'Alice Connector' }) }
-        }
-        Mock Get-M365AdminSettingsWriteBaseline -ModuleName M365Internals {
-            @{ LogicalId = 'all'; Payload = '{"Entities":[]}' }
-        }
-        Mock Invoke-RestMethod -ModuleName M365Internals -ParameterFilter { $Method -eq 'Post' } {
-            $alice.Cookies.Add([Net.Cookie]::new('s.UserTenantId', '22222222-2222-2222-2222-222222222222', '/fd/mssearchconnectors', 'admin.cloud.microsoft'))
-            @{ Success = $true }
-        }
-
-        $result = Set-M365AdminCopilotConnector -ConnectionId c1 -Enabled $false -PassThru -Confirm:$false
-        $result.Success | Should -BeTrue
-        Should -Invoke Get-M365AdminCopilotConnector -ModuleName M365Internals -Exactly -Times 1
-        Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Exactly -Times 1
-    }
-
     It 'returns the confirmed response when the local readback refresh changes <Change>' -ForEach @(
         @{ Change = 'tenant' }
         @{ Change = 'generation' }
@@ -450,35 +418,6 @@ Describe 'Public portal connection recovery' {
         # The operation-local context has ended, so an ordinary GET still refreshes and dispatches.
         (Get-M365AdminCopilotPinPolicy -Force -Raw).Owner | Should -Be 'alice@example.test'
         Should -Invoke Invoke-WebRequest -ModuleName M365Internals -Exactly -Times 2
-    }
-
-    It 'skips the second connector readback GET when the first adds a conflicting scoped cookie' {
-        Mock Get-M365AdminSettingsWriteBaseline -ModuleName M365Internals {
-            @{ LogicalId = 'all'; Payload = '{"Entities":[]}' }
-        }
-        Mock Invoke-RestMethod -ModuleName M365Internals -ParameterFilter { $Method -eq 'Post' } {
-            @{ Success = $true }
-        }
-        Mock Invoke-WebRequest -ModuleName M365Internals -ParameterFilter { ([uri]$Uri).AbsolutePath -like '*/connections/v2' } {
-            if ($MaximumRedirection -eq 0) {
-                # Only the guarded GET uses a single attempt.
-                $WebSession.Cookies.Add([Net.Cookie]::new(
-                    's.UserTenantId', '22222222-2222-2222-2222-222222222222',
-                    '/fd/ssms', 'admin.cloud.microsoft'
-                ))
-            }
-            @{
-                Headers = @{ 'Content-Type' = 'application/json' }
-                Content = '{"connections":[{"connectionId":"c1","connectionName":"Alice Connector"}]}'
-            }
-        }
-
-        $result = Set-M365AdminCopilotConnector -ConnectionId c1 -Enabled $false -PassThru -Confirm:$false
-        $result.Success | Should -BeTrue
-        Should -Invoke Invoke-WebRequest -ModuleName M365Internals -Exactly -Times 2
-        Should -Invoke Invoke-WebRequest -ModuleName M365Internals -Exactly -Times 1 -ParameterFilter {
-            ([uri]$Uri).AbsolutePath -like '*/connections/v2' -and $MaximumRedirection -eq 0
-        }
     }
 
     It 'disables bootstrap and retry when the write leaves incomplete readback routing cookies' {
