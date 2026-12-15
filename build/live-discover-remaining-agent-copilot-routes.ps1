@@ -104,7 +104,11 @@ function Invoke-PortalProbe {
 }
 
 Import-Module (Join-Path $PSScriptRoot '..\M365Internals\M365Internals.psd1') -Force
-Connect-M365PortalBySSO -Visible | Out-Null
+$null = Connect-M365Portal -SSO -Visible -ErrorAction Stop
+$identity = Test-M365PortalIdentity -ErrorAction Stop
+if ($identity.AccountVerification -ne 'Verified' -or $identity.ResourceTenantVerification -ne 'Verified') {
+    throw 'Unable to verify the portal account and tenant.'
+}
 
 $sharedSettings = Get-M365AdminAgent -Name SharedSettings -Force
 $requestSettings = Get-M365AdminAgent -Name RequestSettings -Force

@@ -22,7 +22,7 @@
             [pscustomobject]@{
                 Name = 'Authentication'
                 Title = 'Authentication'
-                Description = 'Connection and sign-in helpers for establishing or reusing admin-center sessions.'
+                Description = 'Use Connect-M365Portal for sign-in and session reuse. Connect-M365PortalBy* commands forward existing scripts to the same flows.'
                 Order = 10
             }
             [pscustomobject]@{

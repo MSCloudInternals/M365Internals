@@ -1,17 +1,22 @@
 InModuleScope M365Internals {
     Describe 'admin setters with a failing REST transport' {
         BeforeEach {
+            $script:m365PortalConnectionGeneration = [guid]::NewGuid()
+            $script:m365PortalConnection = [pscustomobject]@{ TenantId = 'tenant' }
             $script:m365PortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
             $script:m365PortalHeaders = @{}
             Mock Update-M365PortalConnectionSettings {}
             Mock Invoke-RestMethod { throw 'Synthetic transport failure' }
-            Mock Get-M365AdminCopilotPinPolicy { [pscustomobject]@{ CopilotPinningPolicy = 1 } }
+            Mock Get-M365AdminCopilotPinPolicy { throw 'Unexpected readback' }
+            Mock Get-M365AdminSettingsWriteBaseline { [pscustomobject]@{ CopilotPinningPolicy = 1 } }
             Mock Get-M365AdminUserOwnedAppSetting { [pscustomobject]@{ StoreAccess = $true } }
             Mock Get-M365PortalTenantId { 'tenant' }
             Mock Clear-M365Cache {}
         }
 
         AfterEach {
+            $script:m365PortalConnectionGeneration = $null
+            $script:m365PortalConnection = $null
             $script:m365PortalSession = $null
             $script:m365PortalHeaders = $null
         }
@@ -31,7 +36,7 @@ InModuleScope M365Internals {
             $failure.Exception.Message | Should -Match 'write outcome is unconfirmed.*No HTTP status was available'
             Should -Invoke Invoke-RestMethod -Times 1 -Exactly
             Should -Invoke Clear-M365Cache -Times 0 -Exactly
-            Should -Invoke Get-M365AdminCopilotPinPolicy -Times 1 -Exactly
+            Should -Invoke Get-M365AdminCopilotPinPolicy -Times 0 -Exactly
         }
 
         It 'stops further user-owned app writes with <Preference>' -TestCases @(
@@ -85,7 +90,7 @@ InModuleScope M365Internals {
                 Should -Throw '*write outcome is unconfirmed*'
             Should -Invoke Invoke-RestMethod -Times 1 -Exactly
             Should -Invoke Clear-M365Cache -Times 0 -Exactly
-            Should -Invoke Get-M365AdminCopilotPinPolicy -Times 1 -Exactly
+            Should -Invoke Get-M365AdminCopilotPinPolicy -Times 0 -Exactly
         }
     }
 }

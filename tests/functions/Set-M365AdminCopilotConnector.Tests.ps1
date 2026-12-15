@@ -1,4 +1,6 @@
 ﻿Describe 'Set-M365AdminCopilotConnector' {
+    . "$PSScriptRoot/SettingsWriteConnection.ps1"
+
     BeforeEach {
         $script:connectionsRawPayload = [pscustomobject]@{
             connections = @(

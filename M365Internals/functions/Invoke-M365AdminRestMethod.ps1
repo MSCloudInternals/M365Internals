@@ -33,6 +33,12 @@
     .PARAMETER Body
         The request body, if applicable.
 
+    .PARAMETER ExpectedConnection
+        For full-document settings writes on the active session, supplies the original Generation and TenantId.
+        Stops before dispatch if either changes, an applicable tenant cookie conflicts, or the JSON
+        body exceeds depth 100. Guarded writes reject explicit Cookie headers and use an independent
+        session snapshot. Successful response cookie changes are applied to the still-current connection.
+
     .EXAMPLE
         Invoke-M365AdminRestMethod -Path '/admin/api/coordinatedbootstrap/shellinfo'
 
@@ -69,10 +75,72 @@
 
         [hashtable]$Headers,
 
-        $Body
+        $Body,
+
+        [ValidateNotNull()]
+        [hashtable]$ExpectedConnection
     )
 
     begin {
+        function Get-CookieState {
+            param([System.Net.CookieContainer]$Jar)
+
+            # Cookie identity is case-insensitive for name and domain, but path is case-sensitive.
+            $state = [System.Collections.Generic.Dictionary[string, hashtable]]::new([System.StringComparer]::Ordinal)
+            foreach ($cookie in $Jar.GetAllCookies()) {
+                if ($cookie.Expired) {
+                    continue
+                }
+                $key = '{0}|{1}|{2}' -f $cookie.Name.ToLowerInvariant(), $cookie.Domain.ToLowerInvariant(), $cookie.Path
+                $stamp = ConvertTo-Json -Compress -InputObject @(
+                    $cookie.Value, $cookie.Expires.Ticks, $cookie.TimeStamp.Ticks, $cookie.Secure,
+                    $cookie.HttpOnly, $cookie.Discard, $cookie.Version, $cookie.Port, $cookie.Comment,
+                    $cookie.CommentUri.OriginalString
+                ) -ErrorAction Stop
+                $state[$key] = @{ Cookie = $cookie; Stamp = $stamp }
+            }
+            return $state
+        }
+
+        function Sync-WriteResponseCookieState {
+            if (-not (Test-M365PortalConnectionGeneration -Generation $expectedGeneration -TenantId $expectedTenantId) -or
+                -not [object]::ReferenceEquals($WebSession, $script:m365PortalSession) -or
+                -not [object]::ReferenceEquals($sourceCookies, $WebSession.Cookies)) {
+                return
+            }
+
+            $after = Get-CookieState -Jar $writeSession.Cookies
+            $changedKeys = @($before.Keys) + @($after.Keys | Where-Object { -not $before.ContainsKey($_) })
+            $changedKeys = @($changedKeys | Where-Object { $before[$_].Stamp -cne $after[$_].Stamp })
+            if (Test-M365PortalRequestTenantConflict -CookieContainer $sourceCookies -Uri $requestUri -TenantId $expectedTenantId) {
+                return
+            }
+            foreach ($key in $changedKeys) {
+                if ($after.ContainsKey($key) -and (Test-M365PortalTenantCookieConflict -Cookie $after[$key].Cookie -TenantId $expectedTenantId)) {
+                    return
+                }
+            }
+
+            # Apply only response deltas whose original cookie still matches the active jar.
+            foreach ($key in $changedKeys) {
+                $current = (Get-CookieState -Jar $sourceCookies)[$key]
+                if (-not (Test-M365PortalConnectionGeneration -Generation $expectedGeneration -TenantId $expectedTenantId) -or
+                    -not [object]::ReferenceEquals($WebSession, $script:m365PortalSession) -or
+                    -not [object]::ReferenceEquals($sourceCookies, $WebSession.Cookies)) {
+                    return
+                }
+                if ($current.Stamp -cne $before[$key].Stamp) {
+                    continue
+                }
+                if ($after.ContainsKey($key)) {
+                    $sourceCookies.Add($after[$key].Cookie)
+                }
+                else {
+                    $current.Cookie.Expired = $true
+                }
+            }
+        }
+
         $requestUri = if ($PSCmdlet.ParameterSetName -eq 'Uri') {
             $Uri
         }
@@ -83,6 +151,15 @@
             'https://admin.cloud.microsoft/{0}' -f $Path
         }
         Assert-M365AdminPortalUri -Uri $requestUri
+
+        $guardConnection = [bool]$ExpectedConnection
+        if ($guardConnection) {
+            if (-not [object]::ReferenceEquals($WebSession, $script:m365PortalSession)) {
+                throw 'Guarded settings writes require the active Microsoft 365 admin portal session.'
+            }
+            $expectedGeneration = [guid]$ExpectedConnection.Generation
+            $expectedTenantId = [string]$ExpectedConnection.TenantId
+        }
 
         if (-not $WebSession) {
             throw 'No Microsoft 365 admin portal session is available. Run Connect-M365Portal first or provide -WebSession.'
@@ -114,7 +191,6 @@
         $invokeParams = @{
             Uri         = $requestUri
             Method      = $Method
-            WebSession  = $WebSession
             Headers     = $resolvedHeaders
             MaximumRedirection = 0
             ErrorAction = 'Stop'
@@ -126,27 +202,59 @@
 
         if ($PSBoundParameters.ContainsKey('Body')) {
             if (($Body -isnot [string]) -and $resolvedContentType -match 'json') {
-                $invokeParams.Body = ConvertTo-Json -InputObject $Body -Depth 10
+                if ($guardConnection) {
+                    $invokeParams.Body = ConvertTo-Json -InputObject $Body -Depth 100 -WarningAction Stop -ErrorAction Stop
+                }
+                else {
+                    $invokeParams.Body = ConvertTo-Json -InputObject $Body -Depth 10
+                }
             }
             else {
                 $invokeParams.Body = $Body
             }
         }
 
-        $previousMaximumRedirection = $WebSession.MaximumRedirection
         $isWrite = $Method -ne 'Get'
-        $previousMaximumRetryCount = $WebSession.MaximumRetryCount
+        $writeSession = if ($guardConnection -and $isWrite) {
+            # Validate the same independent cookie jar that transport will use.
+            $sourceCookies = $WebSession.Cookies
+            Copy-M365PortalWebSession -WebSession $WebSession -ErrorAction Stop
+        }
+        $dispatchSession = if ($writeSession) { $writeSession } else { $WebSession }
+        $invokeParams.WebSession = $dispatchSession
+        $previousMaximumRedirection = $dispatchSession.MaximumRedirection
+        $previousMaximumRetryCount = $dispatchSession.MaximumRetryCount
         try {
             if ($isWrite) {
                 # PowerShell applies only positive retry counts to an existing session.
                 $invokeParams.MaximumRetryCount = 0
-                $WebSession.MaximumRetryCount = 0
+                $dispatchSession.MaximumRetryCount = 0
             }
 
             $redirectCount = 0
             while ($true) {
+                # Check after refresh and serialization, outside the transport failure handler.
+                if ($guardConnection) {
+                    Assert-M365PortalConnectionGeneration -Generation $expectedGeneration -TenantId $expectedTenantId
+                }
+                if ($writeSession) {
+                    if (-not [object]::ReferenceEquals($WebSession, $script:m365PortalSession)) {
+                        throw 'The Microsoft 365 admin portal connection changed. Start a new invocation before updating settings.'
+                    }
+
+                    if ($resolvedHeaders.PSBase.Keys -contains 'Cookie' -or $writeSession.Headers.PSBase.Keys -contains 'Cookie') {
+                        throw 'Guarded settings writes cannot include an explicit Cookie header.'
+                    }
+                    $before = Get-CookieState -Jar $writeSession.Cookies
+                    if (Test-M365PortalRequestTenantConflict -CookieContainer $writeSession.Cookies -Uri $invokeParams.Uri -TenantId $expectedTenantId) {
+                        throw 'The Microsoft 365 admin portal connection changed. A request tenant cookie conflicts with the settings baseline. Start a new invocation before updating settings.'
+                    }
+                }
                 try {
-                    return Invoke-RestMethod -Debug:$false -Verbose:$false @invokeParams
+                    if (-not $writeSession) {
+                        return Invoke-RestMethod -Debug:$false -Verbose:$false @invokeParams
+                    }
+                    $result = Invoke-RestMethod -Debug:$false -Verbose:$false @invokeParams
                 }
                 catch {
                     $responseProperty = $_.Exception.PSObject.Properties['Response']
@@ -191,12 +299,27 @@
                     }
                     throw "Failed to invoke M365 REST method ($Method). $detail"
                 }
+                try {
+                    Sync-WriteResponseCookieState
+                }
+                catch {
+                    Write-Verbose 'The write succeeded, but its response cookies could not be applied to the active session.'
+                }
+                if ($null -ne $result) {
+                    $PSCmdlet.WriteObject($result, $false)
+                }
+                return
             }
         }
         finally {
-            $WebSession.MaximumRedirection = $previousMaximumRedirection
-            if ($isWrite) {
-                $WebSession.MaximumRetryCount = $previousMaximumRetryCount
+            if ($writeSession) {
+                $writeSession.Dispose()
+            }
+            else {
+                $WebSession.MaximumRedirection = $previousMaximumRedirection
+                if ($isWrite) {
+                    $WebSession.MaximumRetryCount = $previousMaximumRetryCount
+                }
             }
         }
     }

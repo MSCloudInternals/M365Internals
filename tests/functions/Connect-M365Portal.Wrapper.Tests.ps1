@@ -25,7 +25,7 @@ Describe 'Connect-M365Portal public wrappers' {
 
             $result.Connected | Should -BeTrue
             Should -Invoke Connect-M365Portal -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
-                $BrowserSignIn -and
+                $Browser -and
                 $Username -eq 'user@contoso.com' -and
                 $TenantId -eq '8612f621-73ca-4c12-973c-0da732bc44c2' -and
                 $TimeoutSeconds -eq 120 -and
@@ -45,6 +45,7 @@ Describe 'Connect-M365Portal public wrappers' {
 
             Mock Connect-M365Portal {
                 param(
+                    [switch]$PromptForCredential,
                     $Credential,
                     $Username,
                     $Password,
@@ -83,13 +84,13 @@ Describe 'Connect-M365Portal public wrappers' {
             $script:lastCredentialConnectParams.SkipValidation | Should -BeTrue
         }
 
-        It 'prompts for a PSCredential when explicit credential inputs are omitted' {
+        It 'delegates prompting for a PSCredential when explicit credential inputs are omitted' {
             $result = Connect-M365PortalByCredential -UserAgent 'Custom-Agent/1.0'
 
             $result.Connected | Should -BeTrue
-            Should -Invoke Get-Credential -ModuleName M365Internals -Times 1 -Exactly
+            Should -Invoke Get-Credential -ModuleName M365Internals -Times 0 -Exactly
             Should -Invoke Connect-M365Portal -ModuleName M365Internals -Times 1 -Exactly
-            $script:lastCredentialConnectParams.Credential.UserName | Should -Be 'prompted@contoso.com'
+            $script:lastCredentialConnectParams.PromptForCredential | Should -BeTrue
             $script:lastCredentialConnectParams.UserAgent | Should -Be 'Custom-Agent/1.0'
         }
     }
@@ -148,14 +149,14 @@ Describe 'Connect-M365Portal public wrappers' {
             Mock Read-Host { 'phone@contoso.com' } -ModuleName M365Internals
         }
 
-        It 'prompts for a username and forwards phone sign-in options' {
+        It 'delegates username prompting and forwards phone sign-in options' {
             $result = Connect-M365PortalByPhoneSignIn -TenantId '8612f621-73ca-4c12-973c-0da732bc44c2' -TimeoutSeconds 120 -UserAgent 'Custom-Agent/1.0' -SkipValidation
 
             $result.Connected | Should -BeTrue
-            Should -Invoke Read-Host -ModuleName M365Internals -Times 1 -Exactly
+            Should -Invoke Read-Host -ModuleName M365Internals -Times 0 -Exactly
             Should -Invoke Connect-M365Portal -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
                 $PhoneSignIn -and
-                $Username -eq 'phone@contoso.com' -and
+                -not $PSBoundParameters.ContainsKey('Username') -and
                 $TenantId -eq '8612f621-73ca-4c12-973c-0da732bc44c2' -and
                 $TimeoutSeconds -eq 120 -and
                 $UserAgent -eq 'Custom-Agent/1.0' -and
@@ -178,6 +179,7 @@ Describe 'Connect-M365Portal public wrappers' {
 
             $result.Connected | Should -BeTrue
             Should -Invoke Connect-M365Portal -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
+                $Passkey -and
                 $KeyFilePath -eq '.\admin-kv.passkey' -and
                 $TenantId -eq '8612f621-73ca-4c12-973c-0da732bc44c2' -and
                 $KeyVaultTenantId -eq '72f988bf-86f1-41af-91ab-2d7cd011db47' -and
