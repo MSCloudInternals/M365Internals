@@ -359,12 +359,117 @@
             }
         }
 
+        function ConvertTo-LocalPasskeyCounter {
+            param ($Value)
+
+            $count = [uint32]0
+            if (($Value -isnot [string] -and $Value -isnot [int] -and $Value -isnot [long]) -or
+                [string]$Value -cnotmatch '\A(?:0|[1-9][0-9]{0,9})\z' -or
+                -not [uint32]::TryParse([string]$Value, [ref]$count)) {
+                throw 'The local passkey signature counter is malformed or out of range.'
+            }
+            return $count
+        }
+
+        function Read-LocalPasskeyCounter {
+            param ([string]$SidecarPath)
+
+            try {
+                $stored = [System.IO.File]::ReadAllText($SidecarPath)
+            }
+            catch {
+                # The underlying filesystem error can include the sidecar path.
+                if ([object]::ReferenceEquals($global:Error[0].Exception, $_.Exception)) {
+                    $global:Error.RemoveAt(0)
+                }
+                if ($_.Exception.InnerException -is [System.IO.FileNotFoundException]) {
+                    return [uint32]0
+                }
+                throw 'The local passkey signature counter could not be read.'
+            }
+
+            ConvertTo-LocalPasskeyCounter -Value $stored.Trim()
+        }
+
+        function Lock-LocalPasskeyCounter {
+            param (
+                [string]$KeyPath,
+                [uint32]$CredentialCount
+            )
+
+            $sidecarPath = "$KeyPath.browser-counter"
+            if ($CredentialCount -eq 0 -and (Read-LocalPasskeyCounter -SidecarPath $sidecarPath) -eq 0) {
+                return [pscustomobject]@{ Count = [uint32]0; Lock = $null }
+            }
+
+            $options = [System.IO.FileStreamOptions]::new()
+            $options.Mode = [System.IO.FileMode]::OpenOrCreate
+            $options.Access = [System.IO.FileAccess]::Write
+            $options.Share = [System.IO.FileShare]::None
+            if (-not $IsWindows) {
+                $options.UnixCreateMode = [System.IO.UnixFileMode]'UserRead, UserWrite'
+            }
+
+            try {
+                # Keep the lock file in place so all cooperating processes lock the same file.
+                $counterLock = [System.IO.FileStream]::new("$sidecarPath.lock", $options)
+            }
+            catch {
+                if ([object]::ReferenceEquals($global:Error[0].Exception, $_.Exception)) {
+                    $global:Error.RemoveAt(0)
+                }
+                throw 'The local passkey signature counter lock is unavailable.'
+            }
+
+            $reserved = $false
+            try {
+                $count = [Math]::Max($CredentialCount, (Read-LocalPasskeyCounter -SidecarPath $sidecarPath))
+                if ($count -eq [uint32]::MaxValue) {
+                    throw 'The local passkey signature counter is exhausted.'
+                }
+                $nextCount = [uint32]($count + 1)
+                $tempPath = "$sidecarPath.$([guid]::NewGuid().ToString('N')).tmp"
+                $tempCreated = $false
+                try {
+                    $options.Mode = [System.IO.FileMode]::CreateNew
+                    $stream = [System.IO.FileStream]::new($tempPath, $options)
+                    $tempCreated = $true
+                    try {
+                        $bytes = [System.Text.Encoding]::ASCII.GetBytes("$nextCount`n")
+                        $stream.Write($bytes)
+                        $stream.Flush($true)
+                    }
+                    finally {
+                        $stream.Dispose()
+                    }
+                    [System.IO.File]::Move($tempPath, $sidecarPath, $true)
+                }
+                catch {
+                    if ([object]::ReferenceEquals($global:Error[0].Exception, $_.Exception)) {
+                        $global:Error.RemoveAt(0)
+                    }
+                    if ($tempCreated) {
+                        Remove-Item -LiteralPath $tempPath -ErrorAction Ignore
+                    }
+                    throw 'The local passkey signature counter could not be saved.'
+                }
+
+                $reserved = $true
+                return [pscustomobject]@{ Count = $nextCount; Lock = $counterLock }
+            }
+            finally {
+                if (-not $reserved) {
+                    $counterLock.Dispose()
+                }
+            }
+        }
+
         function Get-AuthenticatorData {
             param (
                 [Parameter(Mandatory)]
                 [string]$RpId,
 
-                [int]$SignatureCounter = 0
+                [uint32]$SignatureCounter = 0
             )
 
             $rpIdHash = Get-Sha256Hash -Bytes ([System.Text.Encoding]::UTF8.GetBytes($RpId))
@@ -541,7 +646,7 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
                 [Parameter(Mandatory)]
                 [string]$Challenge,
 
-                [int]$SignatureCounter = 0,
+                [uint32]$SignatureCounter = 0,
 
                 [string]$PrivateKeyPem,
 
@@ -756,14 +861,16 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
         }
 
         try {
-            $resolvedKeyFilePath = (Resolve-Path -LiteralPath $KeyFilePath -ErrorAction Stop).Path
+            $resolvedKeyFile = Resolve-Path -LiteralPath $KeyFilePath -ErrorAction Stop
+            $resolvedKeyFilePath = $resolvedKeyFile.Path
         }
         catch {
             throw "The passkey file '$KeyFilePath' could not be resolved."
         }
 
         try {
-            $credential = Get-Content -LiteralPath $resolvedKeyFilePath -Raw | ConvertFrom-Json -Depth 8
+            $credentialJson = Get-Content -LiteralPath $resolvedKeyFilePath -Raw
+            $credential = ConvertFrom-Json -InputObject $credentialJson -Depth 8
         }
         catch {
             throw "The passkey file '$resolvedKeyFilePath' does not contain valid JSON."
@@ -885,33 +992,47 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
             throw 'The supplied software passkey is not present in the ESTS FIDO allow list for this sign-in flow.'
         }
 
-        $signatureCounter = 0
-        if ($credential.PSObject.Properties['signatureCounter']) {
-            $signatureCounter = [int]$credential.signatureCounter
+        $credentialCount = [uint32]0
+        $counterFields = @('signatureCounter', 'signCount', 'counter') |
+            Where-Object { $credential.PSObject.Properties[$_] }
+        if (-not $useKeyVault -and $counterFields -and -not (Test-Json -Json $credentialJson -ErrorAction Ignore)) {
+            throw 'The local passkey signature counter requires valid JSON.'
         }
-        elseif ($credential.PSObject.Properties['signCount']) {
-            $signatureCounter = [int]$credential.signCount
-        }
-        elseif ($credential.PSObject.Properties['counter']) {
-            $signatureCounter = [int]$credential.counter
+        foreach ($field in $counterFields) {
+            $property = $credential.PSObject.Properties[$field]
+            if ($useKeyVault) {
+                $credentialCount = [int]$property.Value
+                break
+            }
+            $credentialCount = [Math]::Max($credentialCount, (ConvertTo-LocalPasskeyCounter -Value $property.Value))
         }
 
         $assertionParams = @{
-            PasskeyCredential = $passkeyCredential
-            Challenge         = $fidoState.Config.sFidoChallenge
-            SignatureCounter  = $signatureCounter
+            PasskeyCredential  = $passkeyCredential
+            Challenge          = $fidoState.Config.sFidoChallenge
+            SignatureCounter   = $credentialCount
             KeyVaultApiVersion = $KeyVaultApiVersion
         }
+        $reservation = $null
         if ($useKeyVault) {
             $assertionParams.KeyVaultInfo = $keyVaultInfo
             $assertionParams.KeyVaultToken = $keyVaultToken
         }
         else {
             $assertionParams.PrivateKeyPem = $privateKeyPem
+            $reservation = Lock-LocalPasskeyCounter -KeyPath $resolvedKeyFile.ProviderPath -CredentialCount $credentialCount
+            $assertionParams.SignatureCounter = $reservation.Count
         }
 
-        $assertion = Get-AssertionPayload @assertionParams
-        $assertionResult = Submit-FidoAssertion -Session $webSession -FidoState $fidoState -Assertion $assertion -Agent $UserAgent
+        try {
+            $assertion = Get-AssertionPayload @assertionParams
+            $assertionResult = Submit-FidoAssertion -Session $webSession -FidoState $fidoState -Assertion $assertion -Agent $UserAgent
+        }
+        finally {
+            if ($reservation -and $reservation.Lock) {
+                $reservation.Lock.Dispose()
+            }
+        }
         return Complete-M365AdminPortalSignIn -WebSession $webSession -UserAgent $UserAgent -InitialHiddenFields $assertionResult.HiddenFields -InitialFormAction $assertionResult.FormAction
     }
 }

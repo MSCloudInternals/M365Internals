@@ -2,13 +2,12 @@ Describe 'Connect-M365Portal standalone passkey submission' {
     BeforeAll {
         $key = [System.Security.Cryptography.ECDsa]::Create([System.Security.Cryptography.ECCurve+NamedCurves]::nistP256)
         try {
-            $descriptorPath = Join-Path $TestDrive 'synthetic-passkey.json'
-            @{
+            $descriptorJson = @{
                 username     = 'synthetic-user@example.test'
                 userHandle   = 'ZmFrZQ'
                 credentialId = 'c2VjdXJl'
                 privateKey   = $key.ExportPkcs8PrivateKeyPem()
-            } | ConvertTo-Json | Set-Content -LiteralPath $descriptorPath
+            } | ConvertTo-Json
         }
         finally {
             $key.Dispose()
@@ -16,6 +15,11 @@ Describe 'Connect-M365Portal standalone passkey submission' {
     }
 
     BeforeEach {
+        $descriptorPath = Join-Path $TestDrive "$([guid]::NewGuid()).json"
+        $descriptorJson | Set-Content -LiteralPath $descriptorPath
+        $sidecarPath = "$descriptorPath.browser-counter"
+
+
         Mock Get-M365AdminLoginState -ModuleName M365Internals {
             [pscustomobject]@{
                 LoginUrl = 'https://login.microsoftonline.com/common/authorize'
@@ -202,13 +206,156 @@ Describe 'Connect-M365Portal standalone passkey submission' {
         Should -Invoke Complete-M365AdminPortalSignIn -ModuleName M365Internals -Times 0 -Exactly
     }
 
-    It 'hands off a successful local assertion session and form' {
+    It 'reserves above the browser count before submitting and retains the reservation after rejection' {
+        $record = $descriptorJson | ConvertFrom-Json
+        $record | Add-Member -NotePropertyName signCount -NotePropertyValue 9
+        $record | ConvertTo-Json | Set-Content -LiteralPath $descriptorPath
+        $originalHash = (Get-FileHash -LiteralPath $descriptorPath).Hash
+        [System.IO.File]::WriteAllText($sidecarPath, "15`n")
+
         Mock Invoke-WebRequest -ModuleName M365Internals -ParameterFilter { ([uri]$Uri).AbsolutePath -eq '/common/login' } {
+            $wire = ($Body.assertion | ConvertFrom-Json).authenticatorData.Replace('-', '+').Replace('_', '/')
+            $authenticatorData = [Convert]::FromBase64String($wire.PadRight(4 * [int][Math]::Ceiling($wire.Length / 4), '='))
+            $authenticatorData[33..36] | Should -Be @(0, 0, 0, $expectedCount)
+            [System.IO.File]::ReadAllText($sidecarPath) | Should -BeExactly "$expectedCount`n"
+            if (-not $reject) {
+                $WebSession.Cookies.Add([System.Net.Cookie]::new('ESTSAUTHPERSISTENT', 'synthetic-cookie', '/', 'login.microsoftonline.com'))
+            }
+            @{ Content = '<form action="https://admin.cloud.microsoft/"></form>' }
+        }
+
+        $expectedCount = 16
+        $reject = $true
+        { Connect-M365Portal -Passkey -KeyFilePath $descriptorPath } | Should -Throw '*without returning an ESTSAUTHPERSISTENT cookie*'
+        [System.IO.File]::ReadAllText($sidecarPath) | Should -BeExactly "16`n"
+
+        $expectedCount = 17
+        $reject = $false
+        Connect-M365Portal -Passkey -KeyFilePath $descriptorPath | Should -BeExactly 'synthetic portal connection'
+        (Get-FileHash -LiteralPath $descriptorPath).Hash | Should -BeExactly $originalHash
+        Should -Invoke Invoke-WebRequest -ModuleName M365Internals -Times 2 -Exactly -ParameterFilter { ([uri]$Uri).AbsolutePath -eq '/common/login' }
+    }
+
+    It 'seeds the sidecar from the highest credential alias and supports the full wire counter range' {
+        $record = $descriptorJson | ConvertFrom-Json
+        $record | Add-Member -NotePropertyName signatureCounter -NotePropertyValue 1
+        $record | Add-Member -NotePropertyName signCount -NotePropertyValue 4294967294L
+        $record | ConvertTo-Json | Set-Content -LiteralPath $descriptorPath
+
+        Mock Invoke-WebRequest -ModuleName M365Internals -ParameterFilter { ([uri]$Uri).AbsolutePath -eq '/common/login' } {
+            $wire = ($Body.assertion | ConvertFrom-Json).authenticatorData.Replace('-', '+').Replace('_', '/')
+            $authenticatorData = [Convert]::FromBase64String($wire.PadRight(4 * [int][Math]::Ceiling($wire.Length / 4), '='))
+            $authenticatorData[33..36] | Should -Be @(255, 255, 255, 255)
+            @{ Content = '' }
+        }
+
+        $drivePath = Join-Path 'TestDrive:' (Split-Path -Leaf $descriptorPath)
+        { Connect-M365Portal -Passkey -KeyFilePath $drivePath } | Should -Throw '*without returning an ESTSAUTHPERSISTENT cookie*'
+        [System.IO.File]::ReadAllText($sidecarPath) | Should -BeExactly "4294967295`n"
+        { Connect-M365Portal -Passkey -KeyFilePath $descriptorPath } | Should -Throw 'The local passkey signature counter is exhausted.'
+        Should -Invoke Invoke-WebRequest -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { ([uri]$Uri).AbsolutePath -eq '/common/login' }
+    }
+
+    It 'rejects <Description> without advancing or submitting' -ForEach @(
+        @{ Description = 'nondecimal sidecar content'; Sidecar = '0xBAD1'; ExpectedSuffix = 'is malformed or out of range.' }
+        @{ Description = 'private marker in sidecar content'; Sidecar = 'synthetic-counter-material'; ExpectedSuffix = 'is malformed or out of range.' }
+        @{ Description = 'overflowed sidecar content'; Sidecar = '4294967296'; ExpectedSuffix = 'is malformed or out of range.' }
+        @{ Description = 'exhausted sidecar content'; Sidecar = '4294967295'; ExpectedSuffix = 'is exhausted.' }
+        @{ Description = 'a directory at the sidecar path'; ExpectedSuffix = 'could not be read.' }
+    ) {
+        if ($null -eq $Sidecar) {
+            $null = New-Item -ItemType Directory -Path $sidecarPath
+        }
+        else {
+            [System.IO.File]::WriteAllText($sidecarPath, $Sidecar)
+        }
+        $priorErrors = @($Error)
+        try {
+            Connect-M365Portal -Passkey -KeyFilePath $descriptorPath
+        }
+        catch {
+            $failure = $_
+        }
+        $newErrors = @($Error | Where-Object { $_ -notin $priorErrors })
+        $expected = "The local passkey signature counter $ExpectedSuffix"
+        $failure.Exception.Message | Should -BeExactly $expected
+        $newErrors.Count | Should -Be 1
+        $newErrors[0].Exception.Message | Should -BeExactly $expected
+        if ($null -ne $Sidecar) {
+            [System.IO.File]::ReadAllText($sidecarPath) | Should -BeExactly $Sidecar
+        }
+        Should -Invoke Invoke-WebRequest -ModuleName M365Internals -Times 0 -Exactly -ParameterFilter { ([uri]$Uri).AbsolutePath -eq '/common/login' }
+    }
+
+    It 'rejects a credential counter written as <CounterToken>' -ForEach @(
+        @{ CounterToken = '1.5'; Expected = 'The local passkey signature counter is malformed or out of range.' }
+        @{ CounterToken = '4294967296'; Expected = 'The local passkey signature counter is malformed or out of range.' }
+        @{ CounterToken = '050074'; Expected = 'The local passkey signature counter requires valid JSON.' }
+        @{ CounterToken = '0xBAD1'; Expected = 'The local passkey signature counter requires valid JSON.' }
+    ) {
+        $record = $descriptorJson | ConvertFrom-Json
+        $record | Add-Member -NotePropertyName signCount -NotePropertyValue 'syntheticCounterToken'
+        ($record | ConvertTo-Json).Replace('"syntheticCounterToken"', $CounterToken) | Set-Content -LiteralPath $descriptorPath
+        { Connect-M365Portal -Passkey -KeyFilePath $descriptorPath } | Should -Throw $Expected
+        $sidecarPath | Should -Not -Exist
+        Should -Invoke Invoke-WebRequest -ModuleName M365Internals -Times 0 -Exactly -ParameterFilter { ([uri]$Uri).AbsolutePath -eq '/common/login' }
+    }
+
+    It 'fails cleanly if another reader holds the counter lock' {
+        [System.IO.File]::WriteAllText($sidecarPath, "15`n")
+        $held = [System.IO.FileStream]::new("$sidecarPath.lock", 'CreateNew', 'Write', 'None')
+        try {
+            { Connect-M365Portal -Passkey -KeyFilePath $descriptorPath } | Should -Throw 'The local passkey signature counter lock is unavailable.'
+            [System.IO.File]::ReadAllText($sidecarPath) | Should -BeExactly "15`n"
+            Should -Invoke Invoke-WebRequest -ModuleName M365Internals -Times 0 -Exactly -ParameterFilter { ([uri]$Uri).AbsolutePath -eq '/common/login' }
+        }
+        finally {
+            $held.Dispose()
+        }
+    }
+
+    It 'preserves the old count if the replacement cannot be written' -Skip:($IsWindows -or [Environment]::UserName -eq 'root') {
+        $folder = New-Item -ItemType Directory -Path (Join-Path $TestDrive 'read-only-counter-directory')
+        $descriptorPath = Join-Path $folder.FullName 'synthetic.json'
+        $descriptorJson | Set-Content -LiteralPath $descriptorPath
+        $sidecarPath = "$descriptorPath.browser-counter"
+        [System.IO.File]::WriteAllText($sidecarPath, "15`n")
+        [System.IO.File]::WriteAllText("$sidecarPath.lock", '')
+        $mode = [System.IO.File]::GetUnixFileMode($folder.FullName)
+        [System.IO.File]::SetUnixFileMode($folder.FullName, [System.IO.UnixFileMode]'UserRead, UserExecute')
+        try {
+            $priorErrors = @($Error)
+            try {
+                Connect-M365Portal -Passkey -KeyFilePath $descriptorPath
+            }
+            catch {
+                $failure = $_
+            }
+            $newErrors = @($Error | Where-Object { $_ -notin $priorErrors })
+            $failure.Exception.Message | Should -BeExactly 'The local passkey signature counter could not be saved.'
+            $newErrors.Count | Should -Be 1
+            $newErrors[0].Exception.Message | Should -BeExactly 'The local passkey signature counter could not be saved.'
+            [System.IO.File]::ReadAllText($sidecarPath) | Should -BeExactly "15`n"
+            @(Get-ChildItem -LiteralPath $folder.FullName -Filter '*.tmp').Count | Should -Be 0
+            Should -Invoke Invoke-WebRequest -ModuleName M365Internals -Times 0 -Exactly -ParameterFilter { ([uri]$Uri).AbsolutePath -eq '/common/login' }
+        }
+        finally {
+            [System.IO.File]::SetUnixFileMode($folder.FullName, $mode)
+        }
+    }
+
+    It 'hands off a counterless local assertion without creating a sidecar or lock' {
+        Mock Invoke-WebRequest -ModuleName M365Internals -ParameterFilter { ([uri]$Uri).AbsolutePath -eq '/common/login' } {
+            $wire = ($Body.assertion | ConvertFrom-Json).authenticatorData.Replace('-', '+').Replace('_', '/')
+            $authenticatorData = [Convert]::FromBase64String($wire.PadRight(4 * [int][Math]::Ceiling($wire.Length / 4), '='))
+            $authenticatorData[33..36] | Should -Be @(0, 0, 0, 0)
             $WebSession.Cookies.Add([System.Net.Cookie]::new('ESTSAUTHPERSISTENT', 'synthetic-cookie', '/', 'login.microsoftonline.com'))
             @{ Content = '<form action="https://admin.cloud.microsoft/"><input type="hidden" name="code" value="synthetic-code"></form>' }
         }
 
         Connect-M365Portal -Passkey -KeyFilePath $descriptorPath | Should -BeExactly 'synthetic portal connection'
+        $sidecarPath | Should -Not -Exist
+        "$sidecarPath.lock" | Should -Not -Exist
         Should -Invoke Complete-M365AdminPortalSignIn -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $InitialFormAction -eq 'https://admin.cloud.microsoft/' -and $InitialHiddenFields.code -eq 'synthetic-code'
         }
