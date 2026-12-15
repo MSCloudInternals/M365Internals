@@ -23,6 +23,9 @@
     .PARAMETER SkipValidation
         Skips optional probes. An expected tenant still requires fresh shell evidence.
 
+    .PARAMETER SkipBootstrap
+        Suppresses cookie-recovery bootstrap requests during a guarded session refresh.
+
     .PARAMETER ExpectedTenantId
         Resource tenant GUID that must match fresh portal shell evidence before publication.
 
@@ -54,6 +57,8 @@
         [string]$UserAgent,
 
         [switch]$SkipValidation,
+
+        [switch]$SkipBootstrap,
 
         [string]$ExpectedTenantId,
 
@@ -350,10 +355,12 @@
     }
     Update-PortalHeaderState
 
-    if ([string]::IsNullOrWhiteSpace($cookieValues['s.AjaxSessionKey']) -or
+    if (-not $SkipBootstrap -and (
+        [string]::IsNullOrWhiteSpace($cookieValues['s.AjaxSessionKey']) -or
         $cookieValues['UserLoginRef'] -ne '%2Fhomepage' -or
         [string]::IsNullOrWhiteSpace($cookieValues['s.UserTenantId']) -or
-        [string]::IsNullOrWhiteSpace($cookieValues['x-portal-routekey'])) {
+        [string]::IsNullOrWhiteSpace($cookieValues['x-portal-routekey'])
+    )) {
         try {
             $null = Invoke-M365PortalPostLandingBootstrap -WebSession $WebSession -UserAgent $UserAgent
         }
@@ -365,8 +372,10 @@
         Update-PortalHeaderState
     }
 
-    if ([string]::IsNullOrWhiteSpace($cookieValues['s.AjaxSessionKey']) -or
-        [string]::IsNullOrWhiteSpace($cookieValues['s.UserTenantId'])) {
+    if (-not $SkipBootstrap -and (
+        [string]::IsNullOrWhiteSpace($cookieValues['s.AjaxSessionKey']) -or
+        [string]::IsNullOrWhiteSpace($cookieValues['s.UserTenantId'])
+    )) {
         try {
             $null = Invoke-M365PortalPostLandingBootstrap -WebSession $WebSession -UserAgent $UserAgent
         }
