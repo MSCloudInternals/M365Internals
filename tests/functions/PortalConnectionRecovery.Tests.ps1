@@ -112,6 +112,20 @@ Describe 'Public portal connection recovery' {
         (Get-M365AdminCopilotPinPolicy -Raw).Owner | Should -Be 'bob@example.test'
     }
 
+    It 'stops a connector update when the connection changes between its preflight reads' {
+        Mock Get-M365AdminCopilotConnector -ModuleName M365Internals {
+            if ($Name -eq 'Connections') {
+                $null = Connect-M365Portal -WebSession $bob -SkipValidation
+                return @{ connections = @(@{ connectionId = 'c1'; connectionName = 'Alice Connector' }) }
+            }
+            @{ LogicalId = 'all'; Payload = '{"Entities":[]}' }
+        }
+        { Set-M365AdminCopilotConnector -ConnectionId c1 -Enabled $false -PassThru -Confirm:$false -ErrorAction Stop } |
+            Should -Throw '*connection changed*new invocation*'
+        Should -Invoke Get-M365AdminCopilotConnector -ModuleName M365Internals -Exactly -Times 1
+        Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Exactly -Times 0
+    }
+
     It 'dispatches <Writes> writes with WhatIf set to <DryRun>' -ForEach @(
         @{ Writes = 1; DryRun = $false }
         @{ Writes = 0; DryRun = $true }
