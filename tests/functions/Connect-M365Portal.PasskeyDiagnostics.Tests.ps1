@@ -107,6 +107,60 @@ Describe 'Connect-M365Portal standalone passkey submission' {
         Should -Invoke Complete-M365AdminPortalSignIn -ModuleName M365Internals -Times 0 -Exactly
     }
 
+    It 'retains only the missing-cookie error for <Description>' -ForEach @(
+        @{
+            Description = 'malformed JSON containing private response text'
+            Content = '{"sErrorCode":synthetic-private-response}'
+        }
+        @{
+            Description = 'malformed HTML config containing private response text'
+            Content = '<script>$Config = {"sErrorCode":synthetic-private-response};</script>'
+        }
+        @{
+            Description = 'truncated HTML config'
+            Content = '<script>$Config = {"sErrorCode":50074,"sErrTxt":"synthetic-private-response"'
+        }
+        @{
+            Description = 'a leading-zero JSON number'
+            Content = '{"sErrorCode":050074,"sErrTxt":"synthetic-private-response"}'
+        }
+        @{
+            Description = 'a hexadecimal number in HTML config'
+            Content = '<script>$Config = {"sErrorCode":0xBAD1,"sErrTxt":"synthetic-private-response"};</script>'
+        }
+        @{
+            Description = 'a JSON string with an unpaired surrogate'
+            Content = '{"sErrorCode":"\uD800","sErrTxt":"synthetic-private-response"}'
+        }
+        @{
+            Description = 'exponent notation in a valid JSON number'
+            Content = '{"error_codes":[50074e0],"sErrTxt":"synthetic-private-response"}'
+        }
+    ) {
+        Mock Invoke-WebRequest -ModuleName M365Internals -ParameterFilter { ([uri]$Uri).AbsolutePath -eq '/common/login' } {
+            @{ Content = $Content }
+        }
+
+        $priorErrors = @($Error)
+        $failure = $null
+        try {
+            Connect-M365Portal -Passkey -KeyFilePath $descriptorPath
+        }
+        catch {
+            $failure = $_
+        }
+        $newErrors = @($Error | Where-Object { $_ -notin $priorErrors })
+
+        $expected = 'The ESTS login flow completed without returning an ESTSAUTHPERSISTENT cookie.'
+        $failure.Exception.Message | Should -BeExactly $expected
+        $newErrors.Count | Should -Be 1
+        $newErrors[0].Exception.Message | Should -BeExactly $expected
+        $newErrors[0].TargetObject | Should -BeExactly $expected
+        $newErrors[0].ErrorDetails | Should -BeNullOrEmpty
+        $newErrors[0].Exception.InnerException | Should -BeNullOrEmpty
+        Should -Invoke Complete-M365AdminPortalSignIn -ModuleName M365Internals -Times 0 -Exactly
+    }
+
     It 'preserves the sanitized HTTP failure when no code is recognized' {
         Mock Invoke-WebRequest -ModuleName M365Internals -ParameterFilter { ([uri]$Uri).AbsolutePath -eq '/common/login' } {
             $response = [System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]::BadRequest)

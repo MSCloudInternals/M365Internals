@@ -631,37 +631,46 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
                 return $Matches[1]
             }
 
+            $json = if ($Content.TrimStart().StartsWith('{')) {
+                $Content
+            }
+            elseif ($Content -match '\$Config\s*=\s*\{') {
+                Get-M365LoginPageConfig -Content $Content -AsJson
+            }
+
+            # Test-Json uses the same strict JSON parser and can discard validation errors
+            # before they reach $Error. Read numeric tokens without converting their values.
+            if (-not $json -or -not (Test-Json -Json $json -ErrorAction Ignore)) {
+                return
+            }
+
+            $document = [System.Text.Json.JsonDocument]::Parse($json)
             try {
-                $state = if ($Content.TrimStart().StartsWith('{')) {
-                    ConvertFrom-Json -InputObject $Content -Depth 32 -ErrorAction Stop
+                $value = [System.Text.Json.JsonElement]::new()
+                foreach ($field in 'sErrorCode', 'errorCode', 'error_codes') {
+                    if (-not $document.RootElement.TryGetProperty($field, [ref]$value)) {
+                        continue
+                    }
+                    $codes = if ($value.ValueKind -eq 'Array') { $value.EnumerateArray() } else { $value }
+                    foreach ($code in $codes) {
+                        if ($code.ValueKind -eq 'Number' -and $code.GetRawText() -match '\A([1-9][0-9]{3,7})\z') {
+                            return $Matches[1]
+                        }
+                        if ($code.ValueKind -eq 'String' -and $code.GetRawText() -match '\A"(?:AADSTS)?([1-9][0-9]{3,7})"\z') {
+                            return $Matches[1]
+                        }
+                    }
                 }
-                elseif ($Content -match '\$Config\s*=\s*\{') {
-                    Get-M365LoginPageConfig -Content $Content -ErrorAction Stop
-                }
-            }
-            catch {
-                return
-            }
 
-            if (-not $state) {
-                return
-            }
-
-            foreach ($field in 'sErrorCode', 'errorCode', 'error_codes') {
-                foreach ($code in $state.PSObject.Properties[$field]?.Value) {
-                    if (($code -is [string] -or $code -is [int] -or $code -is [long]) -and
-                        [string]$code -match '\A(?:AADSTS)?([1-9][0-9]{3,7})\z') {
+                foreach ($field in 'strServiceExceptionMessage', 'sErrTxt', 'error_description') {
+                    if ($document.RootElement.TryGetProperty($field, [ref]$value) -and
+                        $value.ValueKind -eq 'String' -and $value.GetRawText() -match '\bAADSTS([1-9][0-9]{3,7}):') {
                         return $Matches[1]
                     }
                 }
             }
-
-            # Only recognize the marker in dedicated ESTS/OAuth error text fields.
-            foreach ($field in 'strServiceExceptionMessage', 'sErrTxt', 'error_description') {
-                $errorText = $state.PSObject.Properties[$field]?.Value
-                if ($errorText -is [string] -and $errorText -match '\bAADSTS([1-9][0-9]{3,7}):') {
-                    return $Matches[1]
-                }
+            finally {
+                $document.Dispose()
             }
         }
 
