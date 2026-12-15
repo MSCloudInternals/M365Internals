@@ -25,7 +25,7 @@ Use Node.js 20 or later and PowerShell 7.6 or later. Run `npm ci` here. Configur
 
 | Setting | Use |
 | --- | --- |
-| `MSCI_M365_AUTH` | `browser` by default, `passkey`, `sso` for Windows, or `off`. |
+| `MSCI_M365_AUTH` | `browser` by default, `passkey`, `sso`, or `off`. On Linux and macOS, SSO requires a signed-in dedicated Chromium profile. |
 | `MSCI_M365_MODULE` | Optional absolute manifest path. Defaults to the module in the server checkout. |
 | `MSCI_M365_PASSKEY` | Absolute local credential file path for passkey mode. Keep this file private. |
 | `MSCI_M365_PROFILE`, `MSCI_M365_BROWSER` | Optional dedicated profile and browser for browser or SSO mode. |

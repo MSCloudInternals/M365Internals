@@ -1,7 +1,7 @@
 ﻿function Connect-M365PortalByTemporaryAccessPass {
     <#
     .SYNOPSIS
-        Connects to the Microsoft 365 admin portal by using a Temporary Access Pass.
+        Compatibility wrapper for Connect-M365Portal -TAP.
 
     .DESCRIPTION
         This is a convenience wrapper around Connect-M365Portal for the Temporary Access
@@ -24,7 +24,7 @@
         Skips the admin portal validation probes after the session is established.
 
     .EXAMPLE
-        $tap = ConvertTo-SecureString 'ABC12345' -AsPlainText -Force
+        $tap = Read-Host 'Temporary Access Pass' -AsSecureString
         Connect-M365PortalByTemporaryAccessPass -Username 'admin@contoso.com' -TAP $tap
 
         Connects to the Microsoft 365 admin portal by using the supplied Temporary Access Pass.
@@ -46,33 +46,16 @@
     )
 
     process {
-        $resolvedUsername = $Username
-        $resolvedTap = $TemporaryAccessPass
-
-        if (-not $resolvedUsername) {
-            $resolvedUsername = Read-Host 'Username'
+        if (-not $TemporaryAccessPass) {
+            if (-not $Username) {
+                $Username = Read-Host 'Username'
+                if (-not $Username) { throw 'No username provided.' }
+                $PSBoundParameters.Username = $Username
+            }
+            $pass = Read-Host -AsSecureString "Temporary Access Pass for $Username"
+            if (-not $pass) { throw 'No Temporary Access Pass provided.' }
+            $PSBoundParameters.TemporaryAccessPass = $pass
         }
-        if (-not $resolvedTap) {
-            $resolvedTap = Read-Host -AsSecureString "Temporary Access Pass for $resolvedUsername"
-        }
-
-        if (-not $resolvedUsername) {
-            throw 'No username provided.'
-        }
-        if (-not $resolvedTap) {
-            throw 'No Temporary Access Pass provided.'
-        }
-
-        $connectParams = @{
-            Username            = $resolvedUsername
-            TemporaryAccessPass = $resolvedTap
-            UserAgent           = $UserAgent
-            SkipValidation      = $SkipValidation
-        }
-        if ($TenantId) {
-            $connectParams.TenantId = $TenantId
-        }
-
-        Connect-M365Portal @connectParams
+        Connect-M365Portal @PSBoundParameters
     }
 }

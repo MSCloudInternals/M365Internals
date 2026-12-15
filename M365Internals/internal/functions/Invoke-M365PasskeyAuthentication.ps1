@@ -410,7 +410,7 @@
             if ($keyId) {
                 try {
                     $keyIdUri = [uri]$keyId
-                    $keyUri = $keyIdUri.GetLeftPart([System.UriPartial]::Path).TrimEnd('/')
+                    $keyUri = $keyId
                     if (-not $vaultName) {
                         $vaultName = ($keyIdUri.Host -split '\.')[0]
                     }
@@ -434,11 +434,25 @@
             }
 
             if (-not $keyUri) {
+                if ($vaultName -notmatch '\A[a-z0-9][a-z0-9-]*\z' -or $keyName -notmatch '\A[a-z0-9-]+\z' -or
+                    ($keyVersion -and $keyVersion -notmatch '\A[a-z0-9-]+\z')) {
+                    throw 'The passkey descriptor must use a valid Azure Key Vault key identifier.'
+                }
                 $keyUri = "https://$vaultName.vault.azure.net/keys/$keyName"
                 if ($keyVersion) {
                     $keyUri += "/$keyVersion"
                 }
             }
+
+            $signingUri = $null
+            if (-not [uri]::TryCreate($keyUri, [UriKind]::Absolute, [ref]$signingUri) -or
+                $signingUri.Scheme -ne 'https' -or -not $signingUri.IsDefaultPort -or
+                $signingUri.UserInfo -or $signingUri.Query -or $signingUri.Fragment -or
+                $signingUri.IdnHost -notmatch '\A[a-z0-9][a-z0-9-]*\.(?:vault|managedhsm)\.(?:azure\.(?:net|cn)|usgovcloudapi\.net)\z' -or
+                $signingUri.AbsolutePath -notmatch '\A/keys/[a-z0-9-]+(?:/[a-z0-9-]+)?/?\z') {
+                throw 'The passkey descriptor must use a valid Azure Key Vault key identifier.'
+            }
+            $keyUri = $signingUri.AbsoluteUri.TrimEnd('/')
 
             [pscustomobject]@{
                 vaultName  = $vaultName
@@ -563,7 +577,7 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
                 $retryDelayMilliseconds = 1000
                 for ($attempt = 1; $attempt -le 3; $attempt++) {
                     try {
-                        $signResult = Invoke-RestMethod -Debug:$false -Verbose:$false -Uri $signUri -Method Post -Headers $requestHeaders -Body $requestBody -ErrorAction Stop
+                        $signResult = Invoke-RestMethod -Debug:$false -Verbose:$false -Uri $signUri -Method Post -Headers $requestHeaders -Body $requestBody -MaximumRedirection 0 -ErrorAction Stop
                         if (-not $signResult.value) {
                             throw 'Azure Key Vault returned an empty signature value.'
                         }

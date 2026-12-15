@@ -16,7 +16,9 @@
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification = 'ConnectionSettings is singular by design')]
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Updates only the current PowerShell session state')]
     [CmdletBinding()]
-    param ()
+    param (
+        [switch]$SkipBootstrap
+    )
 
     if (-not $script:m365PortalSession) {
         throw 'No Microsoft 365 admin portal session is available. Run Connect-M365Portal first.'
@@ -36,5 +38,5 @@
         $null
     }
 
-    $null = Set-M365PortalConnectionSettings -WebSession $script:m365PortalSession -AuthSource $authSource -AuthFlow $authFlow -UserAgent $script:m365PortalSession.UserAgent -SkipValidation
+    $null = Set-M365PortalConnectionSettings -WebSession $script:m365PortalSession -AuthSource $authSource -AuthFlow $authFlow -UserAgent $script:m365PortalSession.UserAgent -SkipValidation -SkipBootstrap:$SkipBootstrap
 }

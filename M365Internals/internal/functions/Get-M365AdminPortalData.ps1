@@ -72,12 +72,14 @@
     )
 
     begin {
-        Update-M365PortalConnectionSettings
+        if (-not $script:m365SettingsReadbackContext) {
+            Update-M365PortalConnectionSettings
+        }
     }
 
     process {
         $currentCacheValue = Get-M365Cache -CacheKey $CacheKey -ErrorAction SilentlyContinue
-        if (-not $Force -and $currentCacheValue -and $currentCacheValue.NotValidAfter -gt (Get-Date)) {
+        if (-not $script:m365SettingsReadbackContext -and -not $Force -and $currentCacheValue -and $currentCacheValue.NotValidAfter -gt (Get-Date)) {
             Write-Verbose 'Using cached Microsoft 365 admin portal data.'
             if ($PreserveJsonArray -and $currentCacheValue.Value -is [array]) {
                 $PSCmdlet.WriteObject($currentCacheValue.Value, $false)
@@ -126,6 +128,9 @@
             throw "Failed to retrieve M365 admin portal data for the requested endpoint. $(Get-M365SafeFailureDetail -ErrorRecord $_)"
         }
 
+        if ($script:m365SettingsReadbackContext) {
+            Assert-M365AdminSettingsReadback -Context $script:m365SettingsReadbackContext -Uri $uri
+        }
         if ($null -eq $result) {
             return $null
         }

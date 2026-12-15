@@ -11,7 +11,7 @@
         TAP sign-in is tenant-scoped. The same TenantId is used for the Entra authorize request and is
         typically passed on to Connect-M365Portal so the admin portal opens the intended tenant.
 
-        This is an internal function used by Connect-M365PortalByTemporaryAccessPass.
+        This is an internal function used by Connect-M365Portal -TAP.
 
     .PARAMETER Username
         The user principal name (e.g., admin@contoso.com).
