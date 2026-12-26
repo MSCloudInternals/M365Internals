@@ -1,0 +1,286 @@
+﻿function Copy-M365CacheValue {
+    <#
+    .SYNOPSIS
+        Copies a value for the module cache.
+
+    .DESCRIPTION
+        Recursively copies arrays, hashtables, ordered dictionaries and custom object note properties.
+        Other values pass through unchanged.
+
+    .PARAMETER Value
+        Value to copy, which may be null.
+
+    .EXAMPLE
+        Copy-M365CacheValue -Value @{ Items = @('Sample') }
+    #>
+    param (
+        [AllowNull()]
+        [object]$Value
+    )
+
+    if ($Value -is [array]) {
+        $copy = $Value.Clone()
+        for ($index = 0; $index -lt $copy.Length; $index++) {
+            $copy[$index] = Copy-M365CacheValue -Value $copy[$index]
+        }
+        return ,$copy
+    }
+
+    if ($Value -is [hashtable]) {
+        $copy = $Value.Clone()
+        foreach ($key in @($Value.PSBase.Keys)) {
+            $copy[$key] = Copy-M365CacheValue -Value $Value[$key]
+        }
+        return $copy
+    }
+
+    if ($Value -is [System.Collections.Specialized.OrderedDictionary]) {
+        # OrderedDictionary has no clone method or comparer property. Its serialization
+        # metadata lets us preserve the comparer without serializing the response values.
+        $info = [System.Runtime.Serialization.SerializationInfo]::new(
+            $Value.GetType(), [System.Runtime.Serialization.FormatterConverter]::new()
+        )
+        $context = [System.Runtime.Serialization.StreamingContext]::new([System.Runtime.Serialization.StreamingContextStates]::Clone)
+        $Value.GetObjectData($info, $context)
+        $keyComparer = $info.GetValue('KeyComparer', [System.Collections.IEqualityComparer])
+        $copy = [System.Collections.Specialized.OrderedDictionary]::new($Value.PSBase.Count, $keyComparer)
+        foreach ($entry in $Value.GetEnumerator()) {
+            $copy.Add($entry.Key, (Copy-M365CacheValue -Value $entry.Value))
+        }
+        if ($Value.PSBase.IsReadOnly) {
+            return $copy.AsReadOnly()
+        }
+        return $copy
+    }
+
+    if ($null -ne $Value -and $Value.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject]) {
+        $copy = $Value.PSObject.Copy()
+        foreach ($property in $copy.PSObject.Properties) {
+            if ($property -is [System.Management.Automation.PSNoteProperty]) {
+                $property.Value = Copy-M365CacheValue -Value $property.Value
+            }
+        }
+        return $copy
+    }
+
+    return $Value
+}
+
+function Get-M365Cache {
+    <#
+    .SYNOPSIS
+        Gets a cached M365 portal value.
+
+    .DESCRIPTION
+        Retrieves an entry from the in-memory cache used by M365Internals. Expired entries are
+        removed automatically and return no result.
+
+    .PARAMETER CacheKey
+        The cache key to retrieve.
+
+    .PARAMETER TenantId
+        The tenant ID scope for the cache key. When omitted, the current portal connection tenant
+        is used when available.
+
+    .EXAMPLE
+        Get-M365Cache -CacheKey 'ShellInfo'
+
+        Gets the cached shell info response for the current tenant if it is still valid.
+    #>
+    [CmdletBinding()]
+    param (
+        [Parameter(Mandatory)]
+        [string]$CacheKey,
+
+        [string]$TenantId
+    )
+
+    if (-not $script:m365CacheStore) {
+        return
+    }
+
+    $resolvedTenantId = if ($TenantId) {
+        $TenantId
+    }
+    elseif ($script:m365PortalConnection -and $script:m365PortalConnection.TenantId) {
+        $script:m365PortalConnection.TenantId
+    }
+
+    $resolvedCacheKey = if ($resolvedTenantId) {
+        '{0}::{1}' -f $resolvedTenantId, $CacheKey
+    }
+    else {
+        $CacheKey
+    }
+
+    if (-not $script:m365CacheStore.ContainsKey($resolvedCacheKey)) {
+        return
+    }
+
+    $cacheEntry = $script:m365CacheStore[$resolvedCacheKey]
+    if ($cacheEntry.NotValidAfter -le (Get-Date)) {
+        $null = $script:m365CacheStore.Remove($resolvedCacheKey)
+        return
+    }
+
+    $result = $cacheEntry.PSObject.Copy()
+    $result.Value = Copy-M365CacheValue -Value $cacheEntry.Value
+    $result
+}
+
+function Set-M365Cache {
+    <#
+    .SYNOPSIS
+        Stores a cached M365 portal value.
+
+    .DESCRIPTION
+        Adds or updates an entry in the in-memory cache used by M365Internals for short-lived
+        portal metadata and response payloads.
+
+    .PARAMETER CacheKey
+        The cache key to create or update.
+
+    .PARAMETER Value
+        The value to store.
+
+    .PARAMETER TTLMinutes
+        The cache time-to-live in minutes.
+
+    .PARAMETER TenantId
+        The tenant ID scope for the cache key. When omitted, the current portal connection tenant
+        is used when available.
+
+    .EXAMPLE
+        Set-M365Cache -CacheKey 'ShellInfo' -Value $response -TTLMinutes 15
+
+        Stores a shell info response for the current tenant for 15 minutes.
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Updates only the in-memory cache for the current PowerShell session')]
+    [CmdletBinding()]
+    param (
+        [Parameter(Mandatory)]
+        [string]$CacheKey,
+
+        [Parameter(Mandatory)]
+        $Value,
+
+        [int]$TTLMinutes = 15,
+
+        [string]$TenantId
+    )
+
+    if (-not $script:m365CacheStore) {
+        $script:m365CacheStore = @{}
+    }
+
+    $resolvedTenantId = if ($TenantId) {
+        $TenantId
+    }
+    elseif ($script:m365PortalConnection -and $script:m365PortalConnection.TenantId) {
+        $script:m365PortalConnection.TenantId
+    }
+
+    $resolvedCacheKey = if ($resolvedTenantId) {
+        '{0}::{1}' -f $resolvedTenantId, $CacheKey
+    }
+    else {
+        $CacheKey
+    }
+
+    $cacheEntry = [pscustomobject]@{
+        CacheKey      = $CacheKey
+        TenantId      = $resolvedTenantId
+        Value         = $Value
+        CachedAt      = Get-Date
+        NotValidAfter = (Get-Date).AddMinutes($TTLMinutes)
+    }
+    $cacheEntry.PSObject.TypeNames.Insert(0, 'M365.CacheEntry')
+
+    $storedEntry = $cacheEntry.PSObject.Copy()
+    $storedEntry.Value = Copy-M365CacheValue -Value $Value
+    $script:m365CacheStore[$resolvedCacheKey] = $storedEntry
+    $cacheEntry
+}
+
+function Clear-M365Cache {
+    <#
+    .SYNOPSIS
+        Clears cached M365 portal data.
+
+    .DESCRIPTION
+        Removes entries from the in-memory cache used by M365Internals for short-lived portal
+        metadata and response payloads. You can clear a specific cache key, all entries for a
+        tenant, or the entire cache store.
+
+    .PARAMETER CacheKey
+        The cache key to clear.
+
+    .PARAMETER TenantId
+        The tenant ID scope for the cache key. When omitted for tenant-scoped operations, the
+        current portal connection tenant is used when available.
+
+    .PARAMETER All
+        Clears the entire cache store.
+
+    .EXAMPLE
+        Clear-M365Cache -All
+
+        Clears all cached portal data.
+
+    .EXAMPLE
+        Clear-M365Cache -CacheKey 'ShellInfo' -TenantId 'contoso-tenant-id'
+
+        Clears the cached shell info response for the specified tenant.
+    #>
+    [CmdletBinding(DefaultParameterSetName = 'All')]
+    param (
+        [Parameter(Mandatory, ParameterSetName = 'Key')]
+        [string]$CacheKey,
+
+        [Parameter(ParameterSetName = 'Key')]
+        [Parameter(ParameterSetName = 'Tenant')]
+        [string]$TenantId,
+
+        [Parameter(ParameterSetName = 'All')]
+        [switch]$All
+    )
+
+    if (-not $script:m365CacheStore) {
+        $script:m365CacheStore = @{}
+    }
+
+    $resolvedTenantId = if ($TenantId) {
+        $TenantId
+    }
+    elseif ($script:m365PortalConnection -and $script:m365PortalConnection.TenantId) {
+        $script:m365PortalConnection.TenantId
+    }
+
+    switch ($PSCmdlet.ParameterSetName) {
+        'Key' {
+            $resolvedCacheKey = if ($resolvedTenantId) {
+                '{0}::{1}' -f $resolvedTenantId, $CacheKey
+            }
+            else {
+                $CacheKey
+            }
+            $null = $script:m365CacheStore.Remove($resolvedCacheKey)
+        }
+        'Tenant' {
+            if ([string]::IsNullOrWhiteSpace($resolvedTenantId)) {
+                return
+            }
+
+            foreach ($cacheEntryKey in @($script:m365CacheStore.Keys)) {
+                if ($cacheEntryKey -like "$resolvedTenantId::*") {
+                    $null = $script:m365CacheStore.Remove($cacheEntryKey)
+                }
+            }
+        }
+        default {
+            if ($All -or $PSCmdlet.ParameterSetName -eq 'All') {
+                $script:m365CacheStore = @{}
+            }
+        }
+    }
+}

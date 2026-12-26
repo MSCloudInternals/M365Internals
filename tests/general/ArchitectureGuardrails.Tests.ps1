@@ -51,10 +51,19 @@ Describe 'M365Internals architecture guardrails' {
     }
 
     It 'keeps internal scripts and top-level helpers within the existing baseline' {
-        # 54 internal function files and one initialization script. Count helpers even in shared files.
-        @($scripts | Where-Object Path -like 'internal/*').Count | Should -BeLessOrEqual 55
+        # 47 internal function files and one initialization script. Count helpers even in shared files.
+        @($scripts | Where-Object Path -like 'internal/*').Count | Should -BeLessOrEqual 48
         $helpers = foreach ($file in $scripts | Where-Object Path -notlike 'functions/*.ps1') { $file.TopLevel }
         @($helpers).Count | Should -BeLessOrEqual 143
+    }
+
+    It 'keeps top-level helper names unique and out of the manifest exports' {
+        $manifest = Import-PowerShellDataFile -LiteralPath (Join-Path $root 'M365Internals.psd1')
+        $names = foreach ($file in $scripts | Where-Object Path -notlike 'functions/*.ps1') {
+            foreach ($helper in $file.TopLevel) { ($helper.Name -split ':')[-1] }
+        }
+        $names | Group-Object | Where-Object Count -gt 1 | Should -BeNullOrEmpty
+        $names | Where-Object { $_ -in $manifest.FunctionsToExport } | Should -BeNullOrEmpty
     }
 
     It 'defines one public function matching the filename and export exactly' {
