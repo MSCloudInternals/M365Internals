@@ -1,44 +1,103 @@
 # Public getter inventory
 
-The 60 files in `M365Internals/functions/Get-*.ps1` fall into the families below. Names omit `Get-M365Admin` unless written in full. Counts come from parsing each file with PowerShell's `Parser.ParseFile` and counting nested `CommandAst` nodes by `GetCommandName()`. This excludes help examples and includes local functions. A site can run zero or many times depending on the view, loops and cache state.
+The module has 60 getters among 80 public commands. Names omit `Get-M365Admin` unless written in full. The counts below cover `M365Internals/functions/Get-*.ps1` with the CopilotSetting and SearchAndIntelligenceSetting aggregation changes.
+
+For each file, PowerShell's `Parser.ParseFile` and `FindAll(..., $true)` count nested `CommandAst` nodes by `GetCommandName()`. This includes local functions and excludes help examples and private helper files. A **site** is one occurrence in source. A loop can invoke it many times and a cache hit can avoid a network request entirely.
 
 ## Request families
 
-**46 getters contain 175 direct Get-M365AdminPortalData sites.** The table partitions those getters by site count. For example, SearchSetting funnels eight local Get-SearchPortalData calls through one site. CopilotOverview has 33 sites across branches.
+**44 getters contain 171 direct `Get-M365AdminPortalData` sites.** At PR #133 the count was 172 across the same 44 getters. Sharing the CopilotSetting compliance read reduced its count from 13 to 12. SearchAndIntelligenceSetting still delegates every read. SearchSetting funnels eight local `Get-SearchPortalData` calls through one site.
 
 | Sites per file | Getters |
 | ---: | --- |
-| 1 | AgentFrontierAccess, AppSetting, BillingSetting, BookingsSetting, BrandCenterSetting, ContentUnderstandingSetting, CopilotCreditCost, CopilotPrompt, CopilotPromptReport, Feature, Group, Health, Navigation, NeptuneConfigurationPlan, NeptuneCreditRequest, PartnerClient, PeopleSetting, Recommendation, SearchSetting, SelfServicePurchaseSetting, Service, TenantRelationship, TenantSetting, UserOwnedAppSetting, VivaSetting |
-| 2 | CopilotPinPolicy, Domain, PayAsYouGoService, SecuritySetting |
-| 3 | CompanySetting, EdgeSiteList, ReportSetting |
+| 1 | AgentFrontierAccess, AppSetting, BillingSetting, BookingsSetting, BrandCenterSetting, ContentUnderstandingSetting, CopilotCreditCost, CopilotPrompt, CopilotPromptReport, Feature, Group, Health, Navigation, NeptuneConfigurationPlan, NeptuneCreditRequest, PartnerClient, Recommendation, SearchSetting, SelfServicePurchaseSetting, Service, TenantRelationship, TenantSetting, UserOwnedAppSetting |
+| 2 | CompanySetting, CopilotPinPolicy, Domain, PayAsYouGoService, SecuritySetting |
+| 3 | EdgeSiteList, ReportSetting |
 | 4 | Microsoft365GroupSetting |
 | 5 | CopilotBillingUsage, CopilotConnector, Microsoft365BackupSetting, UserSetting |
 | 6 | IntegratedAppSetting |
 | 7 | AgentTool |
 | 8 | AgentSetting |
 | 9 | Microsoft365InstallationOption, MicrosoftEdgeSetting |
-| 12 | Agent, AgentOverview |
-| 13 | CopilotSetting |
+| 12 | Agent, AgentOverview, CopilotSetting |
 | 33 | CopilotOverview |
 
-Keep the existing helper for these reads. It defaults to GET and 15 minutes, clears the selected key on Force, skips null writes and normally enumerates arrays. Domain's Verified view opts into PreserveJsonArray. Seven direct sites specify POST (AgentTool, CopilotCreditCost, CopilotPromptReport and four in UserSetting). SearchSetting also passes POST through its local wrapper for FirstRunExperience and Qnas. Keys must distinguish request inputs, including the Qnas body hash.
+The [portal helper](../M365Internals/internal/functions/M365PortalTransport.ps1) defaults to GET. Seven direct sites specify POST (AgentTool, CopilotCreditCost, CopilotPromptReport and four in UserSetting). SearchSetting also passes POST through its local wrapper for FirstRunExperience and Qnas.
 
-Three mixed transport cases also appear above. AgentSetting uses Invoke-M365AdminRestMethod for UserRoles and MicrosoftEdgeSetting uses it for a device count. Group uses the helper for Labels and Permissions and a separate Groups POST described below.
+Three getters mix transports. AgentSetting uses `Invoke-M365AdminRestMethod` for the UserRoles POST and MicrosoftEdgeSetting uses it for a device count GET. Both bypass the portal data cache. Group uses the helper for Labels and Permissions and a separate Groups POST described below.
 
-**The other 14 getters** have no direct Get-M365AdminPortalData call.
+**The other 16 getters** have no direct `Get-M365AdminPortalData` call.
 
 | Count | Getters | Contract and decision |
 | ---: | --- | --- |
 | 2 | HomeData, ShellInfo | Share the Homepage GET and platform metadata wrapper described below. |
-| 1 | DirectorySyncError | Keep the admin REST POST, 15-minute list cache and directory synchronization wrapper. |
-| 1 | EnhancedRestoreStatus | Keep Graph batch POST and separate summary and raw entries. Both expire after 15 minutes and Force clears both. |
-| 1 | IntuneDevice | Cache validated JSON text for the default 15 minutes. Force skips the lookup. Reparse with NoEnumerate and string dates, require an array and project one summary per device. |
+| 1 | DirectorySyncError | Admin REST POST with a 15-minute list cache and directory synchronization wrapper. Force clears the list key. |
+| 1 | EnhancedRestoreStatus | Graph batch POST with separate 15-minute summary and raw entries. Force clears both. A subresponse status of 400 or higher suppresses both writes. |
+| 1 | IntuneDevice | Cache validated JSON text for 15 minutes. Force skips the lookup without evicting the old entry first. Reparse with NoEnumerate and string dates, require an array and project one summary per device. |
 | 1 | Notification | Keep one uncached single-attempt GET. Parse content with string dates and return the envelope including polling metadata. |
-| 4 | AppEnvironmentGroup, ManagedApp, Get-M365PowerPlatformEnvironment, Get-M365PowerPlatformRuleBasedPolicy | Direct Invoke-RestMethod without module cache. Three GETs and one ManagedApp JSON POST. Keep endpoint construction and validation local. Default output adds a type to a copy, raw views use the provider result. |
+| 4 | AppEnvironmentGroup, ManagedApp, Get-M365PowerPlatformEnvironment, Get-M365PowerPlatformRuleBasedPolicy | Each calls `Invoke-M365PowerPlatformRead` once. The getters build and validate their own endpoints. |
+| 2 | PeopleSetting, VivaSetting | Use `Get-M365AdminSettingSection`. VivaSetting also delegates to TenantSetting in All. |
 | 2 | PartnerRelationship, SearchAndIntelligenceSetting | Delegate to PartnerClient or to SearchSetting, ReportSetting and Service respectively. Preserve the underlying caches and view composition. |
 | 2 | CommandCatalog, Get-M365PortalConnectionStatus | Local inspection. No getter request to consolidate. |
 
-Response shaping crosses request families. ConvertTo-M365AdminResult retains RawData and adds metadata, while Add-M365TypeName can label a provider envelope or a projected summary. Six getters also use New-M365AdminResultBundle (AppSetting, BrandCenterSetting, CompanySetting, IntegratedAppSetting, Microsoft365BackupSetting, UserSetting). Preserve per-view unavailable results and projections. Resolve-M365AdminOutput gives RawJson precedence, serializes the supplied raw value at depth 30 by default and enumerates plain Raw arrays.
+### Delegated reads
+
+PR #132 moved the four Power Platform requests to one private `Invoke-RestMethod` site in [M365PortalTransport.ps1](../M365Internals/internal/functions/M365PortalTransport.ps1). The helper uses bearer authentication, disables redirects and sends no portal context headers. It uses GET unless the caller supplies a query. Only ManagedApp supplies one, posted as compressed JSON. These reads have no module cache or `-Force`. The helper passes a top-level array intact to the getter. Default output adds a type name to a copy, `-Raw` enumerates the provider array and `-RawJson` serializes it whole, including `[]`.
+
+PR #133 replaced three direct portal sites with one private site in [Get-M365AdminSettingSection](../M365Internals/internal/functions/M365AdminSettings.ps1). Its eight public call sites use a getter-specific prefix and section name for the key, forward `-Force` and pass headers only when bound. A null result, including an empty pipeline, becomes a tenant-specific unavailable result. False, zero and empty strings remain values. Exceptions propagate.
+
+- CompanySetting has one section call site for canonical names. DataLocation retains two direct reads with DataLocation headers. KeyboardShortcuts is informational.
+- PeopleSetting has three section sites. The default PersonInfoOnProfileCards combines ProfileCardProperties and ConnectorProperties. A third site handles individual selections.
+- VivaSetting has four section sites. In `All`, Modules, Roles and GlintClient use Viva headers and AccountSkus uses TenantSetting's key. The named AccountSkus view uses the VivaSetting key with no Viva headers.
+
+## Cache and request headers
+
+53 getters expose `-Force`. The [in-memory cache](../M365Internals/internal/functions/M365AdminCache.ps1) prefixes keys with the tenant ID when available, removes expired entries on lookup and copies values on storage and retrieval. The portal helper caches non-null results for 15 minutes. Force clears the selected key before requesting fresh data. Output switches normally reuse that key. Preserve the inputs that distinguish requests, including the Qnas body hash, DashboardLayout category and culture, and the case-sensitive MWSUsers entity name encoded as UTF-8 hex.
+
+[Invoke-M365PortalRequest](../M365Internals/internal/functions/Invoke-M365PortalRequest.ps1) copies the base headers and overlays request headers. A profile's HTTP `Cache-Control: no-cache` does not disable the module cache. Keep the context with the view, even when two views use the same transport.
+
+| View | Header behavior |
+| --- | --- |
+| HomeData, ShellInfo, dashboard preferences, dashboard tenant settings and DarkMode | Homepage profile with `x-adminapp-request` set to `/homepage` |
+| SearchSetting and Recommendation M365Suggestions | MicrosoftSearch profile (`/MicrosoftSearch`). Other Recommendation views use Homepage. |
+| CompanySetting, TenantSetting and PayAsYouGoService data location reads | DataLocation profile |
+| VivaSetting Modules, Roles and GlintClient | Viva profile (`/viva`) |
+| AppSetting Microsoft365OnTheWeb and OfficeOnline, BrandCenterSetting, Microsoft365BackupSetting | OfficeOnline, BrandCenter and EnhancedRestore profiles respectively |
+| ReportSetting UserCount and DeviceCount, MicrosoftEdgeSetting device count | `ConsistencyLevel` set to `eventual` |
+| CopilotOverview and CopilotSetting AI baseline | Purview tenant and client headers with a fresh request ID |
+
+## Pipeline and aggregate output
+
+No getter declares pipeline input. 58 expose both `-Raw` and `-RawJson`. Notification and Get-M365PortalConnectionStatus expose neither. [Resolve-M365AdminOutput](../M365Internals/internal/functions/M365AdminOutput.ps1) uses the default value when no raw value is supplied. `-RawJson` takes precedence, leaves null as null and serializes a non-null value once at depth 30 by default. Plain `-Raw` normally enumerates arrays.
+
+`ConvertTo-M365AdminResult` retains `RawData` and adds metadata. `Add-M365TypeName` can label an envelope or a summary. Six getters use `New-M365AdminResultBundle` (AppSetting, BrandCenterSetting, CompanySetting, IntegratedAppSetting, Microsoft365BackupSetting and UserSetting).
+
+| Input or view | What the pipeline receives |
+| --- | --- |
+| PartnerClient DAP and Domain Verified lists | One default wrapper with Items and RawData, individual raw rows or one JSON array. A PartnerClient GDAP envelope with a nested Clients array stays one object. |
+| Agent ShadowAgents, Recommendation, EdgeSiteList SiteLists and Notifications | Individual rows in default and raw output, one array in JSON. EdgeSiteList All keeps both responses in one object. |
+| CommandCatalog | Individual entries by default, groups with Raw and a group array with RawJson |
+| Health | A top-level array stays one object in default and raw output. Only the default copy gets a type name. |
+| TenantSetting AdminDashboardTenantSettings, DirectorySyncManagement, HasObjectsWithDirSyncErrors and UnifiedStorageQuotaEligibility | One default wrapper. A raw array stays one pipeline object. |
+
+`PreserveJsonArray` keeps empty and single-item arrays intact through parsing and cache hits. The views above use it except for CommandCatalog, which builds its output locally. UserSetting RememberPreferences and ReportSetting's InactiveUsers views, MWSUsers, UserCount and DeviceCount also opt in. These two getters still enumerate arrays with `-Raw`. The [pipeline tests](../tests/functions/Get-M365AdminPipeline.Tests.ps1) cover the distinction between preserving an array for JSON and streaming its rows.
+
+### Grouped and flat reads
+
+Each count is the number of calls to `Get-M365AdminPortalData` in one successful mocked `All` invocation. Both shapes forward `-Force` and share results within that invocation even when forced. Cache hits can reduce transport calls.
+
+| Getter | Default All | All with Raw or RawJson |
+| --- | --- | --- |
+| [CopilotSetting](../M365Internals/functions/Get-M365AdminCopilotSetting.ps1) | 10 calls. Optimize contains all ten settings. ViewAll holds independent copies of the first five. | 10 calls. One flat object with the Optimize fields. PanelPreferences and CodeAutoApprove require explicit selection. |
+| [SearchAndIntelligenceSetting](../M365Internals/functions/Get-M365AdminSearchAndIntelligenceSetting.ps1) | 15 calls across six sections. Insights gets an independent copy of Overview's UsageAnalytics. | 15 calls for 12 distinct fields. News needs three calls and AdoptionScore needs two. The flat object retains the underlying getters' default results. |
+
+Selecting ViewAll alone makes five calls. In grouped All, CopilotSetting copies even an unavailable SecurityCopilotAuth result to both pages after one attempt. Optimize and flat All isolate audit and compliance failures. An individual AuditEnabled error propagates.
+
+In grouped All, SearchAndIntelligenceSetting retries UsageAnalytics in Insights if the first read throws, returns null or yields an unavailable result. The retry adds one call for a total of 16 when all other reads succeed. Grouped All converts a thrown section error to an unavailable result and continues. Named Configurations also catches errors. Other named sections and flat All propagate thrown errors.
+
+TenantRelationship defaults to MultiTenantOrganization. Selecting MultiTenantCollaboration makes four calls through a single site, using the same cache keys as the individual views. A failed read produces an unavailable result for that section. `-Raw` retains the grouping.
+
+CopilotOverview and CopilotBillingUsage separately reuse selected non-null results within one invocation, even with `-Force`. A null result remains eligible for another read in a later section.
 
 ### Microsoft 365 Backup and enhanced restore
 
@@ -48,7 +107,9 @@ Each forced `All` invocation makes one restore batch request. The bundle derives
 
 Missing or non-200 subresponses and null bodies leave counts null. For HTTP 200, integer text and Int64 values within Int32 range become Int32. Other bodies, including unrecognized text, objects, booleans and fractions, retain their original values.
 
-With `-Force`, both `All` and `AzureSubscriptionPermissions` make one subscription-list request and one permissions request per entry with a nonblank ID. Before and after consolidation, 0, 1 and 3 valid entries produced 0, 1 and 3 permissions requests respectively. That comparison used integer restore counts. The [backup tests](../tests/functions/Get-M365AdminMicrosoft365BackupSetting.Tests.ps1) also cover skipped null entries and the single restore batch. A null subscription list yields empty permission `Items` and `RawData` arrays. For the permissions section alone, `-Raw` emits records individually and `-RawJson` preserves the array, including `[]`.
+With `-Force`, both `All` and `AzureSubscriptionPermissions` make one subscription-list request and one permissions request per entry with a nonblank ID. A null subscription list yields empty permission `Items` and `RawData` arrays. For the permissions section alone, `-Raw` emits records individually and `-RawJson` preserves the array, including `[]`.
+
+The original before-and-after comparison used integer restore counts. In both runs, 0, 1 and 3 valid entries produced 0, 1 and 3 permissions requests respectively. The [backup tests](../tests/functions/Get-M365AdminMicrosoft365BackupSetting.Tests.ps1) also cover skipped null entries and the single restore batch.
 
 ## Paging decisions
 
@@ -56,17 +117,19 @@ Six getters expose eight ways to request a subsequent page. Each leaves progress
 
 | View | Next request | Cache and response |
 | --- | --- | --- |
-| AgentTool Registry | Pass nextLink as ContinuationToken, escaped into the GET query with pageSize 500 | Portal helper caches the envelope by view and page |
-| AgentTool PendingRequests | Pass nextPageToken as ContinuationToken in the POST body with pageSize 500 | Separate view key, null initial token |
-| Health MessageCenterMessages and ServiceHealthActiveCM | Set Top and Skip per view. Optional Filter values are URI-encoded once. | Cache each query separately and preserve the response envelope. |
-| Group Groups | Pass PageToken in the sorted POST body, initially null | Parse raw Content at depth 20, cache parsed data for 15 minutes and wrap the default result |
+| AgentTool Registry | Pass nextLink as ContinuationToken, escaped into the GET query with pageSize 500 | Cache by view and page. The request uses `x-adminapp-request` set to `/agents/tools/all/plugins`. |
+| AgentTool PendingRequests | Pass nextPageToken as ContinuationToken in the POST body with pageSize 500, initially null | Separate view key. The request uses `/agents/tools/requests`. |
+| Health MessageCenterMessages and ServiceHealthActiveCM | Set Top and Skip per view. Optional Filter values are URI-encoded once. | Append the SHA-256 hex digest of the full UTF-8 query path to the view key to distinguish filter case and offsets. |
+| Group Groups | Pass PageToken in the sorted POST body, initially null. The request uses `/orgsettings/payasyougo` as its page header. | Parse raw Content at depth 20, cache parsed data for 15 minutes and wrap the default result |
 | ManagedApp | POST SkipToken alongside Top (default 100) in query options | Uncached provider response |
-| AppEnvironmentGroup | Supply the returned @odata.nextLink as NextLink after collection URL validation | Uncached provider response |
+| AppEnvironmentGroup | Supply @odata.nextLink as NextLink. The getter requires HTTPS on api.powerplatform.com port 443, the environmentGroups collection path and no user info or fragment. | Uncached provider response |
 | Get-M365PowerPlatformEnvironment | Select Top and Skip in the GET query | Uncached envelope retains opaque next-link metadata |
 
-Group and AgentTool append `:Page:` plus the SHA-256 hex digest of the UTF-8 cursor to the base key for subsequent pages. Only the key suffix is identical. A shared pager would couple three different wire formats. Agent RegistryInventory returns nextLink as metadata only. NeptuneCreditRequest's Top limits results and its key includes the encoded path. Fixed limits such as AgentOverview's four pagesize=100 reports do not imply automatic traversal.
+Group and AgentTool append `:Page:` plus the SHA-256 hex digest of the UTF-8 cursor to the base key for subsequent pages. The first page uses the unsuffixed key. For these getters and Health, `-Force` refreshes only the requested page or query for the current tenant. Other views and pages remain cached.
 
-## Consolidation and measured behavior
+Agent RegistryInventory and BillingSetting CloudLicensingAllotments return continuation links as metadata only. NeptuneCreditRequest Top and ReportSetting OverviewMetrics Limit bound a request and contribute to its cache key. Neither advances a cursor. AgentOverview's four `pagesize=100` reports also stop after one page each.
+
+## Platform metadata and historical measurements
 
 HomeData and ShellInfo had the same cache lookup, expiry check, Force clear, Homepage headers (including `x-adminapp-request` set to `/homepage`), request, cache write, conversion and error handling. Get-M365AdminPlatformMetadataResult now owns that sequence. The two public functions retain their parameters and begin blocks. Across the pair including the helper, request sites fell from 2 to 1, cache write sites from 2 to 1 and conversion sites from 4 to 2. Keeping separate hit and miss conversions preserves the original catch boundary. The broader portal helper would change error wrapping, null handling and request construction.
 
@@ -77,7 +140,7 @@ HomeData and ShellInfo had the same cache lookup, expiry check, Force clear, Hom
 
 On cache hits and fresh reads, HomeData and ShellInfo return one `M365Admin.HomeData` or `M365Admin.ShellInfo` wrapper by default. Each includes `ItemName`, `Category`, `Endpoint` and the original payload in `RawData`. For array payloads, the wrapper also exposes `Items`. The `-Raw` view emits each element separately and `-RawJson` serializes the entire array.
 
-Pester 6.2.0 ran the same eight cases before and after extraction. All eight passed in each run. The fixture emits one intact array at the mocked Invoke-M365PortalRequest boundary and simulates cache entries. Each row below applies independently to both getters. Request counts are incremental for cold default, cached Raw, cached RawJson and forced RawJson in order.
+The original Pester 6.2.0 comparison ran the same eight cases before and after extraction. All eight passed in each run. The fixture emits one intact array at the mocked Invoke-M365PortalRequest boundary and simulates cache entries. Each row below applies independently to both getters. Request counts are incremental for cold default, cached Raw, cached RawJson and forced RawJson in order.
 
 | Input rows | Default wrappers before → after | Raw rows before → after | JSON array length before → after | Requests before | Requests after |
 | ---: | --- | --- | --- | --- | --- |
@@ -87,7 +150,7 @@ Pester 6.2.0 ran the same eight cases before and after extraction. All eight pas
 
 Across six successful sequences, 24 getter calls made 12 mocked requests in each run. Two additional expired-cache cases check endpoint-specific failures and zero writes. The benefit is one implementation to maintain. These measurements cover getter behavior with synthetic payloads and exclude transport parsing, retries and live service behavior.
 
-Run offline from the repository root in a fresh PowerShell process.
+To check the current implementation against the same fixtures, run offline from the repository root in a fresh PowerShell process.
 
 ```powershell
 Import-Module Pester -RequiredVersion 6.2.0

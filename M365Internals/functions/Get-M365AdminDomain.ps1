@@ -249,9 +249,6 @@
         if ($view -ne 'Summary') {
             $additionalProperties.DomainName = $DomainName
         }
-        if ($view -eq 'Verified' -and $rawResult -is [array]) {
-            $additionalProperties.Items = $rawResult
-        }
 
         $result = ConvertTo-M365AdminResult -InputObject $rawResult -TypeName ("M365Admin.Domain.{0}" -f $view) -Category 'Domains' -ItemName $view -Endpoint $path -AdditionalProperties $additionalProperties
         return Resolve-M365AdminOutput -DefaultValue $result -RawValue $rawResult -Raw:$Raw -RawJson:$RawJson

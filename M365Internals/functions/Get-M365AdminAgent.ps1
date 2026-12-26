@@ -169,12 +169,12 @@
                 return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
             }
             'ShadowAgents' {
-                $agents = @(Get-M365AdminPortalData -Path '/admin/api/agenticapps/getShadowAgents' -CacheKey 'M365AdminAgent:ShadowAgents' -Force:$Force)
-                if ($RawJson) {
-                    return ConvertTo-Json -InputObject $agents -Depth 30
+                $agents = Get-M365AdminPortalData -Path '/admin/api/agenticapps/getShadowAgents' -CacheKey 'M365AdminAgent:ShadowAgents' -Force:$Force -PreserveJsonArray
+                if ($null -eq $agents) {
+                    $agents = @()
                 }
 
-                return Resolve-M365AdminOutput -DefaultValue $agents -Raw:$Raw
+                return Resolve-M365AdminOutput -DefaultValue @($agents) -Raw:$Raw -RawJson:$RawJson
             }
             'AgentInsights' {
                 $result = Get-M365AdminPortalData -Path '/fd/addins/api/apps/insight?workload=SharedAgent&entraScopes=EntraAgentBlueprintSP,EntraAgentPVA,EntraAgentIdentity' -CacheKey 'M365AdminAgent:AgentInsights' -Force:$Force

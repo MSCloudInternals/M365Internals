@@ -47,9 +47,9 @@
     process {
         function Get-EdgeSiteListNotification {
             try {
-                $result = Get-M365AdminPortalData -Path '/fd/edgeenterprisesitemanagement/api/v2/notifications' -CacheKey 'M365AdminEdgeSiteList:Notifications' -Force:$Force
+                $result = Get-M365AdminPortalData -Path '/fd/edgeenterprisesitemanagement/api/v2/notifications' -CacheKey 'M365AdminEdgeSiteList:Notifications' -Force:$Force -PreserveJsonArray
                 if ($null -ne $result) {
-                    return $result
+                    return ,$result
                 }
 
                 return New-M365AdminUnavailableResult -Name 'Notifications' -Description 'The Microsoft Edge site list notifications feed returned no data in the current tenant.' -Reason 'TenantSpecific'
@@ -65,7 +65,7 @@
 
         switch ($Name) {
             'All' {
-                $siteLists = Get-M365AdminPortalData -Path '/fd/edgeenterprisesitemanagement/api/v2/emiesitelists' -CacheKey 'M365AdminEdgeSiteList:SiteLists' -Force:$Force
+                $siteLists = Get-M365AdminPortalData -Path '/fd/edgeenterprisesitemanagement/api/v2/emiesitelists' -CacheKey 'M365AdminEdgeSiteList:SiteLists' -Force:$Force -PreserveJsonArray
                 $notifications = Get-EdgeSiteListNotification
 
                 $result = [pscustomobject]@{
@@ -84,7 +84,7 @@
             }
         }
 
-        $result = Get-M365AdminPortalData -Path $path -CacheKey "M365AdminEdgeSiteList:$Name" -Force:$Force
+        $result = Get-M365AdminPortalData -Path $path -CacheKey "M365AdminEdgeSiteList:$Name" -Force:$Force -PreserveJsonArray
         return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
     }
 }

@@ -43,12 +43,27 @@ InModuleScope M365Internals {
             $cached | Should -BeExactly $fresh
             $typed.PSObject.TypeNames | Should -Contain 'M365Admin.Domain.Verified'
             ($typed.RawData -is [array]) | Should -BeTrue
+            $typed.RawData.Count | Should -Be $Size
+            ($typed.Items -is [array]) | Should -BeTrue
             $typed.Items.Count | Should -Be $Size
+            $typed.PSObject.Properties.Name | Should -Not -Contain 'ItemsData'
             $raw.Count | Should -Be $Size
             for ($index = 0; $index -lt $Size; $index++) {
+                $typed.Items[$index].Name | Should -BeExactly $decoded[$index].Name
+                $typed.RawData[$index].Name | Should -BeExactly $decoded[$index].Name
                 $raw[$index].Name | Should -BeExactly $decoded[$index].Name
             }
             Should -Invoke Invoke-WebRequest -Times 1 -Exactly
+        }
+
+        It 'preserves object fields and genuine metadata collisions without adding Items' {
+            $script:verifiedDomainsJson = '{"DomainName":"one.example","ItemsData":"original"}'
+            $typed = Get-M365AdminDomain -Verified -Force
+
+            $typed.PSObject.Properties.Name | Should -Not -Contain 'Items'
+            $typed.DomainNameData | Should -BeExactly 'one.example'
+            $typed.ItemsData | Should -BeExactly 'original'
+            $typed.RawData.DomainName | Should -BeExactly 'one.example'
         }
 
         It 'refreshes Verified without changing the default or explicit List cache' {
