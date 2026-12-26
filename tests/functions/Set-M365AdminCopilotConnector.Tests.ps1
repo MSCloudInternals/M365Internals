@@ -271,6 +271,22 @@
             Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $TenantId -eq 'tenant-1234' }
         }
 
+        It 'creates an absent exclusion list only when disabling the connector' {
+            $script:gallerySettingsRawPayload.Payload = '{"Entities":[{"EntityType":"External","ContentSources":[{"Id":"File"}]}]}'
+
+            Set-M365AdminCopilotConnector -ConnectionId LSEGMCP01 -Enabled $true -Confirm:$false
+            Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 0 -Exactly
+            Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 0 -Exactly
+
+            Set-M365AdminCopilotConnector -ConnectionId LSEGMCP01 -Enabled $false -Confirm:$false | Out-Null
+
+            Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
+                [System.Text.Json.Nodes.JsonNode]::DeepEquals(
+                    [System.Text.Json.Nodes.JsonNode]::Parse('{"Entities":[{"EntityType":"External","ContentSources":[{"Id":"File"}],"ExcludedContentSources":[{"Id":"LSEGMCP01","Name":""}]}]}'),
+                    [System.Text.Json.Nodes.JsonNode]::Parse($Body.Payload))
+            }
+        }
+
         It 'keeps empty extension fields when removing the last exclusion' {
             $script:gallerySettingsRawPayload.Payload = '{"Entities":[{"EntityType":"External","Other":null,"ContentSources":[],"ExcludedContentSources":[{"Id":"lsegmcp01"}]}]}'
 
