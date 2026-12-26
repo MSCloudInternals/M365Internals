@@ -7,7 +7,9 @@
         Reads company settings payloads exposed under the admin center company settings surface.
 
     .PARAMETER Name
-        The company settings payload to retrieve.
+        The company settings payload to retrieve. All is the default and excludes
+        SharePointSiteCreationSources and SharePointInternalTenantSettings.
+        Request either read-only SharePoint setting by name.
 
     .PARAMETER Force
         Bypasses the cache and forces a fresh retrieval.
@@ -23,6 +25,18 @@
 
         Retrieves the company profile settings payload.
 
+    .EXAMPLE
+        Get-M365AdminCompanySetting -Name SharePointSiteCreationSources
+
+        Retrieves the SharePoint site creation source catalog. Each entry in value
+        contains the source Id, Name, and DisplayName.
+
+    .EXAMPLE
+        Get-M365AdminCompanySetting -Name SharePointInternalTenantSettings
+
+        Requests only DefaultSharingLinkType, DefaultLinkPermission, MajorVersionLimit,
+        and ExpireVersionsAfterDays for the SharePoint tenant.
+
     .OUTPUTS
         Object
         Returns the selected company settings payload.
@@ -30,7 +44,7 @@
     [CmdletBinding()]
     param (
         [Parameter()]
-        [ValidateSet('All', 'CustomThemes', 'CustomTilesForApps', 'DataLocation', 'HelpDesk', 'HelpDeskInformation', 'KeyboardShortcuts', 'OrganizationInformation', 'Profile', 'ReleasePreferences', 'ReleaseTrack', 'SendEmailNotificationsFromYourDomain', 'SendFromAddress', 'SupportIntegration', 'Theme', 'Tile')]
+        [ValidateSet('All', 'CustomThemes', 'CustomTilesForApps', 'DataLocation', 'HelpDesk', 'HelpDeskInformation', 'KeyboardShortcuts', 'OrganizationInformation', 'Profile', 'ReleasePreferences', 'ReleaseTrack', 'SendEmailNotificationsFromYourDomain', 'SendFromAddress', 'SharePointInternalTenantSettings', 'SharePointSiteCreationSources', 'SupportIntegration', 'Theme', 'Tile')]
         [string]$Name = 'All',
 
         [Parameter()]
@@ -136,9 +150,15 @@
                 'Profile' { '/admin/api/Settings/company/profile' }
                 'ReleaseTrack' { '/admin/api/Settings/company/releasetrack' }
                 'SendFromAddress' { '/admin/api/Settings/company/sendfromaddress' }
+                'SharePointInternalTenantSettings' { '/_api/SPOInternalUseOnly.Tenant' }
+                'SharePointSiteCreationSources' { '/_api/SPO.Tenant/GetSPOSiteCreationSources' }
                 'SupportIntegration' { '/admin/api/supportRepository/my' }
                 'Theme' { '/admin/api/Settings/company/theme/v2' }
                 'Tile' { '/admin/api/Settings/company/tile' }
+            }
+
+            if ($canonicalName -eq 'SharePointInternalTenantSettings') {
+                $path += '?$select=DefaultSharingLinkType,DefaultLinkPermission,MajorVersionLimit,ExpireVersionsAfterDays'
             }
 
             $rawResult = Get-CompanySettingResult -ResultName $canonicalName -Path $path

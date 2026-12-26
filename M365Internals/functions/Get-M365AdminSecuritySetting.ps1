@@ -7,7 +7,9 @@
         Reads security-related settings payloads across the admin center security surfaces.
 
     .PARAMETER Name
-        The security settings payload to retrieve.
+        The security settings payload to retrieve. CloudAppDiscoveryUploadedStreams
+        returns the first page of configured Cloud App Discovery feeds for read-only
+        review. It preserves the response envelope and does not follow next links.
 
     .PARAMETER Force
         Bypasses the cache and forces a fresh retrieval.
@@ -23,6 +25,12 @@
 
         Retrieves the multi-factor authentication settings payload.
 
+    .EXAMPLE
+        Get-M365AdminSecuritySetting -Name CloudAppDiscoveryUploadedStreams -Force
+
+        Retrieves the latest first page without using the cache. Check each entry in
+        value for lastDataReceivedDateTime, which can be null.
+
     .OUTPUTS
         Object
         Returns the selected security settings payload.
@@ -30,7 +38,7 @@
     [CmdletBinding()]
     param (
         [Parameter(Mandatory)]
-        [ValidateSet('ActivityBasedTimeout', 'BaselineSecurityMode', 'BingDataCollection', 'CustomerLockbox', 'DataAccess', 'GuestUserPolicy', 'HelpAndSupportQueryCollection', 'IdleSessionTimeout', 'MicrosoftGraphDataConnectApplications', 'MultiFactorAuth', 'NamePronunciation', 'O365GuestUser', 'PasswordExpirationPolicy', 'PasswordPolicy', 'PrivacyPolicy', 'PrivacyProfile', 'PrivilegedAccess', 'Pronouns', 'SecurityDefaults', 'SecuritySettings', 'SecuritySettingsOptIn', 'SecuritySettingsStatus', 'SelfServicePasswordReset', 'Sharing', 'TenantLockbox')]
+        [ValidateSet('ActivityBasedTimeout', 'BaselineSecurityMode', 'BingDataCollection', 'CloudAppDiscoveryUploadedStreams', 'CustomerLockbox', 'DataAccess', 'GuestUserPolicy', 'HelpAndSupportQueryCollection', 'IdleSessionTimeout', 'MicrosoftGraphDataConnectApplications', 'MultiFactorAuth', 'NamePronunciation', 'O365GuestUser', 'PasswordExpirationPolicy', 'PasswordPolicy', 'PrivacyPolicy', 'PrivacyProfile', 'PrivilegedAccess', 'Pronouns', 'SecurityDefaults', 'SecuritySettings', 'SecuritySettingsOptIn', 'SecuritySettingsStatus', 'SelfServicePasswordReset', 'Sharing', 'TenantLockbox')]
         [string]$Name,
 
         [Parameter()]
@@ -78,6 +86,7 @@
             'ActivityBasedTimeout' { '/admin/api/settings/security/activitybasedtimeout' }
             'BaselineSecurityMode' { '/admin/api/identitysecurity/securitydefaults' }
             'BingDataCollection' { '/admin/api/settings/security/bingdatacollection' }
+            'CloudAppDiscoveryUploadedStreams' { '/fd/MsGraph/beta/security/dataDiscovery/cloudAppDiscovery/uploadedStreams' }
             'CustomerLockbox' { '/admin/api/Settings/security/tenantLockbox' }
             'DataAccess' { '/admin/api/settings/security/dataaccess' }
             'GuestUserPolicy' { '/admin/api/Settings/security/guestUserPolicy' }
@@ -100,8 +109,17 @@
             'TenantLockbox' { '/admin/api/Settings/security/tenantLockbox' }
         }
 
-        $result = Get-M365AdminPortalData -Path $path -CacheKey "M365AdminSecuritySetting:$Name" -Force:$Force
-        $result = Add-SecuritySettingTypeName -InputObject $result -SectionName $Name
+        $isUploadedStreams = $Name -eq 'CloudAppDiscoveryUploadedStreams'
+        $sectionName = if ($isUploadedStreams) { 'CloudAppDiscoveryUploadedStreams' } else { $Name }
+        $result = Get-M365AdminPortalData -Path $path -Method Get -CacheKey "M365AdminSecuritySetting:$sectionName" -Force:$Force
+        if ($isUploadedStreams) {
+            if ($Raw -or $RawJson -or $null -eq $result) {
+                return Resolve-M365AdminOutput -RawValue $result -Raw:$Raw -RawJson:$RawJson
+            }
+            # Keep the cached envelope unchanged when adding the default type name.
+            $result = $result.PSObject.Copy()
+        }
+        $result = Add-SecuritySettingTypeName -InputObject $result -SectionName $sectionName
         return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
     }
 }

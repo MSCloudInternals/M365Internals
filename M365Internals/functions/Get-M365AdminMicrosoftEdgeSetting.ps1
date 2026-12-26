@@ -8,7 +8,8 @@
         device, and site list management.
 
     .PARAMETER Name
-        The Microsoft Edge payload to retrieve.
+        The Microsoft Edge payload to retrieve. Request ConfigurationCategories explicitly.
+        The default All selection excludes it.
 
     .PARAMETER Force
         Bypasses the cache and forces a fresh retrieval.
@@ -24,6 +25,13 @@
 
         Retrieves the primary Microsoft Edge landing-page payloads.
 
+    .EXAMPLE
+        Get-M365AdminMicrosoftEdgeSetting -Name ConfigurationCategories
+
+        Retrieves the first unfiltered page of device management configuration categories.
+        Categories may include entries unrelated to Microsoft Edge. The response retains
+        any @odata.nextLink without following it. This request does not list devices.
+
     .OUTPUTS
         Object
         Returns the selected Microsoft Edge payload.
@@ -31,7 +39,7 @@
     [CmdletBinding()]
     param (
         [Parameter()]
-        [ValidateSet('All', 'ConfigurationPolicies', 'DeviceCount', 'ExtensionFeedback', 'ExtensionPolicies', 'FeatureProfiles', 'SiteLists')]
+        [ValidateSet('All', 'ConfigurationCategories', 'ConfigurationPolicies', 'DeviceCount', 'ExtensionFeedback', 'ExtensionPolicies', 'FeatureProfiles', 'SiteLists')]
         [string]$Name = 'All',
 
         [Parameter()]
@@ -100,6 +108,13 @@
 
             $result = Add-M365TypeName -InputObject $result -TypeName 'M365Admin.MicrosoftEdgeSetting'
             return $result
+        }
+
+        if ($Name -eq 'ConfigurationCategories') {
+            $path = '/fd/msgraph/beta/deviceManagement/configurationCategories'
+            $rawResult = Get-M365AdminPortalData -Path $path -Method Get -CacheKey 'M365AdminMicrosoftEdgeSetting:ConfigurationCategories' -Force:$Force
+            $result = ConvertTo-M365AdminResult -InputObject $rawResult -TypeName 'M365Admin.MicrosoftEdgeSetting.ConfigurationCategories' -Category 'Microsoft Edge' -ItemName 'ConfigurationCategories' -Endpoint $path
+            return Resolve-M365AdminOutput -DefaultValue $result -RawValue $rawResult -Raw:$Raw -RawJson:$RawJson
         }
 
         if ($Name -eq 'DeviceCount') {

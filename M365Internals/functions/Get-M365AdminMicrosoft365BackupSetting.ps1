@@ -8,7 +8,8 @@
         feature state, and enhanced restore status.
 
     .PARAMETER Name
-        The Microsoft 365 Backup payload to retrieve.
+        The Microsoft 365 Backup payload to retrieve. All returns the landing-page
+        payloads. Specify BackupRestoreSolution separately to read the service status.
 
     .PARAMETER Force
         Bypasses the cache and forces a fresh retrieval.
@@ -24,6 +25,11 @@
 
         Retrieves the primary Microsoft 365 Backup landing-page payloads.
 
+    .EXAMPLE
+        Get-M365AdminMicrosoft365BackupSetting -Name BackupRestoreSolution
+
+        Retrieves the backup solution's service status and active consumer.
+
     .OUTPUTS
         Object
         Returns the selected Microsoft 365 Backup payload.
@@ -33,7 +39,7 @@
     [OutputType([object[]])]
     param (
         [Parameter()]
-        [ValidateSet('All', 'AzureSubscriptionPermissions', 'AzureSubscriptions', 'BillingFeature', 'EnhancedRestoreFeature', 'EnhancedRestoreStatus')]
+        [ValidateSet('All', 'AzureSubscriptionPermissions', 'AzureSubscriptions', 'BackupRestoreSolution', 'BillingFeature', 'EnhancedRestoreFeature', 'EnhancedRestoreStatus')]
         [string]$Name = 'All',
 
         [Parameter()]
@@ -93,6 +99,7 @@
 
         $path = switch ($Name) {
             'AzureSubscriptions' { '/admin/api/syntexbilling/azureSubscriptions' }
+            'BackupRestoreSolution' { '/fd/msgraph/beta/solutions/backupRestore' }
             'BillingFeature' { "/_api/v2.1/billingFeatures('M365Backup')" }
             'EnhancedRestoreFeature' { '/fd/enhancedRestorev2/v1/featureSetting' }
         }

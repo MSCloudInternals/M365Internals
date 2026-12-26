@@ -277,6 +277,134 @@ Describe 'Get-M365AdminBrandCenterSetting' {
     }
 }
 
+Describe 'Get-M365AdminTenantSetting' {
+    It 'reads <View> with a consistent cache key and preserves the payload across output modes' -ForEach @(
+        @{
+            View = 'AdminDashboardTenantSettings'
+            Endpoint = '/admin/api/admindashboard/tenantsettings'
+            Response = '{"HasSeenMarketplaceLeftNav":0,"HasUpgradedToBusinessStandard":1}'
+        }
+        @{
+            View = 'HasObjectsWithDirSyncErrors'
+            Endpoint = '/admin/api/DirsyncManagement/hasobjectswithdirsyncerrors'
+            Response = 'false'
+        }
+        @{
+            View = 'DirectorySyncManagement'
+            Endpoint = '/admin/api/DirsyncManagement/manage'
+            Response = '{"IsDirSyncEnabled":true,"IsSyncNormal":false,"Warnings":[],"Links":["help"]}'
+        }
+        @{
+            View = 'UnifiedStorageQuotaEligibility'
+            Endpoint = '/_api/v2.1/unifiedStorageQuotaEligible'
+            Response = '{"@odata.context":"quota","isEligible":true,"isOverQuota":false}'
+        }
+    ) {
+        Mock -ModuleName M365Internals Get-M365PortalContextHeaders { @{ Profile = $Context } }
+        Mock -ModuleName M365Internals Get-M365AdminPortalData { ConvertFrom-Json -InputObject $Response }
+
+        $typed = Get-M365AdminTenantSetting -Name $View.ToLowerInvariant() -Force
+        $raw = Get-M365AdminTenantSetting -Name $View -Raw
+        $json = Get-M365AdminTenantSetting -Name $View -RawJson
+
+        $typed.PSObject.TypeNames[0] | Should -BeExactly "M365Admin.TenantSetting.$View"
+        $typed.ItemName | Should -BeExactly $View
+        $typed.Endpoint | Should -BeExactly $Endpoint
+        switch ($View) {
+            'AdminDashboardTenantSettings' { $typed.HasSeenMarketplaceLeftNav | Should -Be 0 }
+            'HasObjectsWithDirSyncErrors' {
+                $typed.Value | Should -BeOfType ([bool])
+                $typed.Value | Should -BeFalse
+            }
+            'DirectorySyncManagement' {
+                $typed.IsDirSyncEnabled | Should -BeTrue
+                ($typed.Warnings -is [array]) | Should -BeTrue
+                ($typed.Links -is [array]) | Should -BeTrue
+            }
+            'UnifiedStorageQuotaEligibility' {
+                $typed.isEligible | Should -BeTrue
+                $typed.isOverQuota | Should -BeFalse
+                Should -Invoke Get-M365PortalContextHeaders -ModuleName M365Internals -Times 0 -Exactly
+            }
+        }
+        foreach ($payload in $typed.RawData, $raw, (ConvertFrom-Json -InputObject $json)) {
+            ConvertTo-Json -InputObject $payload -Compress | Should -BeExactly $Response
+        }
+
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 3 -Exactly
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 3 -Exactly -ParameterFilter {
+            $Method -eq 'Get' -and $Path -ceq $Endpoint -and $null -eq $Body -and
+            $CacheKey -ceq "M365AdminTenantSetting:$View" -and $PreserveJsonArray -and
+            (($View -eq 'AdminDashboardTenantSettings' -and $Headers.Profile -eq 'Homepage') -or
+             ($View -ne 'AdminDashboardTenantSettings' -and $null -eq $Headers))
+        }
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $Force }
+    }
+
+    It 'retains a <Size>-item array in the typed, raw and JSON views' -ForEach @(
+        @{ Size = 0; Response = '[]' }
+        @{ Size = 1; Response = '[{"IsSyncNormal":false}]' }
+    ) {
+        Mock -ModuleName M365Internals Get-M365AdminPortalData { ConvertFrom-Json -InputObject $Response -NoEnumerate }
+
+        $typed = Get-M365AdminTenantSetting -Name DirectorySyncManagement
+        $raw = Get-M365AdminTenantSetting -Name DirectorySyncManagement -Raw
+        $json = Get-M365AdminTenantSetting -Name DirectorySyncManagement -RawJson
+        foreach ($payload in $typed.Items, $typed.RawData, $raw, (ConvertFrom-Json -InputObject $json -NoEnumerate)) {
+            ($payload -is [array]) | Should -BeTrue
+            $payload.Count | Should -Be $Size
+        }
+    }
+}
+
+Describe 'Get-M365AdminSecuritySetting CloudAppDiscoveryUploadedStreams' {
+    It 'preserves the first page with <Count> feeds in all output modes' -ForEach @(
+        @{ Count = 0; Feeds = @() }
+        @{ Count = 1; Feeds = @([pscustomobject]@{ displayName = 'Example'; lastDataReceivedDateTime = $null; logFileCount = 0 }) }
+        @{ Count = 2; Feeds = @(
+            [pscustomobject]@{ displayName = 'First'; lastDataReceivedDateTime = '2026-01-02T12:00:00Z' }
+            [pscustomobject]@{ displayName = 'Second'; lastDataReceivedDateTime = $null }
+        ) }
+    ) {
+        $page = [pscustomobject]@{
+            '@odata.context' = 'fixture'
+            value = $Feeds
+            '@odata.nextLink' = 'https://example.invalid/next'
+            Extra = $false
+        }
+        $expectedJson = ConvertTo-Json -InputObject $page -Depth 30
+        Mock -ModuleName M365Internals Get-M365AdminPortalData { $page }
+
+        $typed = Get-M365AdminSecuritySetting -Name cloudappdiscoveryuploadedstreams -Force
+        $raw = Get-M365AdminSecuritySetting -Name CloudAppDiscoveryUploadedStreams -Raw
+        $json = Get-M365AdminSecuritySetting -Name CloudAppDiscoveryUploadedStreams -RawJson
+
+        $typeName = 'M365Admin.SecuritySetting.CloudAppDiscoveryUploadedStreams'
+        $typed.PSObject.TypeNames[0] | Should -BeExactly $typeName
+        $raw.PSObject.TypeNames | Should -Not -Contain $typeName
+        foreach ($payload in $typed, $raw) {
+            ($payload.value -is [array]) | Should -BeTrue
+            $payload.value.Count | Should -Be $Count
+            ConvertTo-Json -InputObject $payload -Depth 30 | Should -BeExactly $expectedJson
+        }
+        $json | Should -BeExactly $expectedJson
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 3 -Exactly
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 3 -Exactly -ParameterFilter {
+            $Path -ceq '/fd/MsGraph/beta/security/dataDiscovery/cloudAppDiscovery/uploadedStreams' -and
+            $Method -eq 'Get' -and $null -eq $Body -and $null -eq $Headers -and
+            $CacheKey -ceq 'M365AdminSecuritySetting:CloudAppDiscoveryUploadedStreams'
+        }
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $Force }
+    }
+
+    It 'rejects the read-only name during setter parameter validation' {
+        Mock -ModuleName M365Internals Get-M365AdminSettingsWriteContext { throw 'Unexpected write context' }
+        { Set-M365AdminSecuritySetting -Name CloudAppDiscoveryUploadedStreams -Settings @{} -WhatIf -ErrorAction Stop } |
+            Should -Throw -ErrorId 'ParameterArgumentValidationError,Set-M365AdminSecuritySetting'
+        Should -Invoke Get-M365AdminSettingsWriteContext -ModuleName M365Internals -Times 0 -Exactly
+    }
+}
+
 Describe 'legacy output typing' {
     BeforeEach {
         Mock -ModuleName M365Internals Get-M365PortalContextHeaders { @{} }
@@ -298,6 +426,12 @@ Describe 'legacy output typing' {
         $result = Get-M365AdminTenantSetting -Name AccountSkus
 
         $result.PSObject.TypeNames | Should -Contain 'M365Admin.TenantSetting.AccountSkus'
+        $result.PSObject.Properties.Name | Should -Be @('Path', 'Enabled')
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
+            $Path -ceq '/admin/api/tenant/accountSkus' -and $Method -eq 'Get' -and
+            $CacheKey -ceq 'M365AdminTenantSetting:AccountSkus' -and $null -eq $Headers -and
+            -not $Force -and -not $PreserveJsonArray
+        }
     }
 
     It 'adds type names to recommendation results' {

@@ -1,22 +1,22 @@
 # Public getter inventory
 
-The 59 files in `M365Internals/functions/Get-*.ps1` fall into the families below. Names omit `Get-M365Admin` unless written in full. Counts come from parsing each file with PowerShell's `Parser.ParseFile` and counting nested `CommandAst` nodes by `GetCommandName()`. This excludes help examples and includes local functions. A site can run zero or many times depending on the view, loops and cache state.
+The 60 files in `M365Internals/functions/Get-*.ps1` fall into the families below. Names omit `Get-M365Admin` unless written in full. Counts come from parsing each file with PowerShell's `Parser.ParseFile` and counting nested `CommandAst` nodes by `GetCommandName()`. This excludes help examples and includes local functions. A site can run zero or many times depending on the view, loops and cache state.
 
 ## Request families
 
-**45 getters contain 174 direct Get-M365AdminPortalData sites.** The table partitions those getters by site count. For example, SearchSetting funnels eight local Get-SearchPortalData calls through one site. CopilotOverview has 33 sites across branches.
+**46 getters contain 175 direct Get-M365AdminPortalData sites.** The table partitions those getters by site count. For example, SearchSetting funnels eight local Get-SearchPortalData calls through one site. CopilotOverview has 33 sites across branches.
 
 | Sites per file | Getters |
 | ---: | --- |
-| 1 | AgentFrontierAccess, AppSetting, BookingsSetting, BrandCenterSetting, ContentUnderstandingSetting, CopilotCreditCost, CopilotPrompt, CopilotPromptReport, Feature, Group, Health, Navigation, NeptuneConfigurationPlan, NeptuneCreditRequest, PartnerClient, PeopleSetting, Recommendation, SearchSetting, SelfServicePurchaseSetting, Service, TenantRelationship, UserOwnedAppSetting, VivaSetting |
-| 2 | CopilotPinPolicy, Domain, PayAsYouGoService, SecuritySetting, TenantSetting |
+| 1 | AgentFrontierAccess, AppSetting, BillingSetting, BookingsSetting, BrandCenterSetting, ContentUnderstandingSetting, CopilotCreditCost, CopilotPrompt, CopilotPromptReport, Feature, Group, Health, Navigation, NeptuneConfigurationPlan, NeptuneCreditRequest, PartnerClient, PeopleSetting, Recommendation, SearchSetting, SelfServicePurchaseSetting, Service, TenantRelationship, TenantSetting, UserOwnedAppSetting, VivaSetting |
+| 2 | CopilotPinPolicy, Domain, PayAsYouGoService, SecuritySetting |
 | 3 | CompanySetting, EdgeSiteList, ReportSetting |
 | 4 | Microsoft365GroupSetting |
 | 5 | CopilotBillingUsage, CopilotConnector, Microsoft365BackupSetting, UserSetting |
 | 6 | IntegratedAppSetting |
 | 7 | AgentTool |
-| 8 | AgentSetting, MicrosoftEdgeSetting |
-| 9 | Microsoft365InstallationOption |
+| 8 | AgentSetting |
+| 9 | Microsoft365InstallationOption, MicrosoftEdgeSetting |
 | 12 | Agent, AgentOverview |
 | 13 | CopilotSetting |
 | 33 | CopilotOverview |

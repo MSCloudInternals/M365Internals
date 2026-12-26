@@ -22,6 +22,63 @@ Describe 'Portal surface registry' {
         $issues | Should -BeNullOrEmpty
     }
 
+    Context 'Mapping query placeholders' {
+        BeforeEach {
+            $mapping = [pscustomobject]@{
+                Cmdlet = 'Get-SyntheticReport'
+                ApiUri = 'https://admin.cloud.microsoft/reports?kind={ReportKind}&limit=2&sort={SortBy}'
+                Parameters = [pscustomobject]@{ ReportKind = 'query:kind'; SortBy = 'query:sort' }
+            }
+            $registry = [pscustomobject]@{
+                CmdletMappingOverrides = @()
+                HeaderProfiles = [pscustomobject]@{}
+                TrackedPrefixes = @()
+                PlaywrightPlans = @()
+                InteractiveSurfaces = @()
+                DiscoveryRoutes = @()
+            }
+            $registry.CmdletMappingOverrides += $mapping
+        }
+
+        It 'accepts declared query values without changing the mapping' {
+            $originalUri = $mapping.ApiUri
+            Test-PortalSurfaceRegistry -Registry $registry | Should -BeNullOrEmpty
+            $mapping.ApiUri | Should -BeExactly $originalUri
+        }
+
+        It 'rejects <Scenario> even with a declared query parameter' -ForEach @(
+            @{ Scenario = 'an undeclared parameter'; Suffix = '?kind={Undeclared}' }
+            @{ Scenario = 'a different query key'; Suffix = '?other={ReportKind}' }
+            @{ Scenario = 'a partial value'; Suffix = '?kind=prefix{ReportKind}' }
+            @{ Scenario = 'a query key placeholder'; Suffix = '?{ReportKind}=value' }
+            @{ Scenario = 'a path placeholder'; Suffix = '/{ReportKind}?limit=1' }
+            @{ Scenario = 'a fragment resembling a query'; Suffix = '?kind={ReportKind}#section' }
+        ) {
+            $mapping.ApiUri = "https://admin.cloud.microsoft/reports$Suffix&kind={ReportKind}"
+            $issues = @(Test-PortalSurfaceRegistry -Registry $registry)
+            $issues | Should -HaveCount 1
+            $issues[0].Code | Should -BeExactly 'UnknownPlaceholder'
+            $issues[0].Location | Should -BeExactly 'CmdletMappingOverrides/Get-SyntheticReport'
+        }
+
+        It 'rejects a non-query binding and reuse in another field, mapping or registry section' {
+            $mapping.Parameters.SortBy = 'fixed:sort'
+            $mapping | Add-Member -NotePropertyName MatchBodyIncludes -NotePropertyValue @('{ReportKind}')
+            $registry.CmdletMappingOverrides += [pscustomobject]@{
+                Cmdlet = 'Get-OtherReport'
+                ApiUri = 'https://admin.cloud.microsoft/other?kind={ReportKind}'
+            }
+            $registry.HeaderProfiles = [pscustomobject]@{ Sample = @{ Label = '{ReportKind}' } }
+
+            $issues = @(Test-PortalSurfaceRegistry -Registry $registry)
+            $issues | Should -HaveCount 4
+            @($issues | Where-Object Code -ne 'UnknownPlaceholder') | Should -BeNullOrEmpty
+            @($issues | Where-Object Location -eq 'CmdletMappingOverrides/Get-SyntheticReport') | Should -HaveCount 2
+            $issues.Location | Should -Contain 'CmdletMappingOverrides/Get-OtherReport'
+            $issues.Location | Should -Contain 'HeaderProfiles/Sample'
+        }
+    }
+
     It 'generates a settings browser plan with resolved placeholders and expansion values' {
         $tenantId = '11111111-1111-1111-1111-111111111111'
         $subscriptionId = '22222222-2222-2222-2222-222222222222'
@@ -179,7 +236,37 @@ Describe 'Portal surface registry' {
             $mappings = Convert-PortalSurfaceRegistryToCmdletApiMappings -RepositoryRoot $repoRoot
         }
 
+        It 'binds the report entity from the MWS query string' {
+            $uri = 'https://admin.cloud.microsoft/admin/api/reports/GetMWSUsers?entityname={EntityName}'
+            $rows = @($mappings | Where-Object ApiUri -CEQ $uri)
+            $rows | Should -HaveCount 1
+            $rows[0].Cmdlet | Should -BeExactly 'Get-M365AdminReportSetting'
+            $rows[0].Method | Should -BeExactly 'GET'
+            $rows[0].Parameters.Name | Should -BeExactly 'fixed:MWSUsers'
+            $rows[0].Parameters.EntityName | Should -BeExactly 'query:entityname'
+        }
+
         It 'exports one exact GET mapping for <Cmdlet> <View>' -ForEach @(
+            @{ Cmdlet = 'Get-M365AdminCompanySetting'; View = 'SharePointSiteCreationSources'; Path = '/_api/SPO.Tenant/GetSPOSiteCreationSources' }
+            @{ Cmdlet = 'Get-M365AdminCompanySetting'; View = 'SharePointInternalTenantSettings'; Path = '/_api/SPOInternalUseOnly.Tenant?$select=DefaultSharingLinkType,DefaultLinkPermission,MajorVersionLimit,ExpireVersionsAfterDays' }
+            @{ Cmdlet = 'Get-M365AdminTenantSetting'; View = 'UnifiedStorageQuotaEligibility'; Path = '/_api/v2.1/unifiedStorageQuotaEligible' }
+            @{ Cmdlet = 'Get-M365AdminBillingSetting'; View = 'CloudLicensingAllotments'; Path = '/fd/MSGraph/beta/admin/cloudLicensing/allotments' }
+            @{ Cmdlet = 'Get-M365AdminMicrosoftEdgeSetting'; View = 'ConfigurationCategories'; Path = '/fd/msgraph/beta/deviceManagement/configurationCategories' }
+            @{ Cmdlet = 'Get-M365AdminSecuritySetting'; View = 'CloudAppDiscoveryUploadedStreams'; Path = '/fd/MsGraph/beta/security/dataDiscovery/cloudAppDiscovery/uploadedStreams' }
+            @{ Cmdlet = 'Get-M365AdminBillingSetting'; View = 'BillingModel'; Path = '/admin/api/billing/BillingModel' }
+            @{ Cmdlet = 'Get-M365AdminBillingSetting'; View = 'LicenseRequestSummary'; Path = '/admin/api/licenses/requests/summary' }
+            @{ Cmdlet = 'Get-M365AdminBillingSetting'; View = 'PurchaseServiceFieldLedFlag'; Path = '/fd/commerceapi/my-org/purchaseService.isFieldLedDeschutes' }
+            @{ Cmdlet = 'Get-M365AdminBillingSetting'; View = 'MarketplaceOfferRecommendation'; Path = '/admin/api/offerrec/marketplaceoffer' }
+            @{ Cmdlet = 'Get-M365AdminMicrosoft365BackupSetting'; View = 'BackupRestoreSolution'; Path = '/fd/msgraph/beta/solutions/backupRestore' }
+            @{ Cmdlet = 'Get-M365AdminReportSetting'; View = 'DeviceCount'; Path = '/fd/msgraph/v1.0/devices/$count' }
+            @{ Cmdlet = 'Get-M365AdminReportSetting'; View = 'UserCount'; Path = '/fd/msgraph/v1.0/users/$count' }
+            @{ Cmdlet = 'Get-M365AdminTenantSetting'; View = 'AdminDashboardTenantSettings'; Path = '/admin/api/admindashboard/tenantsettings' }
+            @{ Cmdlet = 'Get-M365AdminTenantSetting'; View = 'HasObjectsWithDirSyncErrors'; Path = '/admin/api/DirsyncManagement/hasobjectswithdirsyncerrors' }
+            @{ Cmdlet = 'Get-M365AdminTenantSetting'; View = 'DirectorySyncManagement'; Path = '/admin/api/DirsyncManagement/manage' }
+            @{ Cmdlet = 'Get-M365AdminUserSetting'; View = 'RememberPreferences'; Path = '/admin/api/rememberpreferences' }
+            @{ Cmdlet = 'Get-M365AdminUserSetting'; View = 'DarkMode'; Path = '/admin/api/navigation/darkmode' }
+            @{ Cmdlet = 'Get-M365AdminUserSetting'; View = 'AdministrativeUnitCustomization'; Path = '/admin/api/rbac/adminunit/customization' }
+            @{ Cmdlet = 'Get-M365AdminUserSetting'; View = 'DirectoryRoleCustomization'; Path = '/admin/api/rbac/roles/customization' }
             @{ Cmdlet = 'Get-M365AdminDomain'; View = 'Summary'; Path = '/admin/api/Domains/Summary' }
             @{ Cmdlet = 'Get-M365AdminHealth'; View = 'MessageCenterMessages'; Path = '/admin/api/messagecenter' }
             @{ Cmdlet = 'Get-M365AdminHealth'; View = 'MessageCenterDisplayPreferences'; Path = '/admin/api/messagecenter/GetDisplayPreferences' }
