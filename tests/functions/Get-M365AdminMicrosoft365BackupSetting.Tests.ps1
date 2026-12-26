@@ -84,13 +84,70 @@
             Should -Invoke Invoke-M365AdminGraphRequest -Times 2 -Exactly
         }
 
-        It 'uses one forced batch for the bundle and skips null subscriptions' {
-            $bundle = Get-M365AdminMicrosoft365BackupSetting -Force
+        It 'reads only BackupRestoreSolution once for <View> output with Force=<Refresh>' -ForEach @(
+            @{ View = 'typed'; Arguments = @{}; Refresh = $false }
+            @{ View = 'typed'; Arguments = @{}; Refresh = $true }
+            @{ View = 'raw'; Arguments = @{ Raw = $true }; Refresh = $false }
+            @{ View = 'JSON'; Arguments = @{ RawJson = $true }; Refresh = $true }
+        ) {
+            Mock Get-M365AdminPortalData {
+                [pscustomobject]@{
+                    serviceStatus = [pscustomobject]@{
+                        status = 'enabled'
+                        backupServiceConsumer = 'microsoft365'
+                        disableReason = $null
+                        lastModifiedBy = [pscustomobject]@{ roles = @('admin') }
+                    }
+                }
+            } -ParameterFilter { $Path -ceq '/fd/msgraph/beta/solutions/backupRestore' }
+
+            $result = Get-M365AdminMicrosoft365BackupSetting -Name BackupRestoreSolution -Force:$Refresh @Arguments
+            if ($View -eq 'typed') {
+                $result.PSObject.TypeNames[0] | Should -BeExactly 'M365Admin.Microsoft365BackupSetting.BackupRestoreSolution'
+                $result.ItemName | Should -BeExactly 'BackupRestoreSolution'
+                $result.Category | Should -BeExactly 'Microsoft 365 Backup'
+                $result.Endpoint | Should -BeExactly '/fd/msgraph/beta/solutions/backupRestore'
+                $result.serviceStatus.status | Should -BeExactly 'enabled'
+                $result = $result.RawData
+            }
+            elseif ($View -eq 'JSON') {
+                $result | Should -BeOfType ([string])
+                $result = ConvertFrom-Json -InputObject $result
+            }
+
+            $result.PSObject.Properties.Name | Should -BeExactly @('serviceStatus')
+            $result.serviceStatus.status | Should -BeExactly 'enabled'
+            $result.serviceStatus.backupServiceConsumer | Should -BeExactly 'microsoft365'
+            $result.serviceStatus.PSObject.Properties.Name | Should -Contain 'disableReason'
+            ($null -eq $result.serviceStatus.disableReason) | Should -BeTrue
+            ($result.serviceStatus.lastModifiedBy.roles -is [array]) | Should -BeTrue
+            $result.serviceStatus.lastModifiedBy.roles | Should -BeExactly @('admin')
+
+            Should -Invoke Get-M365AdminPortalData -Exactly -Times 1
+            Should -Invoke Get-M365AdminPortalData -Exactly -Times 1 -ParameterFilter {
+                $Path -ceq '/fd/msgraph/beta/solutions/backupRestore' -and (-not $Method -or $Method -eq 'Get') -and
+                $CacheKey -ceq 'M365AdminMicrosoft365BackupSetting:BackupRestoreSolution' -and
+                [bool]$Force -eq $Refresh
+            }
+            Should -Invoke Invoke-M365AdminGraphRequest -Times 0
+        }
+
+        It 'uses one forced batch and skips null subscriptions and BackupRestoreSolution for <Selection>' -ForEach @(
+            @{ Selection = 'default'; Arguments = @{} }
+            @{ Selection = 'All'; Arguments = @{ Name = 'All' } }
+        ) {
+            $bundle = Get-M365AdminMicrosoft365BackupSetting -Force @Arguments
+            $bundle.AvailableItems | Should -BeExactly @(
+                'BillingFeature', 'AzureSubscriptions', 'AzureSubscriptionPermissions', 'EnhancedRestoreFeature', 'EnhancedRestoreStatus'
+            )
+            $bundle.RawData.PSObject.Properties.Name | Should -Not -Contain 'BackupRestoreSolution'
             $bundle.EnhancedRestoreStatus.MailboxOffboardingCount | Should -Be 7
             $bundle.RawData.EnhancedRestoreStatus.responses[2].body | Should -BeExactly '007'
             $bundle.RawData.EnhancedRestoreStatus.marker | Should -Be 'original'
             $bundle.RawData.AzureSubscriptionPermissions.Count | Should -Be 0
             $bundle.AzureSubscriptionPermissions.Items.Count | Should -Be 0
+            Should -Invoke Get-M365AdminPortalData -Exactly -Times 3
+            Should -Invoke Get-M365AdminPortalData -Times 0 -ParameterFilter { $Path -eq '/fd/msgraph/beta/solutions/backupRestore' }
             Should -Invoke Get-M365AdminPortalData -Times 0 -ParameterFilter { $Path -like '*/permissions' }
             Should -Invoke Invoke-M365AdminGraphRequest -Exactly -Times 1
         }

@@ -33,6 +33,7 @@
         'Get-M365AdminAgentTool',
         'Get-M365AdminAppEnvironmentGroup',
         'Get-M365AdminAppSetting',
+        'Get-M365AdminBillingSetting',
         'Get-M365AdminBookingsSetting',
         'Get-M365AdminBrandCenterSetting',
         'Get-M365AdminCommandCatalog',

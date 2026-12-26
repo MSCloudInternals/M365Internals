@@ -183,6 +183,7 @@ Navigation, shell, feature, bootstrap, and supporting platform metadata.
 
 | Cmdlet | Description |
 | --- | --- |
+| Get-M365AdminBillingSetting | Retrieves a billing, licensing, or marketplace view from the Microsoft 365 admin center. |
 | Get-M365AdminCommandCatalog | Retrieves the functional command catalog for M365Internals. |
 | Get-M365AdminDirectorySyncError | Retrieve directory sync error rows from the admin center settings surface |
 | Get-M365AdminEdgeSiteList | Retrieve Microsoft Edge enterprise site lists and notifications |

@@ -196,6 +196,132 @@
       "Parameters": { "Name": "fixed:Microsoft365Groups" }
     },
     {
+      "Cmdlet": "Get-M365AdminCompanySetting",
+      "ApiUri": "https://admin.cloud.microsoft/_api/SPO.Tenant/GetSPOSiteCreationSources",
+      "Method": "GET",
+      "Parameters": { "Name": "fixed:SharePointSiteCreationSources" }
+    },
+    {
+      "Cmdlet": "Get-M365AdminCompanySetting",
+      "ApiUri": "https://admin.cloud.microsoft/_api/SPOInternalUseOnly.Tenant?$select=DefaultSharingLinkType,DefaultLinkPermission,MajorVersionLimit,ExpireVersionsAfterDays",
+      "Method": "GET",
+      "Parameters": { "Name": "fixed:SharePointInternalTenantSettings" }
+    },
+    {
+      "Cmdlet": "Get-M365AdminTenantSetting",
+      "ApiUri": "https://admin.cloud.microsoft/_api/v2.1/unifiedStorageQuotaEligible",
+      "Method": "GET",
+      "Parameters": { "Name": "fixed:UnifiedStorageQuotaEligibility" }
+    },
+    {
+      "Cmdlet": "Get-M365AdminBillingSetting",
+      "ApiUri": "https://admin.cloud.microsoft/fd/MSGraph/beta/admin/cloudLicensing/allotments",
+      "Method": "GET",
+      "Parameters": { "Name": "fixed:CloudLicensingAllotments" }
+    },
+    {
+      "Cmdlet": "Get-M365AdminMicrosoftEdgeSetting",
+      "ApiUri": "https://admin.cloud.microsoft/fd/msgraph/beta/deviceManagement/configurationCategories",
+      "Method": "GET",
+      "Parameters": { "Name": "fixed:ConfigurationCategories" }
+    },
+    {
+      "Cmdlet": "Get-M365AdminSecuritySetting",
+      "ApiUri": "https://admin.cloud.microsoft/fd/MsGraph/beta/security/dataDiscovery/cloudAppDiscovery/uploadedStreams",
+      "Method": "GET",
+      "Parameters": { "Name": "fixed:CloudAppDiscoveryUploadedStreams" }
+    },
+    {
+      "Cmdlet": "Get-M365AdminBillingSetting",
+      "ApiUri": "https://admin.cloud.microsoft/admin/api/billing/BillingModel",
+      "Method": "GET",
+      "Parameters": { "Name": "fixed:BillingModel" }
+    },
+    {
+      "Cmdlet": "Get-M365AdminBillingSetting",
+      "ApiUri": "https://admin.cloud.microsoft/admin/api/licenses/requests/summary",
+      "Method": "GET",
+      "Parameters": { "Name": "fixed:LicenseRequestSummary" }
+    },
+    {
+      "Cmdlet": "Get-M365AdminBillingSetting",
+      "ApiUri": "https://admin.cloud.microsoft/fd/commerceapi/my-org/purchaseService.isFieldLedDeschutes",
+      "Method": "GET",
+      "Parameters": { "Name": "fixed:PurchaseServiceFieldLedFlag" }
+    },
+    {
+      "Cmdlet": "Get-M365AdminBillingSetting",
+      "ApiUri": "https://admin.cloud.microsoft/admin/api/offerrec/marketplaceoffer",
+      "Method": "GET",
+      "Parameters": { "Name": "fixed:MarketplaceOfferRecommendation" }
+    },
+    {
+      "Cmdlet": "Get-M365AdminMicrosoft365BackupSetting",
+      "ApiUri": "https://admin.cloud.microsoft/fd/msgraph/beta/solutions/backupRestore",
+      "Method": "GET",
+      "Parameters": { "Name": "fixed:BackupRestoreSolution" }
+    },
+    {
+      "Cmdlet": "Get-M365AdminReportSetting",
+      "ApiUri": "https://admin.cloud.microsoft/fd/msgraph/v1.0/devices/$count",
+      "Method": "GET",
+      "Parameters": { "Name": "fixed:DeviceCount" }
+    },
+    {
+      "Cmdlet": "Get-M365AdminReportSetting",
+      "ApiUri": "https://admin.cloud.microsoft/fd/msgraph/v1.0/users/$count",
+      "Method": "GET",
+      "Parameters": { "Name": "fixed:UserCount" }
+    },
+    {
+      "Cmdlet": "Get-M365AdminReportSetting",
+      "ApiUri": "https://admin.cloud.microsoft/admin/api/reports/GetMWSUsers?entityname={EntityName}",
+      "Method": "GET",
+      "Parameters": { "Name": "fixed:MWSUsers", "EntityName": "query:entityname" }
+    },
+    {
+      "Cmdlet": "Get-M365AdminTenantSetting",
+      "ApiUri": "https://admin.cloud.microsoft/admin/api/admindashboard/tenantsettings",
+      "Method": "GET",
+      "Parameters": { "Name": "fixed:AdminDashboardTenantSettings" }
+    },
+    {
+      "Cmdlet": "Get-M365AdminTenantSetting",
+      "ApiUri": "https://admin.cloud.microsoft/admin/api/DirsyncManagement/hasobjectswithdirsyncerrors",
+      "Method": "GET",
+      "Parameters": { "Name": "fixed:HasObjectsWithDirSyncErrors" }
+    },
+    {
+      "Cmdlet": "Get-M365AdminTenantSetting",
+      "ApiUri": "https://admin.cloud.microsoft/admin/api/DirsyncManagement/manage",
+      "Method": "GET",
+      "Parameters": { "Name": "fixed:DirectorySyncManagement" }
+    },
+    {
+      "Cmdlet": "Get-M365AdminUserSetting",
+      "ApiUri": "https://admin.cloud.microsoft/admin/api/rememberpreferences",
+      "Method": "GET",
+      "Parameters": { "Name": "fixed:RememberPreferences" }
+    },
+    {
+      "Cmdlet": "Get-M365AdminUserSetting",
+      "ApiUri": "https://admin.cloud.microsoft/admin/api/navigation/darkmode",
+      "Method": "GET",
+      "Parameters": { "Name": "fixed:DarkMode" }
+    },
+    {
+      "Cmdlet": "Get-M365AdminUserSetting",
+      "ApiUri": "https://admin.cloud.microsoft/admin/api/rbac/adminunit/customization",
+      "Method": "GET",
+      "Parameters": { "Name": "fixed:AdministrativeUnitCustomization" }
+    },
+    {
+      "Cmdlet": "Get-M365AdminUserSetting",
+      "ApiUri": "https://admin.cloud.microsoft/admin/api/rbac/roles/customization",
+      "Method": "GET",
+      "Parameters": { "Name": "fixed:DirectoryRoleCustomization" }
+    },
+    {
       "Cmdlet": "Get-M365AdminUserSetting",
       "ApiUri": "https://admin.cloud.microsoft/admin/api/Users/getunlicenseduserscount",
       "Method": "GET",

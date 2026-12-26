@@ -41,6 +41,47 @@ Get-M365AdminAppSetting -Name Briefing
 
 The health command groups the seven [Message Center and Service Health reads](https://github.com/nathanmcnulty/nodoc/blob/fe8abf6/specifications/nodoc-m365-admin/specification/health.yml). Use `Get-Help Get-M365AdminHealth -Full` for the other views. Only the messages and active change management views accept paging. Reporting also includes the two OneDrive inactive usage views. Briefing and Microsoft365Groups require explicit selection to keep existing bulk reads stable.
 
+## Read backlog follow-up
+
+Against the same nodoc revision, the comparison at `40b233f` identified 197 direct implementations and four aliases. This wave adds 21 direct reads across eight commands, bringing the totals to 218 direct implementations and four aliases. The high-confidence shortlist drops from 30 to nine. Static coverage cannot establish availability or completeness of the returned data.
+
+Use `-Name` to request one view. Existing default and `All` requests remain unchanged. The new billing command defaults to `BillingModel`.
+
+| Command | New selections |
+| --- | --- |
+| `Get-M365AdminBillingSetting` | `BillingModel`, `LicenseRequestSummary`, `PurchaseServiceFieldLedFlag`, `MarketplaceOfferRecommendation`, `CloudLicensingAllotments` |
+| `Get-M365AdminCompanySetting` | `SharePointSiteCreationSources`, `SharePointInternalTenantSettings` |
+| `Get-M365AdminMicrosoft365BackupSetting` | `BackupRestoreSolution` |
+| `Get-M365AdminMicrosoftEdgeSetting` | `ConfigurationCategories` |
+| `Get-M365AdminReportSetting` | `UserCount`, `DeviceCount`, `MWSUsers` |
+| `Get-M365AdminSecuritySetting` | `CloudAppDiscoveryUploadedStreams` |
+| `Get-M365AdminTenantSetting` | `AdminDashboardTenantSettings`, `HasObjectsWithDirSyncErrors`, `DirectorySyncManagement`, `UnifiedStorageQuotaEligibility` |
+| `Get-M365AdminUserSetting` | `RememberPreferences`, `DarkMode`, `AdministrativeUnitCustomization`, `DirectoryRoleCustomization` |
+
+The following examples read an aggregate count and inspect whether the first licensing page has more results.
+
+```powershell
+(Get-M365AdminReportSetting -Name UserCount).Value
+$page = Get-M365AdminBillingSetting -Name CloudLicensingAllotments -Raw
+[bool]$page.'@odata.nextLink'
+```
+
+The licensing, configuration category and uploaded stream views preserve the first response envelope and any continuation link. Categories can include entries outside Edge. The SharePoint settings view requests only DefaultSharingLinkType, DefaultLinkPermission, MajorVersionLimit and ExpireVersionsAfterDays.
+
+### Verification and outstanding decisions
+
+Read-only checks from one lab browser returned HTTP 200 for 18 of these routes, including plain-text integers for both counts. RememberPreferences and DirectoryRoleCustomization returned 204. Their typed results retain metadata and null RawData. The raw modes return no payload. The browser checks establish route behavior in one tenant. Command behavior was verified separately with offline tests.
+
+`MWSUsers` requires an explicit `-EntityName` from a report. Its query encoding and cache isolation were tested with synthetic names. No valid report entity was available to verify that route live.
+
+| Remaining shortlisted reads | Decision |
+| --- | --- |
+| Seven [support operations](https://github.com/nathanmcnulty/nodoc/blob/fe8abf6/specifications/nodoc-m365-admin/specification/support.yml) | Their declared server is admin.microsoft.com. The module's supported origin is admin.cloud.microsoft. Verify supported routing before exposing these reads. |
+| Marketplace categories | The lab returned 500 both without query parameters and with a market and pricing audience. Obtain a successful catalog request before adding these parameters. |
+| IRIS placement | The [recorded example](https://github.com/nathanmcnulty/nodoc/blob/fe8abf6/specifications/nodoc-m365-admin/specification/miscellaneous.yml#L380) reports a placement error inside HTTP 200. A working selector and response are still needed. |
+
+Outside this shortlist, the seven OneDrive and SharePoint usage report routes did not return usable JSON during bounded checks. A representative request redirected. Keep these separate from the directly returned count values above.
+
 ## Settings observed on 2026-12-26
 
 These observations cover one lab tenant. Reads used the signed-in admin center. For each save test, the browser tab went offline, a request handler blocked all requests, and a harmless test request confirmed the block before any form interaction. The observations below describe attempted requests. No save reached the service, so acknowledgement, persistence and rollback remain unverified.

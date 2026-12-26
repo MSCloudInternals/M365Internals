@@ -4,11 +4,13 @@
         Retrieves Microsoft 365 admin center user settings and status data.
 
     .DESCRIPTION
-        Reads user-oriented payloads from the admin center users endpoints, including current user
-        context, roles, product data, and dashboard layout.
+        Reads current user context, roles, product data, dashboard layout, and personal
+        display preferences from the Microsoft 365 admin center.
 
     .PARAMETER Name
-        The user payload to retrieve. UnlicensedUserCount is available as an explicit selector.
+        The user payload to retrieve. The default, All, excludes RememberPreferences,
+        DarkMode, AdministrativeUnitCustomization, DirectoryRoleCustomization, and
+        UnlicensedUserCount. Request each of these explicitly.
 
     .PARAMETER CardCategory
         The dashboard card category used when retrieving dashboard layout data.
@@ -44,18 +46,34 @@
         Retrieves an Azure Resource Manager token and expiry payload from the admin center token broker.
 
     .EXAMPLE
+        Get-M365AdminUserSetting -Name RememberPreferences
+
+        Retrieves remembered preference groups and their settings in the Items array
+        when the portal returns a list.
+
+    .EXAMPLE
+        Get-M365AdminUserSetting -Name DarkMode -Force
+
+        Reads the current administrator's dark mode preference without using the cache.
+
+    .EXAMPLE
         Get-M365AdminUserSetting -Name UnlicensedUserCount -Raw
 
         Retrieves the bare count of users without assigned licenses.
 
     .OUTPUTS
         Object
-        Returns the selected user payload.
+        Returns the selected user payload. If RememberPreferences or DirectoryRoleCustomization
+        returns no content, the typed result has null RawData and no payload fields.
+        Raw and RawJson return null in that case.
     #>
     [CmdletBinding()]
     param (
         [Parameter()]
-        [ValidateSet('All', 'AdministrativeUnits', 'CommonDvPreferences', 'ContextualAlerts', 'CurrentUser', 'DashboardLayout', 'GccTenant', 'ListUsers', 'Products', 'Roles', 'SvInfo', 'TeamsSettingsInfo', 'TokenWithExpiry', 'UnlicensedUserCount')]
+        [ValidateSet('All', 'AdministrativeUnitCustomization', 'AdministrativeUnits', 'CommonDvPreferences',
+            'ContextualAlerts', 'CurrentUser', 'DarkMode', 'DashboardLayout', 'DirectoryRoleCustomization',
+            'GccTenant', 'ListUsers', 'Products', 'RememberPreferences', 'Roles', 'SvInfo', 'TeamsSettingsInfo',
+            'TokenWithExpiry', 'UnlicensedUserCount')]
         [string]$Name = 'All',
 
         [Parameter()]
@@ -170,12 +188,16 @@
                 }
                 default {
                     $path = switch ($RequestedName) {
+                        'AdministrativeUnitCustomization' { '/admin/api/rbac/adminunit/customization' }
                         'AdministrativeUnits' { '/admin/api/users/administrativeunits' }
                         'CommonDvPreferences' { '/admin/api/users/getcommondvpreferences' }
                         'CurrentUser' { '/admin/api/users/currentUser' }
+                        'DarkMode' { '/admin/api/navigation/darkmode' }
                         'DashboardLayout' { '/admin/api/users/dashboardlayout?cardCategory={0}&culture={1}' -f $cardCategoryValue, [uri]::EscapeDataString($cultureValue) }
+                        'DirectoryRoleCustomization' { '/admin/api/rbac/roles/customization' }
                         'GccTenant' { '/admin/api/users/isGCCTenant' }
                         'Products' { '/admin/api/users/products' }
+                        'RememberPreferences' { '/admin/api/rememberpreferences' }
                         'SvInfo' { '/admin/api/users/svinfo' }
                         'TeamsSettingsInfo' { '/admin/api/users/teamssettingsinfo' }
                         'UnlicensedUserCount' { '/admin/api/Users/getunlicenseduserscount' }
@@ -186,7 +208,15 @@
                         $additionalProperties.Culture = $cultureValue
                     }
 
-                    $rawResult = Get-M365AdminPortalData -Path $path -CacheKey $cacheKey -Force:$forceRequested
+                    $request = @{}
+                    if ($RequestedName -eq 'DarkMode') {
+                        $request.Headers = Get-M365PortalContextHeaders -Context Homepage
+                    }
+                    elseif ($RequestedName -eq 'RememberPreferences') {
+                        $request.PreserveJsonArray = $true
+                    }
+
+                    $rawResult = Get-M365AdminPortalData -Path $path -Method Get -CacheKey $cacheKey -Force:$forceRequested @request
                 }
             }
 
