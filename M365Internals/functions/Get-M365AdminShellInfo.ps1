@@ -4,21 +4,23 @@
         Retrieves Microsoft 365 admin center shell information.
 
     .DESCRIPTION
-        Reads the coordinated bootstrap shell information payload used by the admin center shell.
+        Reads shell information from the admin center coordinated bootstrap endpoint.
+        By default, returns one typed wrapper with ItemName, Category, Endpoint and
+        the original payload in RawData. Array elements are also available in Items.
 
     .PARAMETER Force
         Bypasses the cache and forces a fresh retrieval.
 
     .PARAMETER Raw
-        Returns the raw shell information payload.
+        Returns the unwrapped payload, emitting array elements individually.
 
     .PARAMETER RawJson
-        Returns the raw shell information payload serialized as formatted JSON.
+        Returns the payload as formatted JSON, preserving arrays. Takes precedence over Raw.
 
     .EXAMPLE
         Get-M365AdminShellInfo
 
-        Retrieves the admin center shell information payload.
+        Retrieves shell information with platform metadata.
 
     .EXAMPLE
         Get-M365AdminShellInfo -Force
@@ -26,8 +28,9 @@
         Retrieves fresh shell information without using cache.
 
     .OUTPUTS
-        Object
-        Returns the shell information payload.
+        M365Admin.ShellInfo
+        The default wrapper includes platform metadata and RawData.
+        -Raw emits the payload and -RawJson returns JSON as a System.String.
     #>
     [CmdletBinding()]
     param (

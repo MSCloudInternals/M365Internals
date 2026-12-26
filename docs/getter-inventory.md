@@ -40,7 +40,15 @@ Three mixed transport cases also appear above. AgentSetting uses Invoke-M365Admi
 
 Response shaping crosses request families. ConvertTo-M365AdminResult retains RawData and adds metadata, while Add-M365TypeName can label a provider envelope or a projected summary. Six getters also use New-M365AdminResultBundle (AppSetting, BrandCenterSetting, CompanySetting, IntegratedAppSetting, Microsoft365BackupSetting, UserSetting). Preserve per-view unavailable results and projections. Resolve-M365AdminOutput gives RawJson precedence, serializes the supplied raw value at depth 30 by default and enumerates plain Raw arrays.
 
-Microsoft365BackupSetting shares subscription enumeration between the combined and permissions views. Skip subscriptions without an ID. The combined view derives the restore summary from the same raw batch, so a forced read fetches the status once. The [backup tests](../tests/functions/Get-M365AdminMicrosoft365BackupSetting.Tests.ps1) cover request counts and missing values. Before and after consolidation, the two views each made one subscription-list request and 0, 1 or 3 permission requests for lists of size 0, 1 or 3 with valid IDs. The comparison used integer restore counts to isolate subscription behavior.
+### Microsoft 365 Backup and enhanced restore
+
+Microsoft365BackupSetting defaults to `All`. The `M365Admin.Microsoft365BackupSetting` bundle lists five typed sections in `AvailableItems` and keeps their unwrapped data in `RawData`. Request `BackupRestoreSolution` separately. Individual sections use `M365Admin.Microsoft365BackupSetting.<Name>` wrappers with `RawData`, except for the restore summary.
+
+Each forced `All` invocation makes one restore batch request. The bundle derives `EnhancedRestoreStatus` from the complete batch in `RawData.EnhancedRestoreStatus`. Both the standalone getter and the named section return an `M365Admin.EnhancedRestoreStatus` summary by default. Its `RawResponses` array contains the non-null subresponses and is empty when none are present. For restore status, `-Raw` returns the complete batch and `-RawJson` serializes it.
+
+Missing or non-200 subresponses and null bodies leave counts null. For HTTP 200, integer text and Int64 values within Int32 range become Int32. Other bodies, including unrecognized text, objects, booleans and fractions, retain their original values.
+
+With `-Force`, both `All` and `AzureSubscriptionPermissions` make one subscription-list request and one permissions request per entry with a nonblank ID. Before and after consolidation, 0, 1 and 3 valid entries produced 0, 1 and 3 permissions requests respectively. That comparison used integer restore counts. The [backup tests](../tests/functions/Get-M365AdminMicrosoft365BackupSetting.Tests.ps1) also cover skipped null entries and the single restore batch. A null subscription list yields empty permission `Items` and `RawData` arrays. For the permissions section alone, `-Raw` emits records individually and `-RawJson` preserves the array, including `[]`.
 
 ## Paging decisions
 
@@ -60,12 +68,14 @@ Group and AgentTool append `:Page:` plus the SHA-256 hex digest of the UTF-8 cur
 
 ## Consolidation and measured behavior
 
-HomeData and ShellInfo had the same cache lookup, expiry check, Force clear, Homepage headers, request, cache write, conversion and error handling. Get-M365AdminPlatformMetadataResult now owns that sequence. The two public functions retain their parameters and begin blocks. Across the pair including the helper, request sites fell from 2 to 1, cache write sites from 2 to 1 and conversion sites from 4 to 2. Keeping separate hit and miss conversions preserves the original catch boundary. The broader portal helper would change error wrapping, null handling and request construction.
+HomeData and ShellInfo had the same cache lookup, expiry check, Force clear, Homepage headers (including `x-adminapp-request` set to `/homepage`), request, cache write, conversion and error handling. Get-M365AdminPlatformMetadataResult now owns that sequence. The two public functions retain their parameters and begin blocks. Across the pair including the helper, request sites fell from 2 to 1, cache write sites from 2 to 1 and conversion sites from 4 to 2. Keeping separate hit and miss conversions preserves the original catch boundary. The broader portal helper would change error wrapping, null handling and request construction.
 
 | Getter | Cache key | TTL in minutes | Endpoint |
 | --- | --- | ---: | --- |
 | HomeData | M365AdminHomeData | 5 | /adminportal/home/ClassicModernAdminDataStream?ref=/homepage |
 | ShellInfo | ShellInfo | 15 | /admin/api/coordinatedbootstrap/shellinfo |
+
+On cache hits and fresh reads, HomeData and ShellInfo return one `M365Admin.HomeData` or `M365Admin.ShellInfo` wrapper by default. Each includes `ItemName`, `Category`, `Endpoint` and the original payload in `RawData`. For array payloads, the wrapper also exposes `Items`. The `-Raw` view emits each element separately and `-RawJson` serializes the entire array.
 
 Pester 6.2.0 ran the same eight cases before and after extraction. All eight passed in each run. The fixture emits one intact array at the mocked Invoke-M365PortalRequest boundary and simulates cache entries. Each row below applies independently to both getters. Request counts are incremental for cold default, cached Raw, cached RawJson and forced RawJson in order.
 
