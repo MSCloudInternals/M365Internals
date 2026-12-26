@@ -9,7 +9,8 @@
         by the Copilot Connectors portal to enable or disable that source for users.
 
     .PARAMETER ConnectionId
-        The connector identifier to update.
+        The connector identifier to update. Matching uses ordinal comparison
+        ignoring case, including when checking exclusions and selecting the refreshed record.
 
     .PARAMETER ConnectionName
         The connector name to update. This matches either the connector inventory name or the
@@ -68,6 +69,8 @@
     )
 
     process {
+        $identifierComparer = [StringComparer]::OrdinalIgnoreCase
+
         function Resolve-TargetConnector {
             param(
                 [Parameter(Mandatory)]
@@ -82,13 +85,15 @@
 
             $connections = @($ConnectionsPayload.connections)
             if ($LookupMode -eq 'ById') {
-                $connectorMatches = @($connections | Where-Object { [string]$_.connectionId -ieq $LookupValue })
+                $connectorMatches = @($connections | Where-Object {
+                    $_.connectionId -is [string] -and $identifierComparer.Equals($_.connectionId, $LookupValue)
+                })
             }
             else {
                 $connectorMatches = @(
                     $connections | Where-Object {
-                        ([string]$_.connectionName -ieq $LookupValue) -or
-                        ([string]$_.contentSourceDisplayName -ieq $LookupValue)
+                        ($_.connectionName -is [string] -and $identifierComparer.Equals($_.connectionName, $LookupValue)) -or
+                        ($_.contentSourceDisplayName -is [string] -and $identifierComparer.Equals($_.contentSourceDisplayName, $LookupValue))
                     }
                 )
             }
@@ -106,7 +111,9 @@
             if ($id -isnot [string] -or [string]::IsNullOrWhiteSpace($id)) {
                 throw 'The selected Copilot connector has no valid connection ID.'
             }
-            if ($LookupMode -eq 'ByName' -and @($connections | Where-Object { $_.connectionId -ieq $id }).Count -ne 1) {
+            if ($LookupMode -eq 'ByName' -and @($connections | Where-Object {
+                $_.connectionId -is [string] -and $identifierComparer.Equals($_.connectionId, $id)
+            }).Count -ne 1) {
                 throw 'The selected Copilot connector ID matched multiple connectors.'
             }
 
@@ -121,7 +128,8 @@
             )
 
             if ($null -eq $SettingsRecord -or $SettingsRecord -is [array] -or
-                $SettingsRecord.LogicalId -isnot [string] -or $SettingsRecord.LogicalId -ine 'all' -or $SettingsRecord.Payload -isnot [string]) {
+                $SettingsRecord.LogicalId -isnot [string] -or -not $identifierComparer.Equals($SettingsRecord.LogicalId, 'all') -or
+                $SettingsRecord.Payload -isnot [string]) {
                 throw 'Expected one Copilot connector gallery settings record for ALL with a JSON Payload.'
             }
 
@@ -148,7 +156,7 @@
                     [string]::IsNullOrWhiteSpace($entity['EntityType'].ToString())) {
                     throw 'The Copilot connector gallery contains an invalid entity.'
                 }
-                if ($entity['EntityType'].ToString() -ieq 'External') {
+                if ($identifierComparer.Equals($entity['EntityType'].ToString(), 'External')) {
                     if ($null -ne $external) {
                         throw 'The Copilot connector gallery contains multiple External entities.'
                     }
@@ -164,7 +172,7 @@
                     }
                 }
                 $excluded = $external['ExcludedContentSources']
-                $ids = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+                $ids = [System.Collections.Generic.HashSet[string]]::new($identifierComparer)
                 for ($index = 0; $null -ne $excluded -and $index -lt $excluded.Count; $index++) {
                     $source = $excluded[$index]
                     if ($source -isnot [System.Text.Json.Nodes.JsonObject] -or
@@ -176,7 +184,7 @@
                     if (-not $ids.Add($id)) {
                         throw 'The Copilot connector gallery contains duplicate exclusion IDs.'
                     }
-                    if ($id -ieq $TargetConnectionId) {
+                    if ($identifierComparer.Equals($id, $TargetConnectionId)) {
                         $targetIndex = $index
                     }
                 }
@@ -219,7 +227,7 @@
             )
 
             $connectionsResult = Get-M365AdminCopilotConnector -Name Connections -Force
-            return @($connectionsResult.connections | Where-Object { [string]$_.connectionId -ieq $TargetConnectionId }) | Select-Object -First 1
+            return Resolve-TargetConnector -ConnectionsPayload $connectionsResult -LookupValue $TargetConnectionId -LookupMode ById
         }
 
         if ($Force) {
@@ -241,7 +249,7 @@
         }
         if ($null -eq $updatedPayloadJson) {
             if ($PassThru) {
-                return Get-RefreshedConnectorRecord -TargetConnectionId ([string]$targetConnector.connectionId)
+                return Get-RefreshedConnectorRecord -TargetConnectionId $targetConnector.connectionId
             }
 
             return
@@ -255,14 +263,14 @@
         }
 
         $action = if ($Enabled) { 'Enable' } else { 'Disable' }
-        $targetLabel = '{0} ({1})' -f ([string]$targetConnector.connectionName), ([string]$targetConnector.connectionId)
+        $targetLabel = '{0} ({1})' -f ([string]$targetConnector.connectionName), $targetConnector.connectionId
         if ($PSCmdlet.ShouldProcess($targetLabel, "$action Copilot connector visibility")) {
             Assert-M365PortalConnectionGeneration -Generation $connectionGeneration
             $result = Invoke-M365AdminRestMethod -Path $path -Method Post -Body $writeBody -ErrorAction Stop
             Clear-M365Cache -TenantId (Get-M365PortalTenantId)
 
             if ($PassThru) {
-                return Get-RefreshedConnectorRecord -TargetConnectionId ([string]$targetConnector.connectionId)
+                return Get-RefreshedConnectorRecord -TargetConnectionId $targetConnector.connectionId
             }
 
             return $result

@@ -48,6 +48,30 @@
         $result.connections[1].VisibilityState | Should -Be 'On'
     }
 
+    It 'matches exclusion IDs ordinally while ignoring case' {
+        $script:connectionsPayload.connections[0].connectionId = 'abc'
+        $script:connectionsPayload.connections[1].connectionId = "a`u{00ad}bc"
+        $script:gallerySettingsPayload.Payload = '{"Entities":[{"EntityType":"External","ExcludedContentSources":[{"Id":"A\u00adBC"}]}]}'
+
+        $result = Get-M365AdminCopilotConnector -Name Connections
+
+        $result.connections[0].EnabledForUsers | Should -BeTrue
+        $result.connections[1].EnabledForUsers | Should -BeFalse
+    }
+
+    It 'does not coerce a numeric <Source> ID into a string match' -ForEach @(
+        @{ Source = 'connection'; Id = 123; Exclusions = '[{"Id":"123"}]' }
+        @{ Source = 'exclusion'; Id = '123'; Exclusions = '[{"Id":123}]' }
+    ) {
+        $script:connectionsPayload.connections[0].connectionId = $Id
+        $script:gallerySettingsPayload.Payload = '{"Entities":[{"EntityType":"External","ExcludedContentSources":' + $Exclusions + '}]}'
+
+        $result = Get-M365AdminCopilotConnector -Name Connections
+
+        $result.connections[0].EnabledForUsers | Should -BeNullOrEmpty
+        $result.connections[0].VisibilityState | Should -Be 'Unknown'
+    }
+
     It 'defaults connectors to enabled when the gallery settings payload has no external exclusions' {
         $script:gallerySettingsPayload = [pscustomobject]@{
             LogicalId = 'all'

@@ -183,6 +183,7 @@
 
     It 'rejects a gallery record with <Label> as its logical ID' -ForEach @(
         @{ Label = 'a different string'; LogicalId = 'other' }
+        @{ Label = 'a soft-hyphen lookalike'; LogicalId = "a`u{00ad}ll" }
         @{ Label = 'Boolean true'; LogicalId = $true }
         @{ Label = 'an array'; LogicalId = @('all') }
     ) {
@@ -196,11 +197,58 @@
         Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 0 -Exactly
     }
 
+    It 'rejects a non-string inventory ID selected by name' {
+        Mock -ModuleName M365Internals Invoke-M365AdminRestMethod { throw 'Unexpected write' }
+        $script:connectionsRawPayload.connections[0].connectionId = 123
+
+        { Set-M365AdminCopilotConnector -ConnectionName LSEG -Enabled $false -Confirm:$false } | Should -Throw '*valid connection ID*'
+
+        Should -Invoke Get-M365AdminCopilotConnector -ModuleName M365Internals -Times 1 -Exactly
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 0 -Exactly
+    }
+
     Context 'successful writes' {
         BeforeEach {
             Mock -ModuleName M365Internals Invoke-M365AdminRestMethod {
                 [pscustomobject]@{ Success = $true }
             }
+        }
+
+        It 'removes only abc when a soft-hyphen ID follows it in the exclusions' {
+            $script:connectionsRawPayload.connections[0].connectionId = 'abc'
+            $script:gallerySettingsRawPayload.Payload = '{"Entities":[{"EntityType":"External","ExcludedContentSources":[{"Id":"abc"},{"Id":"a\u00adbc","Name":"keep"}]}]}'
+
+            Set-M365AdminCopilotConnector -ConnectionId ABC -Enabled $true -Confirm:$false | Out-Null
+
+            Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly
+            Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
+                [System.Text.Json.Nodes.JsonNode]::DeepEquals(
+                    [System.Text.Json.Nodes.JsonNode]::Parse('{"Entities":[{"EntityType":"External","ExcludedContentSources":[{"Id":"a\u00adbc","Name":"keep"}]}]}'),
+                    [System.Text.Json.Nodes.JsonNode]::Parse($Body.Payload))
+            }
+        }
+
+        It 'distinguishes soft hyphens in <Mode> lookup, uniqueness, no-op and readback' -ForEach @(
+            @{ Mode = 'ID'; Lookup = @{ ConnectionId = 'ABC' } }
+            @{ Mode = 'name'; Lookup = @{ ConnectionName = 'ABC' } }
+        ) {
+            $similar = "a`u{00ad}bc"
+            $script:connectionsRawPayload.connections = @(
+                [pscustomobject]@{ connectionId = $similar; connectionName = $similar; contentSourceDisplayName = $similar }
+                [pscustomobject]@{ connectionId = 'abc'; connectionName = 'abc'; contentSourceDisplayName = 'abc' }
+            )
+            $script:gallerySettingsRawPayload.Payload = '{"Entities":[{"EntityType":"External","ExcludedContentSources":[{"Id":"a\u00adbc"}]}]}'
+            $script:refreshedConnections.connections = @(
+                [pscustomobject]@{ connectionId = $similar; EnabledForUsers = $false }
+                [pscustomobject]@{ connectionId = 'ABC'; EnabledForUsers = $true }
+            )
+
+            $result = Set-M365AdminCopilotConnector @Lookup -Enabled $true -PassThru -Confirm:$false
+
+            [string]::Equals($result.connectionId, 'ABC', [StringComparison]::Ordinal) | Should -BeTrue
+            $result.EnabledForUsers | Should -BeTrue
+            Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 0 -Exactly
+            Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 0 -Exactly
         }
 
         It 'posts the observed Search vertical settings payload when disabling a connector by id' {
