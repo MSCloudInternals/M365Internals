@@ -75,6 +75,19 @@
         Mock -ModuleName M365Internals Clear-M365Cache { }
     }
 
+    It 'previews disabling a connector without writing, clearing cache or reading back with PassThru' {
+        Mock -ModuleName M365Internals Invoke-M365AdminRestMethod { throw 'Unexpected write' }
+
+        $result = Set-M365AdminCopilotConnector -ConnectionId 'LSEGMCP01' -Enabled $false -PassThru -WhatIf -ErrorAction Stop
+
+        $result | Should -BeNullOrEmpty
+        Should -Invoke Get-M365AdminCopilotConnector -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $Name -eq 'Connections' -and $Raw }
+        Should -Invoke Get-M365AdminCopilotConnector -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $Name -eq 'GallerySettings' -and $Raw }
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 0 -Exactly
+        Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 0 -Exactly
+        Should -Invoke Get-M365AdminCopilotConnector -ModuleName M365Internals -Times 0 -Exactly -ParameterFilter { -not $Raw }
+    }
+
     Context 'successful writes' {
         BeforeEach {
             Mock -ModuleName M365Internals Invoke-M365AdminRestMethod {

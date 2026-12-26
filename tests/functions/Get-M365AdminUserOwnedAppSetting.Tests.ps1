@@ -34,6 +34,46 @@
         $result | Should -Be $true
     }
 
+    It 'projects Enabled (<Value>) for both StoreAccess and All' -ForEach @(
+        @{ Value = 'false'; Expected = $false }
+        @{ Value = 'TRUE'; Expected = $true }
+        @{ Value = $false; Expected = $false }
+        @{ Value = $null; Expected = $null }
+        @{ Value = ' false '; Expected = ' false ' }
+        @{ Value = 'unknown'; Expected = 'unknown' }
+        @{ Value = 0; Expected = 0 }
+        @{ Value = @('false'); Expected = @('false') }
+    ) {
+        Mock -ModuleName M365Internals Get-M365AdminPortalData {
+            [pscustomobject]@{ Enabled = $Value }
+        } -ParameterFilter { $Path -eq '/admin/api/settings/apps/store' }
+
+        $single = Get-M365AdminUserOwnedAppSetting -Name StoreAccess
+        $group = Get-M365AdminUserOwnedAppSetting -Name All
+
+        $expectedJson = ConvertTo-Json -InputObject $Expected -Compress
+        ConvertTo-Json -InputObject $single -Compress | Should -BeExactly $expectedJson
+        ConvertTo-Json -InputObject $group.StoreAccess -Compress | Should -BeExactly $expectedJson
+    }
+
+    It 'preserves the string and sibling fields in <Section> raw outputs' -ForEach @(
+        @{ Section = 'StoreAccess' }
+        @{ Section = 'All' }
+    ) {
+        Mock -ModuleName M365Internals Get-M365AdminPortalData {
+            [pscustomobject]@{ Enabled = 'false'; Source = 'policy' }
+        } -ParameterFilter { $Path -eq '/admin/api/settings/apps/store' }
+
+        $raw = Get-M365AdminUserOwnedAppSetting -Name $Section -Raw
+        $json = Get-M365AdminUserOwnedAppSetting -Name $Section -RawJson | ConvertFrom-Json
+        foreach ($payload in $raw, $json) {
+            $store = if ($Section -eq 'All') { $payload.StoreAccess } else { $payload }
+            $store.Enabled | Should -BeOfType ([string])
+            $store.Enabled | Should -BeExactly 'false'
+            $store.Source | Should -Be 'policy'
+        }
+    }
+
     It 'returns the unmodified StoreAccess payload when Raw is used' {
         $result = Get-M365AdminUserOwnedAppSetting -Name StoreAccess -Raw
 

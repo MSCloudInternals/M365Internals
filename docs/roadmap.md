@@ -1,5 +1,7 @@
 # M365Internals roadmap
 
+See the [December CRUD review and health plan](crud-review.md) for the current settings work and the checks to apply before adding a write operation.
+
 Use M365Internals to qualify improvements on the new Paseo hosts, then carry demonstrated improvements to PurviewInternals first and XDRInternals second. PowerShell **7.6+** is the support floor. Legacy 5.1 code may change or break. The compatibility matrix excludes 5.1, 7.2, and 7.4.
 
 ## Starting point
