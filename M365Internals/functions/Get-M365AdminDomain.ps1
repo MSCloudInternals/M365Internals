@@ -194,8 +194,13 @@
     )
 
     process {
+        $view = $PSCmdlet.ParameterSetName
+        if ($view -eq 'Summary' -and -not $Summary) {
+            $view = 'List'
+        }
+
         $escapedDomainName = if ($PSBoundParameters.ContainsKey('DomainName')) { [uri]::EscapeDataString($DomainName) } else { $null }
-        $path = switch ($PSCmdlet.ParameterSetName) {
+        $path = switch ($view) {
             'Summary' { '/admin/api/Domains/Summary' }
             'Verified' { '/admin/api/Domains/Verified' }
             'Customization' { '/admin/api/DomainList/Customization' }
@@ -218,9 +223,9 @@
             default { '/admin/api/Domains/List' }
         }
 
-        $cacheKey = 'M365AdminDomain:{0}:{1}' -f $PSCmdlet.ParameterSetName, ($path -replace '[^A-Za-z0-9:/?=&-]', '_')
+        $cacheKey = 'M365AdminDomain:{0}:{1}' -f $view, ($path -replace '[^A-Za-z0-9:/?=&-]', '_')
 
-        if ($PSCmdlet.ParameterSetName -eq 'Dependencies') {
+        if ($view -eq 'Dependencies') {
             try {
                 $rawResult = Get-M365AdminPortalData -Path $path -CacheKey $cacheKey -Force:$Force
             }
@@ -239,16 +244,16 @@
             return Resolve-M365AdminOutput -DefaultValue $result -RawValue $rawResult -Raw:$Raw -RawJson:$RawJson
         }
 
-        $rawResult = Get-M365AdminPortalData -Path $path -Method Get -CacheKey $cacheKey -Force:$Force -PreserveJsonArray:($PSCmdlet.ParameterSetName -eq 'Verified')
+        $rawResult = Get-M365AdminPortalData -Path $path -Method Get -CacheKey $cacheKey -Force:$Force -PreserveJsonArray:($view -eq 'Verified')
         $additionalProperties = @{}
-        if ($PSCmdlet.ParameterSetName -ne 'Summary') {
+        if ($view -ne 'Summary') {
             $additionalProperties.DomainName = $DomainName
         }
-        if ($PSCmdlet.ParameterSetName -eq 'Verified' -and $rawResult -is [array]) {
+        if ($view -eq 'Verified' -and $rawResult -is [array]) {
             $additionalProperties.Items = $rawResult
         }
 
-        $result = ConvertTo-M365AdminResult -InputObject $rawResult -TypeName ("M365Admin.Domain.{0}" -f $PSCmdlet.ParameterSetName) -Category 'Domains' -ItemName $PSCmdlet.ParameterSetName -Endpoint $path -AdditionalProperties $additionalProperties
+        $result = ConvertTo-M365AdminResult -InputObject $rawResult -TypeName ("M365Admin.Domain.{0}" -f $view) -Category 'Domains' -ItemName $view -Endpoint $path -AdditionalProperties $additionalProperties
         return Resolve-M365AdminOutput -DefaultValue $result -RawValue $rawResult -Raw:$Raw -RawJson:$RawJson
     }
 }

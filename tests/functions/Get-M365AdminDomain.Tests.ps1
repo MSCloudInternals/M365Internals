@@ -27,6 +27,28 @@
         }
     }
 
+    It 'uses the default List request, cache key and output when Summary is explicitly false' {
+        Mock -ModuleName M365Internals Get-M365AdminPortalData {
+            [pscustomobject]@{ RequestedPath = $Path }
+        }
+
+        $default = Get-M365AdminDomain
+        $result = Get-M365AdminDomain -Summary:$false
+        $result.Endpoint | Should -BeExactly '/admin/api/Domains/List'
+        $result.ItemName | Should -BeExactly 'List'
+        $result.PSObject.TypeNames | Should -Contain 'M365Admin.Domain.List'
+        $result.PSObject.Properties.Name | Should -Be $default.PSObject.Properties.Name
+        $result.RawData.RequestedPath | Should -BeExactly $default.RawData.RequestedPath
+
+        $raw = Get-M365AdminDomain -Summary:$false -Raw
+        $raw.PSObject.Properties.Name | Should -Be 'RequestedPath'
+        $raw.RequestedPath | Should -BeExactly $default.Endpoint
+        Get-M365AdminDomain -Summary:$false -RawJson | Should -BeExactly (Get-M365AdminDomain -RawJson)
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 5 -Exactly -ParameterFilter {
+            $Path -ceq '/admin/api/Domains/List' -and $CacheKey -ceq 'M365AdminDomain:List:/admin/api/Domains/List'
+        }
+    }
+
     It 'rejects domain-specific arguments for the tenant summary before reading' {
         Mock -ModuleName M365Internals Get-M365AdminPortalData {}
         { Get-M365AdminDomain -Summary -DomainName 'example.com' } | Should -Throw
