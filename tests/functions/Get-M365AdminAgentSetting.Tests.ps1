@@ -26,6 +26,45 @@
         Mock -ModuleName M365Internals Invoke-M365AdminRestMethod { @() }
     }
 
+    It 'projects <Variant> collections as arrays' -ForEach @(
+        @{ Variant = 'absent'; ExpectedCount = 0 }
+        @{ Variant = 'null'; Roles = $null; Members = $null; ExpectedCount = 0 }
+        @{ Variant = 'empty'; Roles = @(); Members = @(); ExpectedCount = 0 }
+        @{ Variant = 'scalar'; Roles = 'Role1'; Members = @{ id = 'a' }; ExpectedCount = 1 }
+        @{ Variant = 'singleton array'; Roles = @('Role1'); Members = @(@{ id = 'a' }); ExpectedCount = 1 }
+        @{ Variant = 'multiple'; Roles = @('Role1', 'Role2'); Members = @(@{ id = 'a' }, @{ id = 'b' }); ExpectedCount = 2 }
+    ) {
+        $settings = @{ allowOrgWideSharing = @{}; metaOSCopilotExtensibilitySettings = @{} }
+        if ($Variant -ne 'absent') {
+            $settings.adminRoles = $Roles
+            $settings.allowOrgWideSharing.members = $Members
+            $settings.metaOSCopilotExtensibilitySettings.members = $Members
+        }
+        $payload = @{ settings = $settings } | ConvertTo-Json -Depth 10 | ConvertFrom-Json
+        Mock -ModuleName M365Internals Get-M365AdminPortalData { $payload } -ParameterFilter {
+            $CacheKey -eq 'M365AdminAgentSetting:Settings'
+        }
+
+        $allowed = Get-M365AdminAgentSetting -Name AllowedAgentTypes
+        $shared = Get-M365AdminAgentSetting -Name Sharing
+        $user = Get-M365AdminAgentSetting -Name UserAccess
+        foreach ($items in ($allowed.RequiredAdminRoles, $shared.Members, $user.Members)) {
+            ($items -is [array]) | Should -BeTrue
+            $items.Count | Should -Be $ExpectedCount
+        }
+        for ($i = 0; $i -lt $ExpectedCount; $i++) {
+            $allowed.RequiredAdminRoles[$i] | Should -Be @('Role1', 'Role2')[$i]
+            $shared.Members[$i].id | Should -Be @('a', 'b')[$i]
+            $user.Members[$i].id | Should -Be @('a', 'b')[$i]
+        }
+        if ($Variant -eq 'null') {
+            $raw = Get-M365AdminAgentSetting -Name Sharing -RawJson | ConvertFrom-Json
+            ($null -eq $raw.settings.adminRoles) | Should -BeTrue
+            ($null -eq $raw.settings.allowOrgWideSharing.members) | Should -BeTrue
+            ($null -eq $raw.settings.metaOSCopilotExtensibilitySettings.members) | Should -BeTrue
+        }
+    }
+
     It 'wraps template endpoint failures with licensing or provisioning guidance' {
         $result = Get-M365AdminAgentSetting -Name Templates
 

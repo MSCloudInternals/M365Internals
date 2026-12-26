@@ -111,13 +111,21 @@
                 }
             }
 
-            $payload = $payloadText | ConvertFrom-Json -Depth 50
-            foreach ($entity in @($payload.Entities | Where-Object { $_.EntityType -eq 'External' })) {
-                foreach ($excludedSource in @($entity.ExcludedContentSources)) {
-                    $excludedId = [string]$excludedSource.Id
-                    if (-not [string]::IsNullOrWhiteSpace($excludedId)) {
-                        $null = $excludedConnectionIds.Add($excludedId)
+            $payload = $payloadText | ConvertFrom-Json -Depth 50 -DateKind String
+            foreach ($entity in $payload.Entities) {
+                if ($entity.EntityType -isnot [string] -or
+                    -not $excludedConnectionIds.Comparer.Equals($entity.EntityType, 'External')) {
+                    continue
+                }
+                foreach ($excludedSource in $entity.ExcludedContentSources) {
+                    $excludedId = $excludedSource.Id
+                    if ($excludedId -isnot [string] -or [string]::IsNullOrWhiteSpace($excludedId)) {
+                        return [pscustomobject]@{
+                            IsKnown               = $false
+                            ExcludedConnectionIds = $excludedConnectionIds
+                        }
                     }
+                    $null = $excludedConnectionIds.Add($excludedId)
                 }
             }
 
@@ -133,12 +141,13 @@
                 $ConnectionsPayload
             )
 
-            $result = $ConnectionsPayload | ConvertTo-Json -Depth 50 | ConvertFrom-Json -Depth 50
+            $result = $ConnectionsPayload | ConvertTo-Json -Depth 50 | ConvertFrom-Json -Depth 50 -DateKind String
             $gallerySettingsState = Get-ConnectorGallerySettingsState
 
             foreach ($connection in @($result.connections)) {
-                $enabledForUsers = if ($gallerySettingsState.IsKnown) {
-                    -not $gallerySettingsState.ExcludedConnectionIds.Contains([string]$connection.connectionId)
+                $enabledForUsers = if ($gallerySettingsState.IsKnown -and $connection.connectionId -is [string] -and
+                    -not [string]::IsNullOrWhiteSpace($connection.connectionId)) {
+                    -not $gallerySettingsState.ExcludedConnectionIds.Contains($connection.connectionId)
                 }
                 else {
                     $null

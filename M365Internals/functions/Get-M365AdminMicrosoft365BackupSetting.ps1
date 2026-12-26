@@ -49,16 +49,19 @@
     process {
         $backupHeaders = Get-M365PortalContextHeaders -Context EnhancedRestore
 
-        if ($Name -eq 'All') {
+        if ($Name -in @('All', 'AzureSubscriptionPermissions')) {
             $azureSubscriptions = Get-M365AdminPortalData -Path '/admin/api/syntexbilling/azureSubscriptions' -CacheKey 'M365AdminMicrosoft365BackupSetting:AzureSubscriptions' -Headers $backupHeaders -Force:$Force
-            $permissions = foreach ($subscription in @($azureSubscriptions.value)) {
+            $permissions = foreach ($subscription in $azureSubscriptions.value) {
+                if ([string]::IsNullOrWhiteSpace($subscription.subscriptionId)) { continue }
                 [pscustomobject]@{
                     SubscriptionId = $subscription.subscriptionId
                     DisplayName    = $subscription.displayName
                     Permissions    = Get-M365AdminPortalData -Path ("/admin/api/syntexbilling/azureSubscriptions/{0}/permissions" -f $subscription.subscriptionId) -CacheKey ("M365AdminMicrosoft365BackupSetting:AzureSubscriptionPermissions:{0}" -f $subscription.subscriptionId) -Headers $backupHeaders -Force:$Force
                 }
             }
+        }
 
+        if ($Name -eq 'All') {
             $rawResult = [ordered]@{
                 BillingFeature               = Get-M365AdminPortalData -Path "/_api/v2.1/billingFeatures('M365Backup')" -CacheKey 'M365AdminMicrosoft365BackupSetting:BillingFeature' -Headers $backupHeaders -Force:$Force
                 AzureSubscriptions           = $azureSubscriptions
@@ -72,7 +75,7 @@
                 AzureSubscriptions = ConvertTo-M365AdminResult -InputObject $rawResult.AzureSubscriptions -TypeName 'M365Admin.Microsoft365BackupSetting.AzureSubscriptions' -Category 'Microsoft 365 Backup' -ItemName 'AzureSubscriptions' -Endpoint '/admin/api/syntexbilling/azureSubscriptions'
                 AzureSubscriptionPermissions = ConvertTo-M365AdminResult -InputObject $rawResult.AzureSubscriptionPermissions -TypeName 'M365Admin.Microsoft365BackupSetting.AzureSubscriptionPermissions' -Category 'Microsoft 365 Backup' -ItemName 'AzureSubscriptionPermissions' -Endpoint '/admin/api/syntexbilling/azureSubscriptions/{subscriptionId}/permissions'
                 EnhancedRestoreFeature = ConvertTo-M365AdminResult -InputObject $rawResult.EnhancedRestoreFeature -TypeName 'M365Admin.Microsoft365BackupSetting.EnhancedRestoreFeature' -Category 'Microsoft 365 Backup' -ItemName 'EnhancedRestoreFeature' -Endpoint '/fd/enhancedRestorev2/v1/featureSetting'
-                EnhancedRestoreStatus = Get-M365AdminEnhancedRestoreStatus -Force:$Force
+                EnhancedRestoreStatus = ConvertTo-M365AdminEnhancedRestoreStatus -InputObject $rawResult.EnhancedRestoreStatus
             }
 
             $result = New-M365AdminResultBundle -TypeName 'M365Admin.Microsoft365BackupSetting' -Category 'Microsoft 365 Backup' -Items $items -RawData ([pscustomobject]$rawResult)
@@ -80,15 +83,6 @@
         }
 
         if ($Name -eq 'AzureSubscriptionPermissions') {
-            $azureSubscriptions = Get-M365AdminPortalData -Path '/admin/api/syntexbilling/azureSubscriptions' -CacheKey 'M365AdminMicrosoft365BackupSetting:AzureSubscriptions' -Headers $backupHeaders -Force:$Force
-            $permissions = foreach ($subscription in @($azureSubscriptions.value)) {
-                [pscustomobject]@{
-                    SubscriptionId = $subscription.subscriptionId
-                    DisplayName    = $subscription.displayName
-                    Permissions    = Get-M365AdminPortalData -Path ("/admin/api/syntexbilling/azureSubscriptions/{0}/permissions" -f $subscription.subscriptionId) -CacheKey ("M365AdminMicrosoft365BackupSetting:AzureSubscriptionPermissions:{0}" -f $subscription.subscriptionId) -Headers $backupHeaders -Force:$Force
-                }
-            }
-
             $result = ConvertTo-M365AdminResult -InputObject @($permissions) -TypeName 'M365Admin.Microsoft365BackupSetting.AzureSubscriptionPermissions' -Category 'Microsoft 365 Backup' -ItemName 'AzureSubscriptionPermissions' -Endpoint '/admin/api/syntexbilling/azureSubscriptions/{subscriptionId}/permissions'
             return Resolve-M365AdminOutput -DefaultValue $result -RawValue @($permissions) -Raw:$Raw -RawJson:$RawJson
         }

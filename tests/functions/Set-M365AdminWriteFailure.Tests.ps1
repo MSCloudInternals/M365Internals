@@ -94,3 +94,55 @@ InModuleScope M365Internals {
         }
     }
 }
+
+Describe 'Full-object settings writes' -ForEach @(
+    @{ Resource = 'AgentFrontierAccess'; Target = @{}; MethodName = 'Post'; Route = '/admin/api/settings/company/frontier/access'; Changes = @{ FrontierPolicy = 0 } }
+    @{ Resource = 'AppSetting'; Target = @{ Name = 'OfficeScripts' }; MethodName = 'Post'; Route = '/admin/api/settings/apps/officescripts'; Changes = @{ Enabled = $false } }
+    @{ Resource = 'CompanySetting'; Target = @{ Name = 'Theme' }; MethodName = 'Put'; Route = '/admin/api/Settings/company/theme/v2'; Changes = @{ Enabled = $false } }
+    @{ Resource = 'CopilotPinPolicy'; Target = @{}; MethodName = 'Post'; Route = '/admin/api/settings/company/copilotpolicy/pin'; Changes = @{ CopilotPinningPolicy = 0 } }
+    @{ Resource = 'Microsoft365GroupSetting'; Target = @{ Name = 'GuestUserPolicy' }; MethodName = 'Post'; Route = '/admin/api/Settings/security/guestUserPolicy'; Changes = @{ AllowGuestAccess = $false } }
+    @{ Resource = 'PeopleSetting'; Target = @{ Name = 'Pronouns' }; MethodName = 'Patch'; Route = '/fd/peopleadminservice/tenant-1234/settings/pronouns'; Changes = @{ isEnabledInOrganization = $false } }
+    @{ Resource = 'SecuritySetting'; Target = @{ Name = 'SecurityDefaults' }; MethodName = 'Patch'; Route = '/admin/api/identitysecurity/securitydefaults'; Changes = @{ isEnabled = $false } }
+) {
+    . "$PSScriptRoot/SettingsWriteConnection.ps1"
+
+    BeforeEach {
+        $setter = "Set-M365Admin$Resource"
+        $getter = "Get-M365Admin$Resource"
+        Mock -ModuleName M365Internals $getter { throw 'Unexpected readback' }
+        Mock -ModuleName M365Internals Clear-M365Cache {}
+        Mock -ModuleName M365Internals Get-M365AdminSettingsWriteBaseline {
+            [pscustomobject]@{ Existing = @('second', 'first'); Optional = 'clear me' }
+        }
+        Mock -ModuleName M365Internals Invoke-M365AdminRestMethod { [pscustomobject]@{ Success = $true } }
+    }
+
+    It 'returns the write result for <Resource> and preserves omitted fields' {
+        $expected = $Changes + @{ Existing = @('second', 'first'); Optional = $null }
+        $result = & $setter @Target -Settings ($Changes + @{ Optional = $null }) -Confirm:$false
+
+        $result.Success | Should -BeTrue
+        Should -Invoke Get-M365AdminSettingsWriteBaseline -ModuleName M365Internals -Times 1 -Exactly
+        Should -Invoke Get-M365AdminSettingsWriteBaseline -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $Path -ceq $Route }
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
+            $Path -ceq $Route -and $Method -eq $MethodName -and
+            [System.Text.Json.Nodes.JsonNode]::DeepEquals(
+                [System.Text.Json.Nodes.JsonNode]::Parse((ConvertTo-Json -InputObject $expected -Depth 10)),
+                [System.Text.Json.Nodes.JsonNode]::Parse((ConvertTo-Json -InputObject $Body -Depth 10)))
+        }
+        Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $TenantId -eq 'tenant-1234' }
+        Should -Invoke $getter -ModuleName M365Internals -Times 0 -Exactly
+    }
+
+    It 'stops before cache invalidation and readback when <Resource> fails' {
+        Mock -ModuleName M365Internals Invoke-M365AdminRestMethod { throw 'Synthetic write failure' }
+
+        { & $setter @Target -Settings $Changes -PassThru -Confirm:$false -ErrorAction SilentlyContinue } |
+            Should -Throw '*Synthetic write failure*'
+
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly
+        Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 0 -Exactly
+        Should -Invoke $getter -ModuleName M365Internals -Times 0 -Exactly
+    }
+}

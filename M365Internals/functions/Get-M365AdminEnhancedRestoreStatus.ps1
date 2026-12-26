@@ -85,18 +85,7 @@
             throw "Failed to retrieve M365 admin enhanced restore status: $(Get-M365SafeFailureDetail -ErrorRecord $_)"
         }
 
-        $responsesById = @{}
-        foreach ($response in @($result.responses)) {
-            $responsesById[$response.id] = $response
-        }
-
-        $summary = [pscustomobject]@{
-            SiteOffboardingCount = if ($responsesById['GetOffboardingSiteProtectionUnits'] -and $responsesById['GetOffboardingSiteProtectionUnits'].status -eq 200) { [int]$responsesById['GetOffboardingSiteProtectionUnits'].body } else { $null }
-            DriveOffboardingCount = if ($responsesById['GetOffboardingDriveProtectionUnits'] -and $responsesById['GetOffboardingDriveProtectionUnits'].status -eq 200) { [int]$responsesById['GetOffboardingDriveProtectionUnits'].body } else { $null }
-            MailboxOffboardingCount = if ($responsesById['GetOffboardingMailboxProtectionUnits'] -and $responsesById['GetOffboardingMailboxProtectionUnits'].status -eq 200) { [int]$responsesById['GetOffboardingMailboxProtectionUnits'].body } else { $null }
-            RawResponses = @($result.responses)
-        }
-        $summary = Add-M365TypeName -InputObject $summary -TypeName 'M365Admin.EnhancedRestoreStatus'
+        $summary = ConvertTo-M365AdminEnhancedRestoreStatus -InputObject $result
 
         if ((@($result.responses | Where-Object { $_.status -ge 400 })).Count -eq 0) {
             Set-M365Cache -CacheKey $summaryCacheKey -Value $summary -TTLMinutes 15 | Out-Null

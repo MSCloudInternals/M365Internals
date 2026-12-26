@@ -54,19 +54,7 @@
     )
 
     process {
-        if ($null -eq $InputObject) {
-            $result = [pscustomobject]@{
-                ItemName = $ItemName
-                Category = $Category
-                Endpoint = $Endpoint
-                RawData  = $null
-            }
-
-            $result = Add-M365TypeName -InputObject $result -TypeName 'M365Admin.GenericResult'
-            return Add-M365TypeName -InputObject $result -TypeName $TypeName
-        }
-
-        if ($InputObject.PSObject.TypeNames -contains 'M365Admin.UnavailableResult') {
+        if ($null -ne $InputObject -and $InputObject.PSObject.TypeNames -contains 'M365Admin.UnavailableResult') {
             return $InputObject
         }
 
@@ -75,7 +63,7 @@
             Category = $Category
         }
 
-        if (-not [string]::IsNullOrWhiteSpace($Endpoint)) {
+        if ($null -eq $InputObject -or -not [string]::IsNullOrWhiteSpace($Endpoint)) {
             $properties.Endpoint = $Endpoint
         }
 
@@ -87,19 +75,32 @@
             }
         }
 
-        $mergedPayload = $false
         $payloadEntries = @()
         if ($InputObject -is [System.Collections.IDictionary]) {
             $payloadEntries = @($InputObject.GetEnumerator())
-            $mergedPayload = $true
         }
-        else {
+        elseif ($null -ne $InputObject) {
+            # JSON scalars and arrays can also satisfy -is [pscustomobject].
+            $isScalar = $InputObject -is [string] -or $InputObject -is [ValueType]
+            $isCollection = -not $isScalar -and $InputObject -is [System.Collections.IEnumerable]
             $noteProperties = @($InputObject.PSObject.Properties | Where-Object MemberType -eq 'NoteProperty')
-            if (($InputObject -is [pscustomobject]) -or ($noteProperties.Count -gt 0)) {
+            if (-not $isScalar -and -not $isCollection -and ($InputObject -is [pscustomobject] -or $noteProperties.Count -gt 0)) {
                 $payloadEntries = @(foreach ($property in $InputObject.PSObject.Properties | Where-Object MemberType -in @('NoteProperty', 'Property')) {
                     [pscustomobject]@{ Key = $property.Name; Value = $property.Value }
                 })
-                $mergedPayload = $true
+            }
+            else {
+                $payloadEntries = @(
+                    foreach ($property in $noteProperties) {
+                        [pscustomobject]@{ Key = $property.Name; Value = $property.Value }
+                    }
+                    if ($isCollection) {
+                        [pscustomobject]@{ Key = 'Items'; Value = @($InputObject) }
+                    }
+                    else {
+                        [pscustomobject]@{ Key = 'Value'; Value = $InputObject }
+                    }
+                )
             }
         }
 
@@ -119,15 +120,6 @@
                 }
 
                 $properties[$propertyName] = $entry.Value
-            }
-        }
-
-        if (-not $mergedPayload) {
-            if (($InputObject -is [System.Collections.IEnumerable]) -and -not ($InputObject -is [string])) {
-                $properties.Items = @($InputObject)
-            }
-            else {
-                $properties.Value = $InputObject
             }
         }
 
