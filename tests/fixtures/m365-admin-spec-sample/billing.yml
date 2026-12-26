@@ -14,3 +14,15 @@ paths:
                 properties:
                   Plan:
                     type: string
+  /admin/api/sample/syntheticBillingFlag:
+    get:
+      summary: Synthetic read for the coverage shortlist
+      operationId: Sample.GetSyntheticBillingFlag
+      tags: [Billing]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: boolean

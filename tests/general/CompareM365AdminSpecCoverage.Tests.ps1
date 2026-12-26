@@ -75,14 +75,21 @@
         $rows['Billing.GetPermissions'].MappedCmdlets | Should -Be @('Get-M365AdminMicrosoft365BackupSetting')
     }
 
+    It 'maps the implemented billing model read to its public getter' {
+        $row = $rows['Billing.GetBillingModel']
+        $row.MatchedPathTemplate | Should -BeExactly '/admin/api/billing/BillingModel'
+        $row.CoverageStatus | Should -Be 'Implemented'
+        $row.MappedCmdlets | Should -Be @('Get-M365AdminBillingSetting')
+    }
+
     It 'limits the shortlist to concrete reads with a documented response' {
         foreach ($id in 'Sample.GetPending', 'Sample.StartJob', 'AppSettings.GetMicrosoftLoop') {
             $rows[$id].PendingSchema | Should -BeTrue
         }
         $rows['Sample.GetEmpty'].PendingSchema | Should -BeFalse
         $rows['Sample.GetEmpty'].HasResponseSchema | Should -BeFalse
-        $rows['Billing.GetBillingModel'].CoverageStatus | Should -Be 'MissingFromRegistryAndCode'
-        $comparison.HighConfidenceMissing.OperationId | Should -Be @('Billing.GetBillingModel')
+        $rows['Sample.GetSyntheticBillingFlag'].CoverageStatus | Should -Be 'MissingFromRegistryAndCode'
+        $comparison.HighConfidenceMissing.OperationId | Should -Be @('Sample.GetSyntheticBillingFlag')
     }
 
     It 'uses the actual method in a synthetic tree with grouped helpers and stale declarations' {
