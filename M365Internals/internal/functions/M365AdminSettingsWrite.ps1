@@ -1,4 +1,6 @@
-﻿function Get-M365AdminSettingsWriteContext {
+﻿$script:m365SettingsReadbackContext = $null
+
+function Get-M365AdminSettingsWriteContext {
     <#
     .SYNOPSIS
         Captures the portal identity before resolving tenant paths or reading settings.

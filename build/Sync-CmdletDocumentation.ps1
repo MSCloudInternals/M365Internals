@@ -15,7 +15,6 @@ $repoRoot = (Resolve-Path -Path $RepositoryRoot).Path
 $moduleRoot = Join-Path $repoRoot 'M365Internals'
 $functionsPath = Join-Path $moduleRoot 'functions'
 $internalFunctionsPath = Join-Path (Join-Path $moduleRoot 'internal') 'functions'
-$internalScriptsPath = Join-Path (Join-Path $moduleRoot 'internal') 'scripts'
 $rootReadmePath = Join-Path $repoRoot 'README.md'
 $moduleReadmePath = Join-Path $moduleRoot 'README.md'
 $manifestPath = Join-Path $moduleRoot 'M365Internals.psd1'
@@ -46,10 +45,6 @@ foreach ($file in Get-ChildItem -Path $internalFunctionsPath -Filter '*.ps1' -Re
 }
 
 foreach ($file in Get-ChildItem -Path (Join-Path $moduleRoot 'functions') -Filter '*.ps1' -Recurse) {
-    . $file.FullName
-}
-
-foreach ($file in Get-ChildItem -Path $internalScriptsPath -Filter '*.ps1' -Recurse) {
     . $file.FullName
 }
 

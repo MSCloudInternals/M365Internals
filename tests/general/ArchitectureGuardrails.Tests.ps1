@@ -51,8 +51,8 @@ Describe 'M365Internals architecture guardrails' {
     }
 
     It 'keeps internal scripts and top-level helpers within the existing baseline' {
-        # 47 internal function files and one initialization script. Count helpers even in shared files.
-        @($scripts | Where-Object Path -like 'internal/*').Count | Should -BeLessOrEqual 48
+        # Count internal scripts separately from the top-level helpers in shared files.
+        @($scripts | Where-Object Path -like 'internal/*').Count | Should -BeLessOrEqual 37
         $helpers = foreach ($file in $scripts | Where-Object Path -notlike 'functions/*.ps1') { $file.TopLevel }
         @($helpers).Count | Should -BeLessOrEqual 143
     }
