@@ -24,7 +24,6 @@ The module follows the same high-level structure as XDRInternals, adapted for Mi
 
 - `functions/` contains exported cmdlets such as `Connect-M365Portal`, the `Connect-M365PortalBy*` compatibility wrappers, the `Get-M365Admin*` family, and `Invoke-M365AdminRestMethod`
 - `internal/functions/` contains helper functions for cache management, session state, portal request handling, Graph proxy access, and software-passkey authentication
-- `internal/scripts/` contains support script space for future initialization or helper workflows
 - `M365Internals.psd1` is the module manifest
 - `M365Internals.psm1` loads the module content from the folder structure above
 - `M365Internals.Format.ps1xml` contains custom formatting definitions for module output types
