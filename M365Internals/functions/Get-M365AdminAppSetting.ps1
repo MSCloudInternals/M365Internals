@@ -92,7 +92,9 @@
             catch {
                 $fallbackNames = @('Dynamics365ConnectionGraph', 'Dynamics365SalesInsights', 'OfficeScripts', 'UserOwnedAppsAndServices')
                 $isUnavailableStatus = $_.Exception.Message -match '\b(?:HTTP (?:400|404) \(|400 \(Bad Request\)|404 \(Not Found\))'
-                if ($ResultName -in $fallbackNames -and $isUnavailableStatus) {
+                $isOptInNotFound = $ResultName -in 'Briefing', 'Microsoft365Groups' -and
+                    (Get-M365SafeFailureDetail -Message $_.Exception.Message) -match '^HTTP 404\b'
+                if ($isOptInNotFound -or ($ResultName -in $fallbackNames -and $isUnavailableStatus)) {
                     return New-M365AdminUnavailableResultFromError -Name $ResultName -Area 'app setting surface' -DefaultDescription 'This app setting endpoint currently does not return a usable payload in the current tenant.' -ErrorMessage $_.Exception.Message
                 }
 
