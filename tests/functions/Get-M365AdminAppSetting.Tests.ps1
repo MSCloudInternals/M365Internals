@@ -133,6 +133,36 @@
         $result.SuggestedAction | Should -Match 'license|provision'
     }
 
+    It 'returns the unavailable result in every output mode for <Name> on 404' -ForEach @(
+        @{ Name = 'Briefing'; ErrorMessage = 'Failed to retrieve M365 admin portal data for the requested endpoint. HTTP 404 (NotFound).' }
+        @{ Name = 'Microsoft365Groups'; ErrorMessage = 'Response status code does not indicate success: 404 (Not Found).' }
+    ) {
+        Mock -ModuleName M365Internals Get-M365AdminPortalData { throw $ErrorMessage }
+
+        $result = Get-M365AdminAppSetting -Name $Name
+        $raw = Get-M365AdminAppSetting -Name $Name -Raw
+        $json = Get-M365AdminAppSetting -Name $Name -RawJson | ConvertFrom-Json
+        $result.PSObject.TypeNames | Should -Contain 'M365Admin.UnavailableResult'
+        $raw.PSObject.TypeNames | Should -Contain 'M365Admin.UnavailableResult'
+        foreach ($payload in $result, $raw, $json) {
+            $payload.Name | Should -BeExactly $Name
+            $payload.HttpStatusCode | Should -Be 404
+            $payload.Reason | Should -Be 'ProvisioningOrLicensing'
+            $payload.DataBacked | Should -BeFalse
+        }
+    }
+
+    It 'propagates <ErrorMessage> for <Name>' -ForEach @(
+        @{ Name = 'Briefing'; ErrorMessage = 'HTTP 400 (BadRequest).' }
+        @{ Name = 'Microsoft365Groups'; ErrorMessage = 'Response status code does not indicate success: 400 (Bad Request).' }
+        @{ Name = 'Briefing'; ErrorMessage = 'HTTP 503 (ServiceUnavailable).' }
+        @{ Name = 'Microsoft365Groups'; ErrorMessage = 'The operation timed out or was canceled.' }
+    ) {
+        Mock -ModuleName M365Internals Get-M365AdminPortalData { throw $ErrorMessage }
+
+        { Get-M365AdminAppSetting -Name $Name } | Should -Throw -ExpectedMessage $ErrorMessage
+    }
+
     It 'keeps grouped app settings readable when user-owned apps are unavailable' {
         Mock -ModuleName M365Internals Get-M365AdminPortalData {
             if ($CacheKey -eq 'M365AdminAppSetting:UserOwnedAppsAndServices') {

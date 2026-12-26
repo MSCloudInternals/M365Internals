@@ -41,11 +41,44 @@ Get-M365AdminAppSetting -Name Briefing
 
 The health command groups the seven [Message Center and Service Health reads](https://github.com/nathanmcnulty/nodoc/blob/fe8abf6/specifications/nodoc-m365-admin/specification/health.yml). Use `Get-Help Get-M365AdminHealth -Full` for the other views. Only the messages and active change management views accept paging. Reporting also includes the two OneDrive inactive usage views. Briefing and Microsoft365Groups require explicit selection to keep existing bulk reads stable.
 
+## Settings observed on 2026-12-26
+
+These observations cover one lab tenant. Reads used the signed-in admin center. For each save test, the browser tab went offline, a request handler blocked all requests, and a harmless test request confirmed the block before any form interaction. The observations below describe attempted requests. No save reached the service, so acknowledgement, persistence and rollback remain unverified.
+
+### New dashboard
+
+`Get-M365AdminUserSetting -Name CommonDvPreferences` corresponds to `GET /admin/api/users/getcommondvpreferences` (200). The response contained `CommonDashboardViewPreferences` and a null `CurrentViewInfo`. Switching **New dashboard** attempted `POST /admin/api/users/savecommondvpreferences` with the eight fields of the nested preferences object at the root. The request omitted both wrapper keys.
+
+| Observed JSON type | Fields | Comparison with the fresh read |
+| --- | --- | --- |
+| String | `ViewToShow` | Changed |
+| Boolean | `HasPreviouslyOptedOutOfBigMac` | Changed |
+| Boolean | `ShowDashboardSwitcherTeachingBubble`, `DismissDynamicCommandBarTeachingBubble`, `ShouldShowDashboardHeaderTeachingBubble` | Preserved |
+| Array | `EligibleDashboards` | Preserved |
+| Null | `DismissProductFeedbackTopActions`, `DismissDashboardHeaderTeachingBubble` | Preserved |
+
+The nulls describe this sample only. The [getter test](../tests/functions/Get-M365AdminUserSetting.Tests.ps1) uses synthetic values. The separate `GET /admin/api/admindashboard/preferences` (200) returned counters and dismissal flags. Keep those fields out of this save.
+
+### Microsoft 365 Groups
+
+Both guest checkboxes were exercised separately. Each Save attempted two requests.
+
+- The `o365guestuser` POST included `AllowGuestAccess` and `AllowGuestsAsMembers` as booleans, consistent with the existing `GuestAccess` setting. The captures establish the field set only.
+- The `OwnerlessGroupPolicy` PATCH included `isEnabled` (boolean), `notificationDurationInWeeks` and `maxMembersToNotify` (numbers), `enabledGroupIds` (array), `emailInfo` and `targetOwners` (objects), and `policyWebUrl` (string). The policy read returned 404. A guest setting change must not implicitly create or update that policy.
+
+The panel read both `o365guestuser` and `guestUserPolicy` successfully. Neither checkbox established a write to `guestUserPolicy` or `/admin/api/settings/apps/m365groups`.
+
+### Briefing and Digest email
+
+The Services list and Cortana panel exposed no separate Briefing control. **Digest email** in Viva Insights attempted `POST /admin/api/services/apps/vivainsights`. The `value` object contained four booleans named `IsDashboardOptedOut`, `IsEmailOptedOut`, `IsAddInOptedOut` and `IsScheduleSendOptedOut`. The GET returned additional fields. Treat this as a separate service from Briefing.
+
+Direct GETs to `/admin/api/settings/apps/briefing` and `/admin/api/settings/apps/m365groups` returned 404. For these two explicit selections, `Get-M365AdminAppSetting` reports a 404 as `M365Admin.UnavailableResult`. The status alone cannot establish the cause or availability in other tenants. Other errors propagate.
+
 ## Write decisions
 
 | Candidate | Evidence and next decision |
 | --- | --- |
-| [Common DV preferences](https://github.com/nathanmcnulty/nodoc/blob/fe8abf6/specifications/nodoc-m365-admin/specification/users_groups.yml#L665) | The getter returns dashboard and teaching-bubble state. Establish whether save takes the complete envelope, a nested object or a delta. A successful read of AdminDashboardPreferences does not establish the save contract. |
+| [Common DV preferences](https://github.com/nathanmcnulty/nodoc/blob/fe8abf6/specifications/nodoc-m365-admin/specification/users_groups.yml#L665) | The blocked save used the nested object. Verify the two changed fields in both directions and confirm acknowledgement, persisted readback and restoration before adding a setter. |
 | [Groups and Briefing](https://github.com/nathanmcnulty/nodoc/blob/fe8abf6/specifications/nodoc-m365-admin/specification/app_settings.yml#L736) | The specification describes merged objects without identifying writable fields. Both names remain outside the app setter. Groups guest policy uses a separate resource. |
 | [Message Center activity](https://github.com/nathanmcnulty/nodoc/blob/fe8abf6/specifications/nodoc-m365-admin/specification/health.yml#L99) | The PUT request and response are pending. A message list provides no evidence of which activities can be saved. |
 | [Recommendation view](https://github.com/nathanmcnulty/nodoc/blob/fe8abf6/specifications/nodoc-m365-admin/specification/miscellaneous.yml#L870) and [SAC provisioning](https://github.com/nathanmcnulty/nodoc/blob/fe8abf6/specifications/nodoc-m365-admin/specification/tenant.yml#L358) | Neither action defines a reversible settings update. Keep these out of the recommendation and eligibility getters. |
