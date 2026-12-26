@@ -42,6 +42,7 @@
         Returns the selected company settings payload.
     #>
     [CmdletBinding()]
+    [OutputType([object], [string])]
     param (
         [Parameter()]
         [ValidateSet('All', 'CustomThemes', 'CustomTilesForApps', 'DataLocation', 'HelpDesk', 'HelpDeskInformation', 'KeyboardShortcuts', 'OrganizationInformation', 'Profile', 'ReleasePreferences', 'ReleaseTrack', 'SendEmailNotificationsFromYourDomain', 'SendFromAddress', 'SharePointInternalTenantSettings', 'SharePointSiteCreationSources', 'SupportIntegration', 'Theme', 'Tile')]
@@ -70,23 +71,6 @@
             'DataLocation',
             'KeyboardShortcuts'
         )
-
-        function Get-CompanySettingResult {
-            param (
-                [Parameter(Mandatory)]
-                [string]$ResultName,
-
-                [Parameter(Mandatory)]
-                [string]$Path
-            )
-
-            $result = Get-M365AdminPortalData -Path $Path -CacheKey "M365AdminCompanySetting:$ResultName" -Force:$forceRequested
-            if ($null -ne $result) {
-                return $result
-            }
-
-            return New-M365AdminUnavailableResult -Name $ResultName -Description 'The portal did not return a settings payload for this company setting in the current tenant.' -Reason 'TenantSpecific'
-        }
 
         function Resolve-CompanySettingCanonicalName {
             param (
@@ -161,7 +145,12 @@
                 $path += '?$select=DefaultSharingLinkType,DefaultLinkPermission,MajorVersionLimit,ExpireVersionsAfterDays'
             }
 
-            $rawResult = Get-CompanySettingResult -ResultName $canonicalName -Path $path
+            $sectionParams = @{
+                CacheKeyPrefix         = 'M365AdminCompanySetting'
+                UnavailableDescription = 'The portal did not return a settings payload for this company setting in the current tenant.'
+                Force                  = $forceRequested
+            }
+            $rawResult = Get-M365AdminSettingSection -Name $canonicalName -Path $path @sectionParams
             $defaultResult = ConvertTo-M365AdminResult -InputObject $rawResult -TypeName ("M365Admin.CompanySetting.{0}" -f $canonicalName) -Category 'Company settings' -ItemName $canonicalName -Endpoint $path
 
             return [pscustomobject]@{

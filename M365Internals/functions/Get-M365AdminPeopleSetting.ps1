@@ -29,6 +29,7 @@
         Returns the selected People settings payload.
     #>
     [CmdletBinding()]
+    [OutputType([object], [string])]
     param (
         [Parameter()]
         [ValidateSet('ConnectorProperties', 'NamePronunciation', 'PersonInfoOnProfileCards', 'ProfileCardProperties', 'Pronouns')]
@@ -46,29 +47,16 @@
 
     process {
         $tenantId = Get-M365PortalTenantId
-        $bypassCache = $Force.IsPresent
-
-        function Get-PeopleSettingResult {
-            param (
-                [Parameter(Mandatory)]
-                [string]$ResultName,
-
-                [Parameter(Mandatory)]
-                [string]$Path
-            )
-
-            $result = Get-M365AdminPortalData -Path $Path -CacheKey "M365AdminPeopleSetting:$ResultName" -Force:$bypassCache
-            if ($null -ne $result) {
-                return $result
-            }
-
-            return New-M365AdminUnavailableResult -Name $ResultName -Description 'The People settings endpoint returned no data for this setting in the current tenant.' -Reason 'TenantSpecific'
+        $sectionParams = @{
+            CacheKeyPrefix         = 'M365AdminPeopleSetting'
+            UnavailableDescription = 'The People settings endpoint returned no data for this setting in the current tenant.'
+            Force                  = $Force.IsPresent
         }
 
         switch ($Name) {
             'PersonInfoOnProfileCards' {
-                $profileCardProperties = Get-PeopleSettingResult -ResultName 'ProfileCardProperties' -Path ("/fd/peopleadminservice/{0}/profilecard/properties" -f $tenantId)
-                $connectorProperties = Get-PeopleSettingResult -ResultName 'ConnectorProperties' -Path ("/fd/peopleadminservice/{0}/connectorProperties" -f $tenantId)
+                $profileCardProperties = Get-M365AdminSettingSection -Name 'ProfileCardProperties' -Path ("/fd/peopleadminservice/{0}/profilecard/properties" -f $tenantId) @sectionParams
+                $connectorProperties = Get-M365AdminSettingSection -Name 'ConnectorProperties' -Path ("/fd/peopleadminservice/{0}/connectorProperties" -f $tenantId) @sectionParams
 
                 $result = [pscustomobject]@{
                     ProfileCardProperties = $profileCardProperties
@@ -92,7 +80,7 @@
             }
         }
 
-        $result = Get-PeopleSettingResult -ResultName $Name -Path $path
+        $result = Get-M365AdminSettingSection -Name $Name -Path $path @sectionParams
         return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
     }
 }

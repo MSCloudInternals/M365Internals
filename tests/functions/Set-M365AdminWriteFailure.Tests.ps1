@@ -135,6 +135,57 @@ Describe 'Full-object settings writes' -ForEach @(
         Should -Invoke $getter -ModuleName M365Internals -Times 0 -Exactly
     }
 
+    It 'returns the forced <Resource> readback as a single array even when the write has no content' {
+        Mock -ModuleName M365Internals Invoke-M365AdminRestMethod { $null }
+        Mock -ModuleName M365Internals $getter { ,@('first', 'second') }
+
+        $output = @(& $setter @Target -Settings $Changes -PassThru -Confirm:$false)
+
+        $output.Count | Should -Be 1
+        $output[0] | Should -Be @('first', 'second')
+        Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $TenantId -eq 'tenant-1234' }
+        Should -Invoke $getter -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
+            $Force -and (-not $Target.ContainsKey('Name') -or $Name -ceq $Target.Name)
+        }
+    }
+
+    It 'preserves a singleton <Resource> write array after reconnect with PassThru set to <ReadAfterWrite>' -ForEach @(
+        @{ ReadAfterWrite = $false }
+        @{ ReadAfterWrite = $true }
+    ) {
+        Mock -ModuleName M365Internals Invoke-M365AdminRestMethod {
+            InModuleScope M365Internals { $script:m365PortalConnectionGeneration = [guid]::NewGuid() }
+            ,@('confirmed')
+        }
+
+        $output = @(& $setter @Target -Settings $Changes -PassThru:$ReadAfterWrite -Confirm:$false)
+
+        $output.Count | Should -Be 1
+        ($output[0] -is [array]) | Should -BeTrue
+        $output[0] | Should -Be @('confirmed')
+        Should -Invoke $getter -ModuleName M365Internals -Times 0 -Exactly
+    }
+
+    It 'emits no pipeline objects for a null <Resource> write response' {
+        Mock -ModuleName M365Internals Invoke-M365AdminRestMethod { $null }
+
+        $output = @(& $setter @Target -Settings $Changes -Confirm:$false)
+
+        $output.Count | Should -Be 0
+        Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 1 -Exactly
+        Should -Invoke $getter -ModuleName M365Internals -Times 0 -Exactly
+    }
+
+    It 'propagates a <Resource> readback failure after clearing the cache without retrying the write' {
+        Mock -ModuleName M365Internals $getter { throw 'Synthetic readback failure' }
+
+        { & $setter @Target -Settings $Changes -PassThru -Confirm:$false } |
+            Should -Throw '*Synthetic readback failure*'
+
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly
+        Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $TenantId -eq 'tenant-1234' }
+    }
+
     It 'stops before cache invalidation and readback when <Resource> fails' {
         Mock -ModuleName M365Internals Invoke-M365AdminRestMethod { throw 'Synthetic write failure' }
 

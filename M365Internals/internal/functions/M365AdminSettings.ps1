@@ -1,5 +1,80 @@
 ﻿$script:m365SettingsReadbackContext = $null
 
+function Get-M365AdminSettingSection {
+    <#
+    .SYNOPSIS
+        Reads one settings section from the admin portal.
+
+    .DESCRIPTION
+        Uses the getter's cache prefix and section name to read the selected path.
+        Returns a tenant-specific unavailable result only when the read yields null.
+        Portal errors propagate to the caller.
+
+    .PARAMETER Name
+        Section name used in the cache key and unavailable result.
+
+    .PARAMETER Path
+        Portal-relative endpoint selected by the getter.
+
+    .PARAMETER CacheKeyPrefix
+        Getter-specific prefix placed before the colon and section name.
+
+    .PARAMETER UnavailableDescription
+        Description to return when the portal supplies no payload.
+
+    .PARAMETER Headers
+        Optional context headers for the selected endpoint.
+
+    .PARAMETER Force
+        Bypasses the cached response for this section.
+
+    .EXAMPLE
+        Get-M365AdminSettingSection -Name Profile -Path '/admin/api/Settings/company/profile' -CacheKeyPrefix M365AdminCompanySetting -UnavailableDescription 'No company profile was returned.'
+
+        Reads the company profile using the M365AdminCompanySetting:Profile cache key.
+
+    .OUTPUTS
+        System.Object
+        The portal payload or an M365Admin.UnavailableResult for a null response.
+    #>
+    [CmdletBinding()]
+    [OutputType([object])]
+    param (
+        [Parameter(Mandatory)]
+        [string]$Name,
+
+        [Parameter(Mandatory)]
+        [string]$Path,
+
+        [Parameter(Mandatory)]
+        [string]$CacheKeyPrefix,
+
+        [Parameter(Mandatory)]
+        [string]$UnavailableDescription,
+
+        [Parameter()]
+        [hashtable]$Headers,
+
+        [Parameter()]
+        [switch]$Force
+    )
+
+    $request = @{
+        CacheKey = "${CacheKeyPrefix}:$Name"
+        Force    = $Force
+    }
+    if ($PSBoundParameters.ContainsKey('Headers')) {
+        $request.Headers = $Headers
+    }
+
+    $result = Get-M365AdminPortalData -Path $Path @request
+    if ($null -ne $result) {
+        return $result
+    }
+
+    return New-M365AdminUnavailableResult -Name $Name -Description $UnavailableDescription -Reason 'TenantSpecific'
+}
+
 function Get-M365AdminSettingsWriteContext {
     <#
     .SYNOPSIS
@@ -324,5 +399,83 @@ function Get-M365AdminAppSettingPath {
             'VivaLearning' { '/admin/api/settings/apps/learning' }
             'Whiteboard' { '/admin/api/settings/apps/whiteboard' }
         }
+    }
+}
+
+function Invoke-M365AdminSettingsWrite {
+    <#
+    .SYNOPSIS
+        Writes a merged settings document after the public setter confirms the change.
+
+    .DESCRIPTION
+        Verifies the connection captured before the baseline read and submits the document
+        using that connection. A failed write stops processing. After a successful write,
+        clears the original tenant's cache before any requested readback.
+
+    .PARAMETER Path
+        Portal-relative path used for the write and the readback connection check.
+
+    .PARAMETER Method
+        HTTP method selected by the setter for this endpoint.
+
+    .PARAMETER Body
+        Complete settings document prepared from the validated baseline and requested changes.
+
+    .PARAMETER ExpectedConnection
+        Connection generation and tenant identifier captured before reading the baseline.
+
+    .PARAMETER PassThru
+        Returns refreshed settings when the original connection can be verified.
+        If verification skips readback, returns the write response instead.
+
+    .PARAMETER Readback
+        Script block that calls the corresponding getter with Force to bypass the cache.
+
+    .EXAMPLE
+        Invoke-M365AdminSettingsWrite -Path $path -Method Post -Body $body -ExpectedConnection $writeContext -PassThru -Readback {
+            Get-M365AdminCopilotPinPolicy -Force
+        }
+
+        Submits a confirmed pin policy update and requests the refreshed policy.
+
+    .INPUTS
+        None
+
+    .OUTPUTS
+        System.Object
+        Returns the write response or the requested readback output. An array response
+        remains a single pipeline object. A null write response produces no write output.
+    #>
+    [CmdletBinding()]
+    param (
+        [Parameter(Mandatory)]
+        [string]$Path,
+
+        [Parameter(Mandatory)]
+        [ValidateSet('Post', 'Put', 'Patch')]
+        [string]$Method,
+
+        [Parameter(Mandatory)]
+        $Body,
+
+        [Parameter(Mandatory)]
+        [hashtable]$ExpectedConnection,
+
+        [switch]$PassThru,
+
+        [Parameter(Mandatory)]
+        [scriptblock]$Readback
+    )
+
+    Assert-M365PortalConnectionGeneration @ExpectedConnection
+    $result = Invoke-M365AdminRestMethod -Path $Path -Method $Method -Body $Body -ExpectedConnection $ExpectedConnection -ErrorAction Stop
+    Clear-M365Cache -TenantId $ExpectedConnection.TenantId
+
+    if ($PassThru) {
+        return Invoke-M365AdminSettingsReadback -ExpectedConnection $ExpectedConnection -RequestPath $Path -WriteResult $result -Readback $Readback
+    }
+
+    if ($null -ne $result) {
+        $PSCmdlet.WriteObject($result, $false)
     }
 }

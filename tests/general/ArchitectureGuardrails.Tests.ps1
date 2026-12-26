@@ -44,6 +44,44 @@ Describe 'M365Internals architecture guardrails' {
             }
         }
 
+        function Get-UnwrappedExpression ([ExpressionAst]$Expression) {
+            while ($Expression -is [ParenExpressionAst]) {
+                $Expression = $Expression.Pipeline.GetPureExpression()
+            }
+            return $Expression
+        }
+
+        function Find-BooleanPropertyCast ($File) {
+            $conversions = $File.Ast.FindAll({
+                param($node)
+                $node -is [ConvertExpressionAst] -or
+                    ($node -is [BinaryExpressionAst] -and $node.Operator -eq [TokenKind]::As)
+            }, $true)
+
+            foreach ($conversion in $conversions) {
+                if ($conversion -is [ConvertExpressionAst]) {
+                    $target = $conversion.Type.TypeName.FullName
+                    $value = $conversion.Child
+                }
+                else {
+                    $type = Get-UnwrappedExpression $conversion.Right
+                    # Inspect only literal targets. Never evaluate a computed type expression.
+                    if ($type -is [TypeExpressionAst]) { $target = $type.TypeName.FullName }
+                    elseif ($type -is [StringConstantExpressionAst]) { $target = $type.Value.Trim() }
+                    else { continue }
+                    $value = $conversion.Left
+                }
+
+                if ($target -match '^(?:System\.)?Nullable\[\s*(.+?)\s*\]$') { $target = $Matches[1] }
+                if ($target -notin 'bool', 'boolean', 'System.Boolean') { continue }
+                $operand = Get-UnwrappedExpression $value
+                # Method calls also derive from MemberExpressionAst.
+                if ($operand -is [MemberExpressionAst] -and $operand -isnot [InvokeMemberExpressionAst]) {
+                    '{0}:{1} {2}' -f $File.Path, $conversion.Extent.StartLineNumber, $conversion.Extent.Text
+                }
+            }
+        }
+
         $root = (Get-Item -LiteralPath (Join-Path $PSScriptRoot '../../M365Internals')).FullName
         $scripts = @(Get-ScriptInventory $root)
         $public = @($scripts | Where-Object Path -like 'functions/*.ps1')
@@ -54,7 +92,8 @@ Describe 'M365Internals architecture guardrails' {
         # Count internal scripts separately from the top-level helpers in shared files.
         @($scripts | Where-Object Path -like 'internal/*').Count | Should -BeLessOrEqual 28
         $helpers = foreach ($file in $scripts | Where-Object Path -notlike 'functions/*.ps1') { $file.TopLevel }
-        @($helpers).Count | Should -BeLessOrEqual 144
+        # Two shared helpers replace three nested functions and seven repeated setter lifecycles.
+        @($helpers).Count | Should -BeLessOrEqual 146
     }
 
     It 'keeps top-level helper names unique and out of the manifest exports' {
@@ -88,7 +127,59 @@ Describe 'M365Internals architecture guardrails' {
         Compare-Object $expected $actual -CaseSensitive | Should -BeNullOrEmpty
     }
 
+    It 'avoids Boolean casts of public cmdlet properties' {
+        $issues = foreach ($file in $public) { Find-BooleanPropertyCast $file }
+        $issues | Should -BeNullOrEmpty -Because 'a nonempty string such as "false" casts to true'
+    }
+
     Context 'Synthetic AST controls' {
+        It 'reports the location of <Expression> inside a public function' -ForEach @(
+            @{ Expression = '[bool]$response.Enabled' }
+            @{ Expression = '[Nullable[bool]]$response.Settings.Enabled' }
+            @{ Expression = '[System.Boolean](($response.Enabled))' }
+            @{ Expression = '[nullable[bool]]($response.Enabled)' }
+            @{ Expression = '$response.Enabled -as [bool]' }
+            @{ Expression = '($response.Enabled) -as [boolean]' }
+            @{ Expression = '(($response.Enabled)) -as ([System.Nullable[System.Boolean]])' }
+            @{ Expression = '$response.Enabled -as ''bool''' }
+            @{ Expression = '($response.Enabled) -as ''System.Boolean''' }
+            @{ Expression = '$response.Enabled -as ''Nullable[bool]''' }
+            @{ Expression = '$response.Enabled -as "Boolean"' }
+        ) {
+            $source = "function Get-Example {`n    $Expression`n}"
+            $parseErrors = $null
+            $ast = [Parser]::ParseInput($source, [ref]$null, [ref]$parseErrors)
+            $parseErrors | Should -BeNullOrEmpty
+            Find-BooleanPropertyCast @{ Ast = $ast; Path = 'example.ps1' } | Should -BeExactly "example.ps1:2 $Expression"
+        }
+
+        It 'allows typed parameters, flags, type tests and comparisons' {
+            $source = @'
+function Get-Example {
+    param([bool]$Enabled, [nullable[bool]]$Override, [switch]$Force)
+    # [bool]$response.Enabled
+    '$response.Enabled -as [bool]'
+    $guardConnection = [bool]$ExpectedConnection
+    [bool]$Force
+    $Override -as [bool]
+    $response.Enabled -is [bool]
+    $response.Enabled -isnot [nullable[bool]]
+    [bool]($response.Enabled -eq 'true')
+    [bool]$response.ContainsKey('Enabled')
+    ($response.Enabled.Equals('true')) -as 'bool'
+    $response.Enabled -as [string]
+    $response.Enabled -as 'Nullable[int]'
+    $response.Enabled -as $targetType
+    $response.Enabled -as "System.$typeName"
+    [string]$response.Enabled
+}
+'@
+            $parseErrors = $null
+            $ast = [Parser]::ParseInput($source, [ref]$null, [ref]$parseErrors)
+            $parseErrors | Should -BeNullOrEmpty
+            Find-BooleanPropertyCast @{ Ast = $ast; Path = 'example.ps1' } | Should -BeNullOrEmpty
+        }
+
         It 'counts top-level helpers recursively and checks nested verbs separately' {
             $folder = New-Item -ItemType Directory -Path (Join-Path $TestDrive 'internal/functions/deep')
             Set-Content -LiteralPath (Join-Path $folder.FullName 'Get-Example.ps1') -Value @'

@@ -83,18 +83,8 @@
         $mergedKeys = @($Settings.Keys | Sort-Object) -join ', '
 
         if ($PSCmdlet.ShouldProcess("Company setting '$Name'", "$method $path (merge keys: $mergedKeys)")) {
-            Assert-M365PortalConnectionGeneration @writeContext
-            $result = Invoke-M365AdminRestMethod -Path $path -Method $method -Body $body -ExpectedConnection $writeContext -ErrorAction Stop
-            Clear-M365Cache -TenantId $writeContext.TenantId
-
-            if ($PassThru) {
-                return Invoke-M365AdminSettingsReadback -ExpectedConnection $writeContext -RequestPath $path -WriteResult $result -Readback {
-                    Get-M365AdminCompanySetting -Name $Name -Force
-                }
-            }
-
-            if ($null -ne $result) {
-                $PSCmdlet.WriteObject($result, $false)
+            Invoke-M365AdminSettingsWrite -Path $path -Method $method -Body $body -ExpectedConnection $writeContext -PassThru:$PassThru -Readback {
+                Get-M365AdminCompanySetting -Name $Name -Force
             }
         }
     }

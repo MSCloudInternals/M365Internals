@@ -29,6 +29,7 @@
         Returns the selected Viva payload.
     #>
     [CmdletBinding()]
+    [OutputType([object], [string])]
     param (
         [Parameter()]
         [ValidateSet('AccountSkus', 'All', 'GlintClient', 'Modules', 'Roles')]
@@ -45,31 +46,17 @@
     )
 
     process {
-        function Get-VivaSettingResult {
-            param (
-                [Parameter(Mandatory)]
-                [string]$ResultName,
-
-                [Parameter(Mandatory)]
-                [string]$Path,
-
-                [Parameter()]
-                [hashtable]$ResultHeaders
-            )
-
-            $result = Get-M365AdminPortalData -Path $Path -CacheKey "M365AdminVivaSetting:$ResultName" -Headers $ResultHeaders -Force:$Force
-            if ($null -ne $result) {
-                return $result
-            }
-
-            return New-M365AdminUnavailableResult -Name $ResultName -Description 'The Viva endpoint returned no data for this setting in the current tenant.' -Reason 'TenantSpecific'
+        $sectionParams = @{
+            CacheKeyPrefix         = 'M365AdminVivaSetting'
+            UnavailableDescription = 'The Viva endpoint returned no data for this setting in the current tenant.'
+            Force                  = $Force
         }
 
         if ($Name -eq 'All') {
             $result = [pscustomobject]@{
-                Modules     = Get-VivaSettingResult -ResultName 'Modules' -Path '/admin/api/viva/modules' -ResultHeaders (Get-M365PortalContextHeaders -Context Viva)
-                Roles       = Get-VivaSettingResult -ResultName 'Roles' -Path '/admin/api/viva/roles' -ResultHeaders (Get-M365PortalContextHeaders -Context Viva)
-                GlintClient = Get-VivaSettingResult -ResultName 'GlintClient' -Path '/admin/api/viva/glint/lookupClient' -ResultHeaders (Get-M365PortalContextHeaders -Context Viva)
+                Modules     = Get-M365AdminSettingSection -Name 'Modules' -Path '/admin/api/viva/modules' -Headers (Get-M365PortalContextHeaders -Context Viva) @sectionParams
+                Roles       = Get-M365AdminSettingSection -Name 'Roles' -Path '/admin/api/viva/roles' -Headers (Get-M365PortalContextHeaders -Context Viva) @sectionParams
+                GlintClient = Get-M365AdminSettingSection -Name 'GlintClient' -Path '/admin/api/viva/glint/lookupClient' -Headers (Get-M365PortalContextHeaders -Context Viva) @sectionParams
                 AccountSkus = Get-M365AdminTenantSetting -Name AccountSkus -Force:$Force
             }
 
@@ -85,7 +72,7 @@
         }
 
         $headers = if ($Name -eq 'AccountSkus') { $null } else { Get-M365PortalContextHeaders -Context Viva }
-        $result = Get-VivaSettingResult -ResultName $Name -Path $path -ResultHeaders $headers
+        $result = Get-M365AdminSettingSection -Name $Name -Path $path -Headers $headers @sectionParams
         return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
     }
 }
