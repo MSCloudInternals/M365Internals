@@ -4,17 +4,18 @@
         Retrieves Microsoft 365 admin center tenant relationship data.
 
     .DESCRIPTION
-        Reads multi-tenant organization and related relationship payloads from the admin center
-        tenant relationships endpoints.
+        Reads one tenant relationship view. MultiTenantCollaboration combines
+        MultiTenantOrganization, Tenants, RemovedTenants and UserSyncAppOutboundDetails
+        using the same cache entries as individual reads.
 
     .PARAMETER Name
-        The tenant relationship payload to retrieve.
+        Selects the view to retrieve. The default is MultiTenantOrganization.
 
     .PARAMETER Force
-        Bypasses the cache and forces a fresh retrieval.
+        Refreshes the selected view, including all four sections for MultiTenantCollaboration.
 
     .PARAMETER Raw
-        Returns the raw tenant relationship payload for the selected view.
+        Returns the same payload or grouped object as the default view.
 
     .PARAMETER RawJson
         Returns the raw tenant relationship payload serialized as formatted JSON.
@@ -31,10 +32,16 @@
         standardized unavailable result objects instead of failing the full result.
 
     .OUTPUTS
-        Object
-        Returns the selected tenant relationship payload.
+        System.Object
+        Individual views return the portal payload directly. The grouped view returns
+        M365Admin.TenantRelationship.MultiTenantCollaboration. A failed request returns
+        M365Admin.UnavailableResult for the affected view or section.
+
+        System.String
+        RawJson serializes the selected result and takes precedence over Raw.
     #>
     [CmdletBinding()]
+    [OutputType([object], [string])]
     param (
         [Parameter()]
         [ValidateSet('MultiTenantCollaboration', 'MultiTenantOrganization', 'OrganizationRelationships', 'RemovedTenants', 'Tenants', 'UserSyncAppOutboundDetails')]

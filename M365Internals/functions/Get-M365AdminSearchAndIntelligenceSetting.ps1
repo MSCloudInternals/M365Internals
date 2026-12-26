@@ -4,22 +4,28 @@
         Retrieves Microsoft 365 admin center Search & intelligence data.
 
     .DESCRIPTION
-        Reads the Settings > Search & intelligence landing-page sections by composing the
-        underlying search, reporting, and search-intelligence payloads used by the portal.
+        By default, reads twelve distinct settings and groups them by landing-page section.
+        Insights receives an independent copy of the usage analytics from Overview.
+        If that read fails or returns an unavailable result, Insights tries again.
+        If a section throws, grouped All returns an unavailable result for that section
+        and continues with the remaining sections.
+        A named section propagates errors except for Configurations, which returns
+        the search result directly or an unavailable result if the read throws.
 
     .PARAMETER Name
-        The Search & intelligence section to retrieve.
+        Selects Overview, Insights, Answers, DataSources, Customizations, or Configurations.
+        The default is All.
 
     .PARAMETER Force
-        Bypasses the cache and forces a fresh retrieval.
+        Bypasses the cache for every underlying read. A successful usage analytics
+        read is still shared within a single All request.
 
     .PARAMETER Raw
-        Returns the underlying leaf payload bundle for the selected page composition when it
-        makes sense to do so.
+        For All, returns a flat object containing each underlying getter's default result
+        once. Errors thrown by those getters propagate. A named section keeps its usual shape.
 
     .PARAMETER RawJson
-        Returns the raw payload for the selected Search & intelligence section serialized as
-        formatted JSON.
+        Serializes the Raw view as formatted JSON. Takes precedence over Raw.
 
     .EXAMPLE
         Get-M365AdminSearchAndIntelligenceSetting
@@ -29,14 +35,22 @@
     .EXAMPLE
         Get-M365AdminSearchAndIntelligenceSetting -Raw
 
-        Retrieves the underlying search, reporting, and connectors leaf payload bundle instead
-        of the default grouped landing-page sections.
+        Returns the flat bundle with a single UsageAnalytics result.
+
+    .EXAMPLE
+        Get-M365AdminSearchAndIntelligenceSetting -Name Insights -Force -RawJson
+
+        Refreshes usage analytics, reports, and adoption score and returns the section as JSON.
 
     .OUTPUTS
-        Object
-        Returns the selected Search & intelligence payload.
+        System.Object
+        The grouped sections, flat bundle, or selected section.
+
+        System.String
+        The formatted JSON returned by RawJson.
     #>
     [CmdletBinding()]
+    [OutputType([object], [string])]
     param (
         [Parameter()]
         [ValidateSet('All', 'Answers', 'Configurations', 'Customizations', 'DataSources', 'Insights', 'Overview')]
@@ -53,113 +67,75 @@
     )
 
     process {
-        function Get-SearchSectionResult {
-            param (
-                [Parameter(Mandatory)]
-                [string]$SectionName,
+        $sections = [ordered]@{
+            Overview       = 'SearchIntelligenceHomeCards', 'UsageAnalytics'
+            Insights       = 'UsageAnalytics', 'Reports', 'AdoptionScore'
+            Answers        = 'ModernResultTypes', 'News', 'Pivots', 'Qnas'
+            DataSources    = 'UdtConnectorsSummary'
+            Customizations = 'ConfigurationSettings', 'FirstRunExperience'
+            Configurations = 'Configurations'
+        }
 
-                [Parameter(Mandatory)]
-                [scriptblock]$ScriptBlock
-            )
+        $typeName = 'M365Admin.SearchAndIntelligenceSetting'
+        $flat = $Name -eq 'All' -and ($Raw -or $RawJson)
+        $overviewAnalytics = $null
+        $result = [ordered]@{}
+        foreach ($section in $sections.Keys) {
+            if ($Name -ne 'All' -and $Name -ne $section) { continue }
 
+            # Flat All collects each field once, in first occurrence order.
+            $fields = if ($flat) { $result } else { [ordered]@{} }
             try {
-                & $ScriptBlock
+                foreach ($field in $sections[$section]) {
+                    if ($fields.Contains($field)) { continue }
+
+                    if ($field -eq 'UsageAnalytics') {
+                        if ($null -ne $overviewAnalytics) {
+                            $fields[$field] = Copy-M365CacheValue -Value $overviewAnalytics
+                        }
+                        else {
+                            $fields[$field] = Get-M365AdminService -Name SearchAndIntelligenceUsageAnalytics -Force:$Force
+                        }
+                    }
+                    elseif ($field -in 'Reports', 'AdoptionScore') {
+                        $fields[$field] = Get-M365AdminReportSetting -Name $field -Force:$Force
+                    }
+                    else {
+                        $fields[$field] = Get-M365AdminSearchSetting -Name $field -Force:$Force
+                    }
+                }
+
+                if ($flat) { continue }
+
+                if ($section -eq 'Configurations') {
+                    $value = $fields.Configurations
+                }
+                else {
+                    $value = Add-M365TypeName -InputObject ([pscustomobject]$fields) -TypeName "$typeName.$section"
+                }
+
+                if ($section -eq 'Overview' -and $null -ne $value.UsageAnalytics -and
+                    $value.UsageAnalytics.PSObject.TypeNames -notcontains 'M365Admin.UnavailableResult') {
+                    $overviewAnalytics = $value.UsageAnalytics
+                }
             }
             catch {
-                New-M365AdminUnavailableResult -Name $SectionName -Description 'The Search & intelligence section did not return a usable payload.' -Reason 'TenantSpecific' -ErrorMessage $_.Exception.Message
+                if ($flat -or ($Name -ne 'All' -and $section -ne 'Configurations')) { throw }
+
+                $value = New-M365AdminUnavailableResult -Name $section -Description 'The Search & intelligence section did not return a usable payload.' -Reason 'TenantSpecific' -ErrorMessage $_.Exception.Message
             }
+
+            if ($Name -ne 'All') {
+                return Resolve-M365AdminOutput -DefaultValue $value -Raw:$Raw -RawJson:$RawJson
+            }
+            $result[$section] = $value
         }
 
-        function Get-RawAllPayload {
-            $result = [pscustomobject]@{
-                SearchIntelligenceHomeCards = Get-M365AdminSearchSetting -Name SearchIntelligenceHomeCards -Force:$Force
-                UsageAnalytics              = Get-M365AdminService -Name SearchAndIntelligenceUsageAnalytics -Force:$Force
-                Reports                     = Get-M365AdminReportSetting -Name Reports -Force:$Force
-                AdoptionScore               = Get-M365AdminReportSetting -Name AdoptionScore -Force:$Force
-                ModernResultTypes           = Get-M365AdminSearchSetting -Name ModernResultTypes -Force:$Force
-                News                        = Get-M365AdminSearchSetting -Name News -Force:$Force
-                Pivots                      = Get-M365AdminSearchSetting -Name Pivots -Force:$Force
-                Qnas                        = Get-M365AdminSearchSetting -Name Qnas -Force:$Force
-                UdtConnectorsSummary        = Get-M365AdminSearchSetting -Name UdtConnectorsSummary -Force:$Force
-                ConfigurationSettings       = Get-M365AdminSearchSetting -Name ConfigurationSettings -Force:$Force
-                FirstRunExperience          = Get-M365AdminSearchSetting -Name FirstRunExperience -Force:$Force
-                Configurations              = Get-M365AdminSearchSetting -Name Configurations -Force:$Force
-            }
-
-            return Add-M365TypeName -InputObject $result -TypeName 'M365Admin.SearchAndIntelligenceSetting.Raw'
+        if ($flat) {
+            $payload = Add-M365TypeName -InputObject ([pscustomobject]$result) -TypeName "$typeName.Raw"
+            return Resolve-M365AdminOutput -RawValue $payload -Raw:$Raw -RawJson:$RawJson
         }
 
-        switch ($Name) {
-            'All' {
-                if ($Raw -or $RawJson) {
-                    return Resolve-M365AdminOutput -RawValue (Get-RawAllPayload) -Raw:$Raw -RawJson:$RawJson
-                }
-
-                $result = [pscustomobject]@{
-                    Overview       = Get-SearchSectionResult -SectionName 'Overview' -ScriptBlock { Get-M365AdminSearchAndIntelligenceSetting -Name Overview -Force:$Force }
-                    Insights       = Get-SearchSectionResult -SectionName 'Insights' -ScriptBlock { Get-M365AdminSearchAndIntelligenceSetting -Name Insights -Force:$Force }
-                    Answers        = Get-SearchSectionResult -SectionName 'Answers' -ScriptBlock { Get-M365AdminSearchAndIntelligenceSetting -Name Answers -Force:$Force }
-                    DataSources    = Get-SearchSectionResult -SectionName 'DataSources' -ScriptBlock { Get-M365AdminSearchAndIntelligenceSetting -Name DataSources -Force:$Force }
-                    Customizations = Get-SearchSectionResult -SectionName 'Customizations' -ScriptBlock { Get-M365AdminSearchAndIntelligenceSetting -Name Customizations -Force:$Force }
-                    Configurations = Get-SearchSectionResult -SectionName 'Configurations' -ScriptBlock { Get-M365AdminSearchAndIntelligenceSetting -Name Configurations -Force:$Force }
-                }
-
-                return Add-M365TypeName -InputObject $result -TypeName 'M365Admin.SearchAndIntelligenceSetting'
-            }
-            'Overview' {
-                $result = [pscustomobject]@{
-                    SearchIntelligenceHomeCards = Get-M365AdminSearchSetting -Name SearchIntelligenceHomeCards -Force:$Force
-                    UsageAnalytics              = Get-M365AdminService -Name SearchAndIntelligenceUsageAnalytics -Force:$Force
-                }
-
-                $result = Add-M365TypeName -InputObject $result -TypeName 'M365Admin.SearchAndIntelligenceSetting.Overview'
-                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
-            }
-            'Insights' {
-                $result = [pscustomobject]@{
-                    UsageAnalytics = Get-M365AdminService -Name SearchAndIntelligenceUsageAnalytics -Force:$Force
-                    Reports        = Get-M365AdminReportSetting -Name Reports -Force:$Force
-                    AdoptionScore  = Get-M365AdminReportSetting -Name AdoptionScore -Force:$Force
-                }
-
-                $result = Add-M365TypeName -InputObject $result -TypeName 'M365Admin.SearchAndIntelligenceSetting.Insights'
-                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
-            }
-            'Answers' {
-                $result = [pscustomobject]@{
-                    ModernResultTypes = Get-M365AdminSearchSetting -Name ModernResultTypes -Force:$Force
-                    News              = Get-M365AdminSearchSetting -Name News -Force:$Force
-                    Pivots            = Get-M365AdminSearchSetting -Name Pivots -Force:$Force
-                    Qnas              = Get-M365AdminSearchSetting -Name Qnas -Force:$Force
-                }
-
-                $result = Add-M365TypeName -InputObject $result -TypeName 'M365Admin.SearchAndIntelligenceSetting.Answers'
-                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
-            }
-            'DataSources' {
-                $result = [pscustomobject]@{
-                    UdtConnectorsSummary = Get-M365AdminSearchSetting -Name UdtConnectorsSummary -Force:$Force
-                }
-
-                $result = Add-M365TypeName -InputObject $result -TypeName 'M365Admin.SearchAndIntelligenceSetting.DataSources'
-                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
-            }
-            'Customizations' {
-                $result = [pscustomobject]@{
-                    ConfigurationSettings = Get-M365AdminSearchSetting -Name ConfigurationSettings -Force:$Force
-                    FirstRunExperience    = Get-M365AdminSearchSetting -Name FirstRunExperience -Force:$Force
-                }
-
-                $result = Add-M365TypeName -InputObject $result -TypeName 'M365Admin.SearchAndIntelligenceSetting.Customizations'
-                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
-            }
-            'Configurations' {
-                $result = Get-SearchSectionResult -SectionName 'Configurations' -ScriptBlock {
-                    Get-M365AdminSearchSetting -Name Configurations -Force:$Force
-                }
-
-                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
-            }
-        }
+        return Add-M365TypeName -InputObject ([pscustomobject]$result) -TypeName $typeName
     }
 }

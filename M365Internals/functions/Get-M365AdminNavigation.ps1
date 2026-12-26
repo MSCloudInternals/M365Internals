@@ -4,14 +4,14 @@
         Retrieves Microsoft 365 admin center navigation data.
 
     .DESCRIPTION
-        Reads the navigation payload exposed by the admin center. The async variant uses the
-        separate endpoint observed in the portal HAR.
+        Reads primary navigation by default. The primary and asynchronous endpoints
+        have separate cache entries.
 
     .PARAMETER Async
-        Retrieves the asynchronous navigation payload.
+        Selects the asynchronous navigation endpoint. The command waits for its response.
 
     .PARAMETER Force
-        Bypasses the cache and forces a fresh retrieval.
+        Refreshes only the selected navigation cache entry.
 
     .PARAMETER Raw
         Returns the raw navigation payload.
@@ -30,10 +30,16 @@
         Retrieves the asynchronous navigation payload.
 
     .OUTPUTS
-        Object
-        Returns the navigation payload.
+        System.Object
+        The default result has type name M365Admin.Navigation.Primary or
+        M365Admin.Navigation.Async and includes the original payload in RawData.
+        Raw returns the payload without the result metadata.
+
+        System.String
+        RawJson serializes the payload and takes precedence over Raw.
     #>
     [CmdletBinding(DefaultParameterSetName = 'Default')]
+    [OutputType([object], [string])]
     param (
         [Parameter(ParameterSetName = 'Async')]
         [switch]$Async,

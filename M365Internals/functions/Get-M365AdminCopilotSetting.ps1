@@ -4,34 +4,39 @@
         Retrieves Microsoft 365 admin center Copilot settings data.
 
     .DESCRIPTION
-        Reads the Copilot > Settings optimize and view-all payloads used by the deployment and
-        settings management experience. Select PanelPreferences to retrieve the signed-in
-        administrator's Copilot panel preferences. Select CodeAutoApprove to retrieve the Copilot Code
-        automatic-approval policy.
+        By default, reads each of ten settings once and returns the Optimize and ViewAll
+        pages. ViewAll contains independent copies of the first five settings from Optimize.
+        Changing one page leaves the other unchanged. Selecting ViewAll alone reads only
+        those five settings. Optimize also includes audit, AI baseline, Purview for AI,
+        compliance recommendation and default DLP policy data. If an optional section is
+        unavailable, its result can include the reason and a suggested action.
 
     .PARAMETER Name
-        The settings payload or tab to retrieve. CodeAutoApprove is available as an explicit selector.
+        Selects All (the default), Optimize, ViewAll or an individual setting.
+        Request PanelPreferences explicitly for the signed-in administrator's panel
+        preferences or CodeAutoApprove for the Copilot Code automatic-approval policy.
+        ComplianceRecommendation is part of Optimize and raw All and cannot be selected by name.
 
     .PARAMETER Force
-        Bypasses the cache and forces a fresh retrieval.
+        Bypasses the cache. With -Name All, retrieves each of the ten settings once
+        and uses those values for both pages.
 
     .PARAMETER Raw
-        Returns the underlying leaf payload bundle for the selected page composition when it
-        makes sense to do so.
+        For All, returns the ten Optimize settings in one flat object. For a named page
+        or individual setting, returns the same payload as the default view of that selection.
 
     .PARAMETER RawJson
-        Returns the raw payload for the selected Copilot section serialized as formatted JSON.
+        Serializes the raw payload as formatted JSON. Takes precedence over Raw.
 
     .EXAMPLE
         Get-M365AdminCopilotSetting
 
-        Retrieves the primary Copilot settings payload set.
+        Returns an object with Optimize and ViewAll properties.
 
     .EXAMPLE
         Get-M365AdminCopilotSetting -Raw
 
-        Retrieves the underlying Copilot settings leaf payload bundle instead of the default
-        Optimize and ViewAll page composition.
+        Returns all ten settings once in a single object.
 
     .EXAMPLE
         Get-M365AdminCopilotSetting -Name CodeAutoApprove
@@ -39,10 +44,14 @@
         Retrieves the Copilot Code automatic-approval policy payload.
 
     .OUTPUTS
-        Object
-        Returns the selected Copilot settings payload.
+        System.Object
+        The selected page, settings bundle or individual payload.
+
+        System.String
+        The raw payload as formatted JSON when RawJson is specified.
     #>
     [CmdletBinding()]
+    [OutputType([object], [string])]
     param (
         [Parameter()]
         [ValidateSet('AIBaselineSummary', 'All', 'AuditEnabled', 'AzureSubscriptions', 'CodeAutoApprove', 'CopilotChatBillingPolicy', 'DefaultDlpPolicy', 'Dismissed', 'Optimize', 'PanelPreferences', 'PurviewForAISetting', 'Recommendations', 'SecurityCopilotAuth', 'ViewAll')]
@@ -86,25 +95,14 @@
             }
         }
 
-        function Get-OptimizeLeafPayload {
-            $result = [pscustomobject]@{
-                Recommendations          = Get-M365AdminCopilotSetting -Name Recommendations -Force:$Force
-                Dismissed                = Get-M365AdminCopilotSetting -Name Dismissed -Force:$Force
-                SecurityCopilotAuth      = Get-M365AdminCopilotSetting -Name SecurityCopilotAuth -Force:$Force
-                AzureSubscriptions       = Get-M365AdminCopilotSetting -Name AzureSubscriptions -Force:$Force
-                CopilotChatBillingPolicy = Get-M365AdminCopilotSetting -Name CopilotChatBillingPolicy -Force:$Force
-                AuditEnabled             = Get-CopilotResult -ResultName 'AuditEnabled' -ScriptBlock { Get-M365AdminCopilotSetting -Name AuditEnabled -Force:$Force }
-                AIBaselineSummary        = Get-M365AdminCopilotSetting -Name AIBaselineSummary -Force:$Force
-                PurviewForAISetting      = Get-M365AdminCopilotSetting -Name PurviewForAISetting -Force:$Force
-                ComplianceRecommendation = Get-CopilotResult -ResultName 'ComplianceRecommendation' -ScriptBlock { Get-M365AdminPortalData -Path "/fd/purview/apiproxy/di/find/PurviewForAI?tenantId=$tenantId&filter=$purviewFilter14&startTime=$startTime&endTime=$endTime" -CacheKey 'M365AdminCopilotSetting:ComplianceRecommendation' -Force:$Force }
-                DefaultDlpPolicy         = Get-M365AdminCopilotSetting -Name DefaultDlpPolicy -Force:$Force
-            }
+        function Get-CopilotLeafPayload {
+            param (
+                [Parameter(Mandatory)]
+                [ValidateSet('All', 'Optimize', 'ViewAll', 'Raw')]
+                [string]$View
+            )
 
-            return Add-M365TypeName -InputObject $result -TypeName 'M365Admin.CopilotSetting.Optimize'
-        }
-
-        function Get-ViewAllLeafPayload {
-            $result = [pscustomobject]@{
+            $payload = [ordered]@{
                 Recommendations          = Get-M365AdminCopilotSetting -Name Recommendations -Force:$Force
                 Dismissed                = Get-M365AdminCopilotSetting -Name Dismissed -Force:$Force
                 SecurityCopilotAuth      = Get-M365AdminCopilotSetting -Name SecurityCopilotAuth -Force:$Force
@@ -112,24 +110,31 @@
                 CopilotChatBillingPolicy = Get-M365AdminCopilotSetting -Name CopilotChatBillingPolicy -Force:$Force
             }
 
-            return Add-M365TypeName -InputObject $result -TypeName 'M365Admin.CopilotSetting.ViewAll'
-        }
-
-        function Get-AllRawPayload {
-            $result = [pscustomobject]@{
-                Recommendations          = Get-M365AdminCopilotSetting -Name Recommendations -Force:$Force
-                Dismissed                = Get-M365AdminCopilotSetting -Name Dismissed -Force:$Force
-                SecurityCopilotAuth      = Get-M365AdminCopilotSetting -Name SecurityCopilotAuth -Force:$Force
-                AzureSubscriptions       = Get-M365AdminCopilotSetting -Name AzureSubscriptions -Force:$Force
-                CopilotChatBillingPolicy = Get-M365AdminCopilotSetting -Name CopilotChatBillingPolicy -Force:$Force
-                AuditEnabled             = Get-CopilotResult -ResultName 'AuditEnabled' -ScriptBlock { Get-M365AdminCopilotSetting -Name AuditEnabled -Force:$Force }
-                AIBaselineSummary        = Get-M365AdminCopilotSetting -Name AIBaselineSummary -Force:$Force
-                PurviewForAISetting      = Get-M365AdminCopilotSetting -Name PurviewForAISetting -Force:$Force
-                ComplianceRecommendation = Get-CopilotResult -ResultName 'ComplianceRecommendation' -ScriptBlock { Get-M365AdminPortalData -Path "/fd/purview/apiproxy/di/find/PurviewForAI?tenantId=$tenantId&filter=$purviewFilter14&startTime=$startTime&endTime=$endTime" -CacheKey 'M365AdminCopilotSetting:ComplianceRecommendation' -Force:$Force }
-                DefaultDlpPolicy         = Get-M365AdminCopilotSetting -Name DefaultDlpPolicy -Force:$Force
+            if ($View -eq 'All') {
+                $viewAll = Copy-M365CacheValue -Value ([pscustomobject]$payload)
             }
 
-            return Add-M365TypeName -InputObject $result -TypeName 'M365Admin.CopilotSetting.Raw'
+            if ($View -ne 'ViewAll') {
+                $payload.AuditEnabled = Get-CopilotResult -ResultName 'AuditEnabled' -ScriptBlock {
+                    Get-M365AdminCopilotSetting -Name AuditEnabled -Force:$Force
+                }
+                $payload.AIBaselineSummary = Get-M365AdminCopilotSetting -Name AIBaselineSummary -Force:$Force
+                $payload.PurviewForAISetting = Get-M365AdminCopilotSetting -Name PurviewForAISetting -Force:$Force
+                $payload.ComplianceRecommendation = Get-CopilotResult -ResultName 'ComplianceRecommendation' -ScriptBlock {
+                    Get-M365AdminPortalData -Path "/fd/purview/apiproxy/di/find/PurviewForAI?tenantId=$tenantId&filter=$purviewFilter14&startTime=$startTime&endTime=$endTime" -CacheKey 'M365AdminCopilotSetting:ComplianceRecommendation' -Force:$Force
+                }
+                $payload.DefaultDlpPolicy = Get-M365AdminCopilotSetting -Name DefaultDlpPolicy -Force:$Force
+            }
+
+            if ($View -eq 'All') {
+                $result = [pscustomobject]@{
+                    Optimize = Add-M365TypeName -InputObject ([pscustomobject]$payload) -TypeName 'M365Admin.CopilotSetting.Optimize'
+                    ViewAll  = Add-M365TypeName -InputObject $viewAll -TypeName 'M365Admin.CopilotSetting.ViewAll'
+                }
+                return Add-M365TypeName -InputObject $result -TypeName 'M365Admin.CopilotSetting'
+            }
+
+            return Add-M365TypeName -InputObject ([pscustomobject]$payload) -TypeName "M365Admin.CopilotSetting.$View"
         }
 
         function Get-PurviewAIBaselineSummary {
@@ -166,15 +171,10 @@
         switch ($Name) {
             'All' {
                 if ($Raw -or $RawJson) {
-                    return Resolve-M365AdminOutput -RawValue (Get-AllRawPayload) -Raw:$Raw -RawJson:$RawJson
+                    return Resolve-M365AdminOutput -RawValue (Get-CopilotLeafPayload -View Raw) -Raw:$Raw -RawJson:$RawJson
                 }
 
-                $result = [pscustomobject]@{
-                    Optimize = Get-M365AdminCopilotSetting -Name Optimize -Force:$Force
-                    ViewAll = Get-M365AdminCopilotSetting -Name ViewAll -Force:$Force
-                }
-
-                return Add-M365TypeName -InputObject $result -TypeName 'M365Admin.CopilotSetting'
+                return Get-CopilotLeafPayload -View All
             }
             'Recommendations' {
                 return Resolve-M365AdminOutput -DefaultValue (Get-M365AdminPortalData -Path '/admin/api/recommendations/m365/ccs' -CacheKey 'M365AdminCopilotSetting:Recommendations' -Force:$Force) -Raw:$Raw -RawJson:$RawJson
@@ -204,10 +204,10 @@
                 return Resolve-M365AdminOutput -DefaultValue (Get-CopilotResult -ResultName 'DefaultDlpPolicy' -ScriptBlock { Get-M365AdminPortalData -Path "/fd/purview/apiproxy/di/find/DlpCompliancePolicy?tenantId=$tenantId&filter=$policyFilter" -CacheKey 'M365AdminCopilotSetting:DefaultDlpPolicy' -Force:$Force }) -Raw:$Raw -RawJson:$RawJson
             }
             'Optimize' {
-                return Resolve-M365AdminOutput -DefaultValue (Get-OptimizeLeafPayload) -Raw:$Raw -RawJson:$RawJson
+                return Resolve-M365AdminOutput -DefaultValue (Get-CopilotLeafPayload -View Optimize) -Raw:$Raw -RawJson:$RawJson
             }
             'ViewAll' {
-                return Resolve-M365AdminOutput -DefaultValue (Get-ViewAllLeafPayload) -Raw:$Raw -RawJson:$RawJson
+                return Resolve-M365AdminOutput -DefaultValue (Get-CopilotLeafPayload -View ViewAll) -Raw:$Raw -RawJson:$RawJson
             }
         }
     }
