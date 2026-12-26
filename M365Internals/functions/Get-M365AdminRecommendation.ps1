@@ -57,8 +57,15 @@
             Get-M365PortalContextHeaders -Context Homepage
         }
 
-        $result = Get-M365AdminPortalData -Path $path -CacheKey "M365AdminRecommendation:$Name" -Headers $headers -Force:$Force
-        $result = Add-M365TypeName -InputObject $result -TypeName ("M365Admin.Recommendation.{0}" -f $Name)
+        $result = Get-M365AdminPortalData -Path $path -CacheKey "M365AdminRecommendation:$Name" -Headers $headers -Force:$Force -PreserveJsonArray
+        if (-not $RawJson) {
+            foreach ($item in $result) {
+                if ($null -ne $item) {
+                    $null = Add-M365TypeName -InputObject $item -TypeName "M365Admin.Recommendation.$Name"
+                }
+            }
+        }
+
         return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
     }
 }
