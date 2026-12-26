@@ -12,6 +12,6 @@ Group closely related helpers in a script named for their shared domain. Keep un
 - `M365PortalConnection.ps1` checks connection generation, tenant conflicts, and portal responses, updates connection settings and freshness, resolves tenant and shell identity, and copies web sessions.
 - `M365PortalTransport.ps1` validates portal URIs, builds request headers, handles cached portal reads and Graph requests, shares Power Platform reads through `Invoke-M365PowerPlatformRead`, and extracts safe failure details.
 
-Give each helper a unique top-level function name and its own comment-based help. The help tests use the PowerShell AST to discover top-level functions regardless of filename. Public commands in `../../functions` still use one matching file per command.
+Give each helper a unique top-level function name and its own comment-based help. Include a description, at least one example, and help for each parameter. Public commands in `../../functions` still use one matching file per command.
 
-Five private scripts have per-file limits for missing help in [Help.Tests.ps1](../../../tests/general/Help.Tests.ps1). The limit is zero everywhere else. When you document a legacy helper, lower that script's limit by one. The helper automatically joins the full help checks.
+[Help.Tests.ps1](../../../tests/general/Help.Tests.ps1) uses the PowerShell AST to discover every top-level function regardless of filename. It requires comment-based help for each function and checks that its name resolves in the imported module.

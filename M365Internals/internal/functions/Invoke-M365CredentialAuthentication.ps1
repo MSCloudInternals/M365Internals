@@ -68,6 +68,20 @@ function Get-M365TotpCode {
 }
 
 function Test-M365MfaAuthSucceeded {
+    <#
+    .SYNOPSIS
+        Checks whether an MFA response reports success.
+
+    .DESCRIPTION
+        Returns a Boolean for the recognized success indicators. Missing or
+        unrecognized responses count as false.
+
+    .PARAMETER Response
+        Response object with result and success properties.
+
+    .EXAMPLE
+        Get-Command -Name Test-M365MfaAuthSucceeded -Syntax
+    #>
     param($Response)
 
     if (-not $Response) {
@@ -86,6 +100,20 @@ function Test-M365MfaAuthSucceeded {
 }
 
 function Get-M365EstsApiHeaderSet {
+    <#
+    .SYNOPSIS
+        Builds the ESTS header collection.
+
+    .DESCRIPTION
+        Returns a new hashtable with string values for available state fields
+        and standard headers. Absent state yields an empty hashtable.
+
+    .PARAMETER AuthState
+        Parsed state object with optional header metadata.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365EstsApiHeaderSet -Syntax
+    #>
     param($AuthState)
 
     $headers = @{}
@@ -116,6 +144,20 @@ function Get-M365EstsApiHeaderSet {
 }
 
 function Test-M365ProcessAuthRetryableError {
+    <#
+    .SYNOPSIS
+        Classifies a processing error for retry.
+
+    .DESCRIPTION
+        Returns true only when both the error code and message match known
+        criteria. Missing state yields false. The caller controls retries.
+
+    .PARAMETER ParsedState
+        Parsed response object containing the error code and message.
+
+    .EXAMPLE
+        Get-Command -Name Test-M365ProcessAuthRetryableError -Syntax
+    #>
     param($ParsedState)
 
     if (-not $ParsedState) {
@@ -134,6 +176,38 @@ function Test-M365ProcessAuthRetryableError {
 }
 
 function Get-M365ProcessAuthRequestBody {
+    <#
+    .SYNOPSIS
+        Builds a dictionary of request fields for the selected method.
+
+    .DESCRIPTION
+        Returns an IDictionary whose fields depend on the method. Preserves
+        field order where required and omits null timing values.
+
+    .PARAMETER SelectedMethod
+        String identifying the method that determines the field set.
+
+    .PARAMETER Username
+        User name string for methods that include an account field.
+
+    .PARAMETER ProcessRequest
+        Opaque request string supplied by the caller.
+
+    .PARAMETER BeginAuth
+        Result object supplying method-specific metadata.
+
+    .PARAMETER AuthState
+        Parsed state object with additional request metadata.
+
+    .PARAMETER MfaLastPollStart
+        Optional nullable Int64 timestamp for the start of the last poll.
+
+    .PARAMETER MfaLastPollEnd
+        Optional nullable Int64 timestamp for the end of the last poll.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365ProcessAuthRequestBody -Syntax
+    #>
     param(
         [Parameter(Mandatory)]
         [string]$SelectedMethod,
@@ -186,6 +260,20 @@ function Get-M365ProcessAuthRequestBody {
 }
 
 function Get-M365AuthStateFromResponse {
+    <#
+    .SYNOPSIS
+        Parses embedded state from response content.
+
+    .DESCRIPTION
+        Returns the deserialized JSON object or null if the content is absent,
+        contains no matching object, or cannot be parsed.
+
+    .PARAMETER Response
+        Web response object with a Content property.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365AuthStateFromResponse -Syntax
+    #>
     param($Response)
 
     if ($null -eq $Response -or [string]::IsNullOrWhiteSpace($Response.Content)) {
@@ -204,6 +292,23 @@ function Get-M365AuthStateFromResponse {
 }
 
 function Resolve-M365AuthAbsoluteUri {
+    <#
+    .SYNOPSIS
+        Resolves a URI reference against a base URI.
+
+    .DESCRIPTION
+        Returns an absolute URI string using System.Uri resolution rules.
+        Whitespace yields null. Invalid URI combinations can raise an error.
+
+    .PARAMETER Uri
+        Absolute or relative URI string.
+
+    .PARAMETER BaseUri
+        Base URI string for relative references. Defaults to the service root.
+
+    .EXAMPLE
+        Get-Command -Name Resolve-M365AuthAbsoluteUri -Syntax
+    #>
     param(
         [Parameter(Mandatory)]
         [string]$Uri,
@@ -218,6 +323,23 @@ function Resolve-M365AuthAbsoluteUri {
 }
 
 function Get-M365BestEstsCookieValue {
+    <#
+    .SYNOPSIS
+        Selects a single eligible ESTS cookie value.
+
+    .DESCRIPTION
+        Returns a string or no output when no eligible value remains.
+        Treat the result as sensitive and keep it out of diagnostics.
+
+    .PARAMETER Session
+        WebRequestSession containing the cookies to evaluate.
+
+    .PARAMETER ExcludeValue
+        Optional string array of values to exclude by case-sensitive comparison.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365BestEstsCookieValue -Syntax
+    #>
     param(
         [Parameter(Mandatory)]
         [Microsoft.PowerShell.Commands.WebRequestSession]$Session,
@@ -239,6 +361,20 @@ function Get-M365BestEstsCookieValue {
 }
 
 function ConvertTo-M365FormUrlEncodedBody {
+    <#
+    .SYNOPSIS
+        Encodes a dictionary as a form body.
+
+    .DESCRIPTION
+        Returns one string in dictionary enumeration order. Keys and values
+        are converted to strings and escaped separately.
+
+    .PARAMETER Data
+        IDictionary containing the form field names and values.
+
+    .EXAMPLE
+        Get-Command -Name ConvertTo-M365FormUrlEncodedBody -Syntax
+    #>
     param(
         [Parameter(Mandatory)]
         [System.Collections.IDictionary]$Data
@@ -252,6 +388,20 @@ function ConvertTo-M365FormUrlEncodedBody {
 }
 
 function Get-M365HtmlFormPost {
+    <#
+    .SYNOPSIS
+        Reads form metadata from HTML response content.
+
+    .DESCRIPTION
+        Returns a PSCustomObject with Action, ordered Fields, and an encoded
+        Body. A missing action or empty field collection yields null.
+
+    .PARAMETER Response
+        Web response object whose Content property contains HTML.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365HtmlFormPost -Syntax
+    #>
     param($Response)
 
     if ($null -eq $Response -or [string]::IsNullOrWhiteSpace($Response.Content)) {
@@ -282,6 +432,20 @@ function Get-M365HtmlFormPost {
 }
 
 function Get-M365ResponseLocation {
+    <#
+    .SYNOPSIS
+        Reads the location header from a response.
+
+    .DESCRIPTION
+        Returns a string or null when no location is available. Direct headers
+        take precedence over the underlying response headers.
+
+    .PARAMETER Response
+        Response object exposing Headers or BaseResponse.Headers.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365ResponseLocation -Syntax
+    #>
     param($Response)
 
     if ($null -eq $Response) {
@@ -300,6 +464,35 @@ function Get-M365ResponseLocation {
 }
 
 function Invoke-M365RedirectCapturingWebRequest {
+    <#
+    .SYNOPSIS
+        Preserves redirect responses for the caller.
+
+    .DESCRIPTION
+        Returns a web response object, including redirects exposed through an
+        error record. Throws if no usable response is available.
+
+    .PARAMETER Uri
+        Request URI string.
+
+    .PARAMETER Method
+        HTTP method name as a string.
+
+    .PARAMETER Session
+        Optional WebRequestSession shared with the caller.
+
+    .PARAMETER Body
+        Optional request body object passed through unchanged.
+
+    .PARAMETER Headers
+        Optional dictionary of request headers.
+
+    .PARAMETER ContentType
+        Optional media type string for the body.
+
+    .EXAMPLE
+        Get-Command -Name Invoke-M365RedirectCapturingWebRequest -Syntax
+    #>
     param(
         [Parameter(Mandatory)]
         [string]$Uri,
@@ -360,6 +553,20 @@ function Invoke-M365RedirectCapturingWebRequest {
 }
 
 function Test-M365SecurityPortalFormPostResponse {
+    <#
+    .SYNOPSIS
+        Checks the structure of a portal form response.
+
+    .DESCRIPTION
+        Returns a Boolean indicating whether all required field names are
+        present. This check does not validate field values.
+
+    .PARAMETER Response
+        Web response object with an InputFields collection.
+
+    .EXAMPLE
+        Get-Command -Name Test-M365SecurityPortalFormPostResponse -Syntax
+    #>
     param($Response)
 
     if ($null -eq $Response -or $null -eq $Response.InputFields) {
@@ -379,6 +586,23 @@ function Test-M365SecurityPortalFormPostResponse {
 }
 
 function Complete-M365SecurityPortalFormPost {
+    <#
+    .SYNOPSIS
+        Submits the recognized portal form fields.
+
+    .DESCRIPTION
+        Returns the resulting web response object. The required field set must
+        stay aligned with Test-M365SecurityPortalFormPostResponse.
+
+    .PARAMETER Response
+        Web response object with the expected form inputs.
+
+    .PARAMETER Session
+        WebRequestSession shared with the caller.
+
+    .EXAMPLE
+        Get-Command -Name Complete-M365SecurityPortalFormPost -Syntax
+    #>
     param(
         $Response,
         [Parameter(Mandatory)]
@@ -402,6 +626,23 @@ function Complete-M365SecurityPortalFormPost {
 }
 
 function Resolve-M365AuthenticationResponse {
+    <#
+    .SYNOPSIS
+        Pairs a resolved web response with its parsed state.
+
+    .DESCRIPTION
+        Bounds response processing and returns a PSCustomObject with Response
+        and AuthState properties. AuthState can be null.
+
+    .PARAMETER Response
+        Initial web response object to evaluate.
+
+    .PARAMETER Session
+        WebRequestSession shared across response processing.
+
+    .EXAMPLE
+        Get-Command -Name Resolve-M365AuthenticationResponse -Syntax
+    #>
     param(
         $Response,
         [Parameter(Mandatory)]
@@ -452,6 +693,20 @@ function Resolve-M365AuthenticationResponse {
 }
 
 function Get-M365SupportedMfaOption {
+    <#
+    .SYNOPSIS
+        Lists supported MFA options from parsed state.
+
+    .DESCRIPTION
+        Emits one PSCustomObject per supported identifier with AuthMethodId,
+        Description, and IsDefault. Default options sort first, then by identifier.
+
+    .PARAMETER AuthState
+        Parsed state object containing the offered methods.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365SupportedMfaOption -Syntax
+    #>
     param($AuthState)
 
     $descriptions = @{
@@ -486,6 +741,26 @@ function Get-M365SupportedMfaOption {
 }
 
 function Select-M365MfaMethod {
+    <#
+    .SYNOPSIS
+        Selects a method identifier from the supported options.
+
+    .DESCRIPTION
+        Returns a string identifier and may prompt when the choice is ambiguous.
+        An unavailable explicit preference raises an error.
+
+    .PARAMETER SupportedMethods
+        Object array of method records from Get-M365SupportedMfaOption.
+
+    .PARAMETER PreferredMethod
+        Optional string identifying the requested method.
+
+    .PARAMETER TotpSecret
+        Optional sensitive string whose presence affects the default choice.
+
+    .EXAMPLE
+        Get-Command -Name Select-M365MfaMethod -Syntax
+    #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '')]
     param(
         [Parameter(Mandatory)]

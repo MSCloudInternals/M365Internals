@@ -1,4 +1,27 @@
 ﻿function Get-M365SasProcessRequestState {
+    <#
+    .SYNOPSIS
+        Selects the request state for the supplied SAS method.
+
+    .DESCRIPTION
+        Applies method-specific precedence to the available state objects. Returns null when no value
+        is available.
+
+    .PARAMETER SelectedMethod
+        Method identifier string.
+
+    .PARAMETER BeginAuth
+        Service response object with method-specific state.
+
+    .PARAMETER AuthState
+        Parsed state object with fallback metadata.
+
+    .OUTPUTS
+        System.String. The selected opaque state value.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365SasProcessRequestState -Syntax
+    #>
     [OutputType([string])]
     [CmdletBinding()]
     param(
@@ -32,6 +55,26 @@
 }
 
 function Add-M365UriQueryString {
+    <#
+    .SYNOPSIS
+        Appends query components to URI text.
+
+    .DESCRIPTION
+        Selects the separator based on the existing query and preserves component order. The caller
+        owns encoding.
+
+    .PARAMETER Uri
+        Original URI string.
+
+    .PARAMETER Parameters
+        Array of preformatted query component strings.
+
+    .OUTPUTS
+        System.String. URI text with the appended query.
+
+    .EXAMPLE
+        Get-Command -Name Add-M365UriQueryString -Syntax
+    #>
     [OutputType([string])]
     [CmdletBinding()]
     param(
@@ -47,6 +90,38 @@ function Add-M365UriQueryString {
 }
 
 function Invoke-M365SasBeginAuth {
+    <#
+    .SYNOPSIS
+        Obtains the initial SAS response for the selected method.
+
+    .DESCRIPTION
+        Normalizes recoverable duplicate responses and raises an error for service failures that
+        prevent continuation.
+
+    .PARAMETER SelectedMethod
+        Method identifier string.
+
+    .PARAMETER AuthState
+        Parsed state object for the current request.
+
+    .PARAMETER Session
+        Caller-owned WebRequestSession.
+
+    .PARAMETER Headers
+        Hashtable of request headers.
+
+    .PARAMETER BeginAuthUri
+        Initial request URI as a string.
+
+    .PARAMETER FailureLabel
+        Optional string identifying the operation in diagnostics.
+
+    .OUTPUTS
+        System.Object. Initial SAS response with any normalization applied.
+
+    .EXAMPLE
+        Get-Command -Name Invoke-M365SasBeginAuth -Syntax
+    #>
     [OutputType([object])]
     [CmdletBinding()]
     param(
@@ -105,6 +180,52 @@ function Invoke-M365SasBeginAuth {
 }
 
 function Invoke-M365SasPushNotificationPolling {
+    <#
+    .SYNOPSIS
+        Monitors push notification status for SAS.
+
+    .DESCRIPTION
+        Returns the successful response with the poll count and first poll timestamps in Unix
+        milliseconds. Denial, failure and timeout raise errors.
+
+    .PARAMETER SelectedMethod
+        Method identifier string.
+
+    .PARAMETER BeginAuth
+        Initial SAS response object.
+
+    .PARAMETER AuthState
+        Parsed state object with polling settings.
+
+    .PARAMETER Session
+        Caller-owned WebRequestSession.
+
+    .PARAMETER Headers
+        Hashtable of request headers.
+
+    .PARAMETER EndAuthUri
+        Status request URI as a string.
+
+    .PARAMETER Deadline
+        Absolute polling cutoff as a DateTime.
+
+    .PARAMETER PollingIntervalSeconds
+        Integer delay before each poll, from 1 to 30 seconds. Defaults to 3.
+
+    .PARAMETER FailureLabel
+        Optional string identifying the operation in diagnostics.
+
+    .PARAMETER TimeoutMessage
+        Optional format string for the timeout error. Its argument is the total scheduled delay in
+        seconds.
+
+    .OUTPUTS
+        System.Management.Automation.PSCustomObject. BeginAuth, PollCount, ProcessAuthPollStart and
+        ProcessAuthPollEnd properties.
+
+    .EXAMPLE
+        Get-Command -Name Invoke-M365SasPushNotificationPolling -Syntax
+    #>
     [OutputType([object])]
     [CmdletBinding()]
     param(
@@ -249,6 +370,51 @@ function Invoke-M365SasPushNotificationPolling {
 }
 
 function Invoke-M365SasProcessAuth {
+    <#
+    .SYNOPSIS
+        Resolves the outcome of SAS response processing.
+
+    .DESCRIPTION
+        Requires request state and retains the final response and its parsed state alongside the
+        outcome, including after a retry.
+
+    .PARAMETER SelectedMethod
+        Method identifier string.
+
+    .PARAMETER Username
+        Account name string.
+
+    .PARAMETER BeginAuth
+        SAS response object with the current method state.
+
+    .PARAMETER AuthState
+        Parsed state object for the current request.
+
+    .PARAMETER Session
+        Caller-owned WebRequestSession.
+
+    .PARAMETER Headers
+        Hashtable of request headers.
+
+    .PARAMETER ProcessAuthUri
+        Processing URI as a string.
+
+    .PARAMETER MfaLastPollStart
+        Nullable Int64 poll start time in Unix milliseconds.
+
+    .PARAMETER MfaLastPollEnd
+        Nullable Int64 poll end time in Unix milliseconds.
+
+    .PARAMETER MissingProcessRequestMessage
+        Optional error message string for missing request state.
+
+    .OUTPUTS
+        System.Management.Automation.PSCustomObject. Outcome, ProcessResponse and ProcessResponseState
+        properties.
+
+    .EXAMPLE
+        Get-Command -Name Invoke-M365SasProcessAuth -Syntax
+    #>
     [OutputType([object])]
     [CmdletBinding()]
     param(
