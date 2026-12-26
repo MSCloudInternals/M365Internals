@@ -24,7 +24,7 @@
 }
 
 Describe 'Get-M365AdminCopilotBillingUsage shared reads' {
-    BeforeAll {
+    BeforeEach {
         $billingPaths = @(
             '/_api/v2.1/billingPolicies'
             '/_api/v2.1/billingPolicies?budgets=true'
@@ -33,25 +33,23 @@ Describe 'Get-M365AdminCopilotBillingUsage shared reads' {
             '/admin/api/tenant/azureSubscriptions'
             '/_api/v2.1/billingPolicies?feature=M365CopilotChat'
         )
-        $billingUris = @($billingPaths | ForEach-Object { "https://admin.cloud.microsoft$_" })
-    }
 
-    BeforeEach {
         InModuleScope M365Internals {
             $script:previousBillingTestCache = $script:m365CacheStore
             $script:m365CacheStore = @{}
         }
 
-        $global:copilotBillingTest = @{
+        $billingTest = @{
+            Uris = @($billingPaths | ForEach-Object { "https://admin.cloud.microsoft$_" })
             Requests = [System.Collections.Generic.List[object]]::new()
             NullFirst = $false
         }
 
         Mock -ModuleName M365Internals Update-M365PortalConnectionSettings {}
         Mock -ModuleName M365Internals Invoke-M365PortalRequest {
-            $requests = $global:copilotBillingTest.Requests
+            $requests = $billingTest.Requests
             $requests.Add([pscustomobject]@{ Uri = $Uri; Method = $Method; Headers = $Headers })
-            if (-not $global:copilotBillingTest.NullFirst -or $requests.Count -ne 1) {
+            if (-not $billingTest.NullFirst -or $requests.Count -ne 1) {
                 [pscustomobject]@{ Marker = $requests.Count; Value = @() }
             }
         }
@@ -62,7 +60,6 @@ Describe 'Get-M365AdminCopilotBillingUsage shared reads' {
             $script:m365CacheStore = $script:previousBillingTestCache
             Remove-Variable previousBillingTestCache -Scope Script
         }
-        Remove-Variable copilotBillingTest -Scope Global
     }
 
     It 'issues six ordered GETs and shares unique response markers for <Mode>' -ForEach @(
@@ -70,15 +67,18 @@ Describe 'Get-M365AdminCopilotBillingUsage shared reads' {
         @{ Mode = 'raw'; Options = @{ Raw = $true }; Properties = 'BillingPolicies,BillingPolicyBudgets,PayAsYouGoServices,HighUsageUsers,BillingAccounts,AzureSubscriptions'; Type = 'M365Admin.CopilotBillingUsage.Raw' }
         @{ Mode = 'JSON'; Options = @{ RawJson = $true }; Properties = 'BillingPolicies,BillingPolicyBudgets,PayAsYouGoServices,HighUsageUsers,BillingAccounts,AzureSubscriptions'; Type = $null }
     ) {
-        # Warm the persistent cache so this also verifies Force bypasses it.
+        $requests = $billingTest.Requests
         $null = Get-M365AdminCopilotBillingUsage @Options
-        $requests = $global:copilotBillingTest.Requests
+        ($requests.Uri -join ',') | Should -BeExactly ($billingTest.Uris -join ',')
         $requests.Clear()
 
+        $null = Get-M365AdminCopilotBillingUsage @Options
+        $requests.Count | Should -Be 0
+
         $result = Get-M365AdminCopilotBillingUsage -Name All -Force @Options
-        ($requests.Uri | Select-Object -Unique) -join ',' | Should -BeExactly ($billingUris -join ',')
+        ($requests.Uri | Select-Object -Unique) -join ',' | Should -BeExactly ($billingTest.Uris -join ',')
         $requests.Count | Should -Be 6
-        ($requests.Uri -join ',') | Should -BeExactly ($billingUris -join ',')
+        ($requests.Uri -join ',') | Should -BeExactly ($billingTest.Uris -join ',')
         @($requests | Where-Object { $_.Method -cne 'Get' -or $null -ne $_.Headers }).Count | Should -Be 0
         if ($Type) {
             $result.PSObject.TypeNames[0] | Should -BeExactly $Type
@@ -112,8 +112,9 @@ Describe 'Get-M365AdminCopilotBillingUsage shared reads' {
 
     It 'uses the existing persistent cache on a warm grouped call and refreshes it with Force' {
         $cold = Get-M365AdminCopilotBillingUsage
-        $requests = $global:copilotBillingTest.Requests
+        $requests = $billingTest.Requests
         $requests.Count | Should -Be 6
+        ($requests.Uri -join ',') | Should -BeExactly ($billingTest.Uris -join ',')
 
         $warm = Get-M365AdminCopilotBillingUsage
         $requests.Count | Should -Be 6
@@ -121,18 +122,49 @@ Describe 'Get-M365AdminCopilotBillingUsage shared reads' {
 
         $fresh = Get-M365AdminCopilotBillingUsage -Force
         $requests.Count | Should -Be 12
+        ($requests.Uri[6..11] -join ',') | Should -BeExactly ($billingTest.Uris -join ',')
         $fresh.BillingPolicies.Policies.Marker | Should -Be 7
         $fresh.HighUsageUsers.Policies.Marker | Should -Be 7
+
+        foreach ($selector in 'BillingPolicies', 'PayAsYouGoServices', 'HighUsageUsers') {
+            (Get-M365AdminCopilotBillingUsage -Name $selector).Policies.Marker | Should -Be 7
+        }
+        $requests.Count | Should -Be 12
+    }
+
+    It 'shares the policies cached by <Name> with All and the other selectors after Force' -ForEach @(
+        @{ Name = 'BillingPolicies'; Reads = @(0, 1, 2, 3, 4); Remaining = @(5) }
+        @{ Name = 'PayAsYouGoServices'; Reads = @(0, 5); Remaining = @(1, 2, 3, 4) }
+        @{ Name = 'HighUsageUsers'; Reads = @(0); Remaining = @(1, 2, 3, 4, 5) }
+    ) {
+        $requests = $billingTest.Requests
+        $cold = Get-M365AdminCopilotBillingUsage -Name $Name
+        $cold.Policies.Marker | Should -Be 1
+        ($requests.Uri -join ',') | Should -BeExactly ($billingTest.Uris[$Reads] -join ',')
+
+        $all = Get-M365AdminCopilotBillingUsage -Name All
+        $requests.Count | Should -Be 6
+        ($requests.Uri -join ',') | Should -BeExactly ($billingTest.Uris[$Reads + $Remaining] -join ',')
+        $all.BillingPolicies.Policies.Marker | Should -Be 1
+        $all.BillingPolicies.PolicyBudgets.Marker | Should -BeGreaterThan 1
+
+        $fresh = Get-M365AdminCopilotBillingUsage -Name $Name -Force
+        $fresh.Policies.Marker | Should -Be 7
+        ($requests.Uri -join ',') | Should -BeExactly ($billingTest.Uris[$Reads + $Remaining + $Reads] -join ',')
+        foreach ($selector in 'BillingPolicies', 'PayAsYouGoServices', 'HighUsageUsers') {
+            (Get-M365AdminCopilotBillingUsage -Name $selector).Policies.Marker | Should -Be 7
+        }
+        $requests.Count | Should -Be (6 + $Reads.Count)
     }
 
     It 'retries a null response at its next projection and reuses the successful response' {
-        $global:copilotBillingTest.NullFirst = $true
+        $billingTest.NullFirst = $true
         $result = Get-M365AdminCopilotBillingUsage -Force
 
         $result.BillingPolicies.Policies | Should -BeNullOrEmpty
         $result.PayAsYouGoServices.Policies.Marker | Should -Be 6
         $result.HighUsageUsers.Policies.Marker | Should -Be 6
-        $global:copilotBillingTest.Requests.Count | Should -Be 7
+        $billingTest.Requests.Count | Should -Be 7
     }
 
     It 'preserves a terminating portal failure and stops subsequent reads' {
@@ -153,7 +185,7 @@ Describe 'Get-M365AdminCopilotBillingUsage shared reads' {
         @{ Name = 'HighUsageUsers'; Reads = @(0); Property = 'Policies' }
     ) {
         $result = Get-M365AdminCopilotBillingUsage -Name $Name -Force -RawJson | ConvertFrom-Json
-        ($global:copilotBillingTest.Requests.Uri -join ',') | Should -BeExactly ($billingUris[$Reads] -join ',')
+        ($billingTest.Requests.Uri -join ',') | Should -BeExactly ($billingTest.Uris[$Reads] -join ',')
         if ($Property) {
             $result = $result.$Property
         }
@@ -163,6 +195,6 @@ Describe 'Get-M365AdminCopilotBillingUsage shared reads' {
             $warm = $warm.$Property
         }
         $warm.Marker | Should -Be 1
-        $global:copilotBillingTest.Requests.Count | Should -Be $Reads.Count
+        $billingTest.Requests.Count | Should -Be $Reads.Count
     }
 }
