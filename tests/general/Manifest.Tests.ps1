@@ -1,7 +1,38 @@
 ﻿Describe "Validating the module manifest" {
-	$moduleRoot = (Resolve-Path (Join-Path (Join-Path $global:testroot '..') 'M365Internals')).Path
-	$manifest = Import-PowerShellDataFile (Join-Path $moduleRoot 'M365Internals.psd1')
+	$moduleRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../M365Internals')).Path
+	$manifestPath = Join-Path $moduleRoot 'M365Internals.psd1'
+	$manifest = Import-PowerShellDataFile -LiteralPath $manifestPath
 	Context "Basic resources validation" {
+		It "Explicitly exports no cmdlets, aliases or variables" -TestCases @{ manifest = $manifest } {
+			foreach ($key in 'CmdletsToExport', 'AliasesToExport', 'VariablesToExport') {
+				$manifest[$key] -is [array] | Should -BeTrue -Because "$key must be an explicit array"
+				$manifest[$key].Count | Should -Be 0 -Because "$key must be empty"
+			}
+		}
+
+		It "Exports exactly the declared functions on cold import and leaves Utility usable" -TestCases @{ manifestPath = $manifestPath; manifest = $manifest } {
+			$pwsh = Join-Path $PSHOME ($IsWindows ? 'pwsh.exe' : 'pwsh')
+			$probe = {
+				$ErrorActionPreference = 'Stop'
+				# Using a Utility cmdlet before import would mask unintended re-exports.
+				if (Get-Module Microsoft.PowerShell.Utility) { throw 'Utility was already loaded' }
+				$module = Import-Module -Name $args[0] -PassThru
+				@{
+					Commands = @($module.ExportedCommands.Keys)
+					Functions = @($module.ExportedFunctions.Keys)
+					Variables = $module.ExportedVariables.Count
+					JsonSource = (Get-Command ConvertTo-Json).Source
+				} | ConvertTo-Json -Compress
+			}
+			$output = & $pwsh -NoProfile -NonInteractive -CommandWithArgs $probe.ToString() $manifestPath
+			$LASTEXITCODE | Should -Be 0
+			$exports = $output | ConvertFrom-Json
+			Compare-Object $manifest.FunctionsToExport $exports.Commands -CaseSensitive | Should -BeNullOrEmpty
+			Compare-Object $manifest.FunctionsToExport $exports.Functions -CaseSensitive | Should -BeNullOrEmpty
+			$exports.Variables | Should -Be 0
+			$exports.JsonSource | Should -Be 'Microsoft.PowerShell.Utility'
+		}
+
 		It "Exports all functions in the public folder" -TestCases @{ moduleRoot = $moduleRoot; manifest = $manifest } {
 			$publicFunctionPath = Join-Path $moduleRoot 'functions'
 			$files = Get-ChildItem $publicFunctionPath -Recurse -File | Where-Object Name -like "*.ps1"

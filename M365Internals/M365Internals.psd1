@@ -17,6 +17,9 @@
     Description       = 'The unofficial PowerShell module for interacting with the Microsoft 365 admin center.'
 
     FormatsToProcess  = @('M365Internals.Format.ps1xml')
+    CmdletsToExport   = @()
+    AliasesToExport   = @()
+    VariablesToExport = @()
     FunctionsToExport = @(
         'Connect-M365Portal',
         'Connect-M365PortalByBrowser',
