@@ -32,3 +32,40 @@ paths:
               schema:
                 type: object
                 description: Microsoft Loop settings. Exact schema pending.
+    post:
+      operationId: AppSettings.SetMicrosoftLoop
+  /admin/api/settings/apps/briefing:
+    get:
+      operationId: AppSettings.GetBriefing
+    post:
+      operationId: AppSettings.SetBriefing
+  /admin/api/settings/apps/m365groups:
+    get:
+      operationId: AppSettings.GetM365Groups
+    post:
+      operationId: AppSettings.SetM365Groups
+  /admin/api/settings/apps/store:
+    post:
+      operationId: AppSettings.SetStore
+  /admin/api/settings/apps/officeonline:
+    post:
+      operationId: AppSettings.SetOfficeOnline
+      x-nodoc-operation-context:
+        canonicalPath: /admin/api/settings/apps/officeonline
+  /admin/api/settings/apps/legacybriefing:
+    post:
+      operationId: AppSettings.SetLegacyBriefing
+      x-nodoc-operation-context:
+        canonicalPath: /admin/api/settings/apps/briefing
+  /admin/api/settings/apps/retired:
+    get:
+      operationId: AppSettings.GetRetired
+      x-nodoc-operation-context:
+        canonicalPath: /admin/api/settings/apps/unmapped
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: boolean

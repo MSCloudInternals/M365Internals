@@ -1,4 +1,18 @@
 ﻿function Copy-M365CacheValue {
+    <#
+    .SYNOPSIS
+        Copies a value for the module cache.
+
+    .DESCRIPTION
+        Recursively copies arrays, hashtables, ordered dictionaries and custom object note properties.
+        Other values pass through unchanged.
+
+    .PARAMETER Value
+        Value to copy, which may be null.
+
+    .EXAMPLE
+        Copy-M365CacheValue -Value @{ Items = @('Sample') }
+    #>
     param (
         [AllowNull()]
         [object]$Value

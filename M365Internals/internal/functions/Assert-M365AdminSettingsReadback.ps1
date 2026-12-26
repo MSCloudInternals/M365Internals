@@ -2,6 +2,24 @@
     <#
     .SYNOPSIS
         Stops a readback request when its effective session cannot be verified.
+
+    .DESCRIPTION
+        Marks the readback as skipped and throws if the request cannot be tied to the original write.
+
+    .PARAMETER Context
+        Readback state captured for the write.
+
+    .PARAMETER Uri
+        Optional request URI for tenant checks.
+
+    .PARAMETER Headers
+        Request headers to check for an explicit cookie override.
+
+    .PARAMETER WebSession
+        Request session to compare with the captured and current references.
+
+    .EXAMPLE
+        Assert-M365AdminSettingsReadback -Context $sampleContext
     #>
     [CmdletBinding()]
     param (

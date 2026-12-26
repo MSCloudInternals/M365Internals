@@ -1,86 +1,154 @@
 ﻿Describe 'Compare M365 admin spec coverage' {
     BeforeAll {
-        if ($global:testroot) {
-            $repoRoot = (Resolve-Path (Join-Path $global:testroot '..')).Path
-        }
-        else {
-            $repoRoot = (Resolve-Path (Join-Path (Join-Path $PSScriptRoot '..') '..')).Path
-        }
-        . (Join-Path (Join-Path $repoRoot 'build') 'Compare-M365AdminSpecCoverage.ps1')
-        $specRoot = Join-Path (Join-Path (Join-Path $repoRoot 'tests') 'fixtures') 'm365-admin-spec-sample'
-        $artifactRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("M365Internals-SpecCoverage-" + [Guid]::NewGuid().Guid)
+        $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+        . (Join-Path $repoRoot 'build/Compare-M365AdminSpecCoverage.ps1')
+        $specRoot = Join-Path $repoRoot 'tests/fixtures/m365-admin-spec-sample'
+        $artifactRoot = Join-Path $TestDrive 'artifacts'
         $comparison = Compare-M365AdminSpecCoverage -RepositoryRoot $repoRoot -SpecRoot $specRoot -OutputDirectory $artifactRoot
+        $rows = @{}
+        foreach ($row in $comparison.Details) { $rows[$row.OperationId] = $row }
     }
 
-    AfterAll {
-        if ($artifactRoot -and (Test-Path -LiteralPath $artifactRoot)) {
-            Remove-Item -LiteralPath $artifactRoot -Recurse -Force
+    It 'keeps the spec alias and names the actual <Verb> command for <Setting>' -ForEach @(
+        @{ Verb = 'Get'; Setting = 'OfficeOnTheWeb'; Target = 'officeonline'; Source = 'CanonicalPath' }
+        @{ Verb = 'Set'; Setting = 'OfficeOnTheWeb'; Target = 'officeonline'; Source = 'CanonicalPath' }
+        @{ Verb = 'Get'; Setting = 'MicrosoftLoop'; Target = 'looppolicy'; Source = 'SettingName' }
+        @{ Verb = 'Set'; Setting = 'MicrosoftLoop'; Target = 'looppolicy'; Source = 'SettingName' }
+    ) {
+        $row = $rows["AppSettings.$Verb$Setting"]
+        $row.CoverageStatus | Should -Be 'Alias'
+        $row.AliasSource | Should -Be $Source
+        $row.MatchedPathTemplate | Should -Be "/admin/api/settings/apps/$Target"
+        $row.MappedCmdlets | Should -Be @("$Verb-M365AdminAppSetting")
+    }
+
+    It 'keeps alias metadata without claiming coverage for <Id>' -ForEach @(
+        @{ Id = 'AppSettings.SetLegacyBriefing'; Target = 'briefing'; Status = 'MethodDrift' }
+        @{ Id = 'AppSettings.GetRetired'; Target = 'unmapped'; Status = 'MissingFromRegistryAndCode' }
+    ) {
+        $row = $rows[$Id]
+        $row.AliasSource | Should -Be 'CanonicalPath'
+        $row.CanonicalPath | Should -Be "/admin/api/settings/apps/$Target"
+        $row.MatchedPathTemplate | Should -Be $row.CanonicalPath
+        $row.CoverageStatus | Should -Be $Status
+        $row.MappedCmdlets | Should -HaveCount 0
+        $comparison.HighConfidenceMissing.OperationId | Should -Not -Contain $Id
+    }
+
+    It 'preserves nodoc canonical paths, self references and registry evidence' {
+        $office = $rows['AppSettings.GetOfficeOnTheWeb']
+        $office.PathTemplate | Should -Be '/admin/api/settings/apps/officeontheweb'
+        $office.EffectivePathTemplate | Should -Be '/admin/api/settings/apps/officeonline'
+        $office.RegistrySources | Should -Contain 'PlaywrightPlan:OfficeOnline:Get'
+        $rows['AppSettings.SetOfficeOnline'].CoverageStatus | Should -Be 'Implemented'
+        $rows['AppSettings.GetMicrosoftLoop'].EffectivePathTemplate | Should -Be '/admin/api/settings/apps/MicrosoftLoop'
+    }
+
+    It 'does not extend GET-only <_> to POST' -ForEach 'Briefing', 'M365Groups' {
+        $rows["AppSettings.Get$_"].MappedCmdlets | Should -Be @('Get-M365AdminAppSetting')
+        $rows["AppSettings.Set$_"].CoverageStatus | Should -Be 'MethodDrift'
+        $rows["AppSettings.Set$_"].MappedCmdlets | Should -HaveCount 0
+    }
+
+    It 'classifies <Id> as <Kind> with <Status> evidence' -ForEach @(
+        @{ Id = 'UsersGroups.ListUsers'; Kind = 'ReadPost'; Status = 'Implemented' }
+        @{ Id = 'UsersGroups.GetList'; Kind = 'Read'; Status = 'MethodDrift' }
+        @{ Id = 'UsersGroups.SaveCommonDVPreferences'; Kind = 'Mutation'; Status = 'MissingFromRegistryAndCode' }
+        @{ Id = 'GraphProxy.Batch'; Kind = 'Unknown'; Status = 'RouteReferenceOnly' }
+        @{ Id = 'Sample.Lookup'; Kind = 'ReadPost'; Status = 'MissingFromRegistryAndCode' }
+        @{ Id = 'Sample.Analyze'; Kind = 'Unknown'; Status = 'MissingFromRegistryAndCode' }
+        @{ Id = 'Sample.GetParent'; Kind = 'Read'; Status = 'MissingFromRegistryAndCode' }
+        @{ Id = 'SecuritySettings.UpdateActivityTimeout'; Kind = 'Mutation'; Status = 'ProposedWriteOnly' }
+        @{ Id = 'CompanySettings.SetTheme'; Kind = 'Mutation'; Status = 'Implemented' }
+        @{ Id = 'CompanySettings.PostTheme'; Kind = 'Unknown'; Status = 'ProposedWriteOnly' }
+    ) {
+        $rows[$Id].OperationKind | Should -Be $Kind
+        $rows[$Id].CoverageStatus | Should -Be $Status
+        if ($Status -ne 'Implemented') { $rows[$Id].MappedCmdlets | Should -HaveCount 0 }
+    }
+
+    It 'records complementary evidence and multiple actual setters without counting the probes' {
+        $rows['UsersGroups.ListUsers'].MappingSources | Should -Contain 'CmdletApiMapping:Get-M365AdminUserSetting'
+        $rows['Agents.SetFrontierAccess'].MappingSources | Should -Contain 'CmdletOperation:Set-M365AdminAgentFrontierAccess'
+        $rows['AppSettings.SetStore'].MappedCmdlets | Should -Be @('Set-M365AdminAppSetting', 'Set-M365AdminUserOwnedAppSetting')
+        $rows['SecuritySettings.SetGuestUserPolicy'].MappedCmdlets | Should -Be @('Set-M365AdminMicrosoft365GroupSetting', 'Set-M365AdminSecuritySetting')
+        $rows['Billing.GetPermissions'].MappedCmdlets | Should -Be @('Get-M365AdminMicrosoft365BackupSetting')
+    }
+
+    It 'limits the shortlist to concrete reads with a documented response' {
+        foreach ($id in 'Sample.GetPending', 'Sample.StartJob', 'AppSettings.GetMicrosoftLoop') {
+            $rows[$id].PendingSchema | Should -BeTrue
         }
+        $rows['Sample.GetEmpty'].PendingSchema | Should -BeFalse
+        $rows['Sample.GetEmpty'].HasResponseSchema | Should -BeFalse
+        $rows['Billing.GetBillingModel'].CoverageStatus | Should -Be 'MissingFromRegistryAndCode'
+        $comparison.HighConfidenceMissing.OperationId | Should -Be @('Billing.GetBillingModel')
     }
 
-    It 'parses canonical path aliases from the nodoc spec' {
-        $officeOnTheWeb = $comparison.SpecOperations | Where-Object OperationId -eq 'AppSettings.GetOfficeOnTheWeb'
-
-        $officeOnTheWeb.PathTemplate | Should -Be '/admin/api/settings/apps/officeontheweb'
-        $officeOnTheWeb.EffectivePathTemplate | Should -Be '/admin/api/settings/apps/officeonline'
-    }
-
-    It 'keeps non-aliased operations on their original paths' {
-        $loop = $comparison.SpecOperations | Where-Object OperationId -eq 'AppSettings.GetMicrosoftLoop'
-
-        $loop.PathTemplate | Should -Be '/admin/api/settings/apps/MicrosoftLoop'
-        $loop.EffectivePathTemplate | Should -Be '/admin/api/settings/apps/MicrosoftLoop'
-        $loop.PendingSchema | Should -BeTrue
-    }
-
-    It 'treats canonical aliases as covered by the current registry' {
-        $officeOnTheWeb = $comparison.Details | Where-Object OperationId -eq 'AppSettings.GetOfficeOnTheWeb'
-
-        $officeOnTheWeb.CoverageStatus | Should -Be 'CoveredByRegistry'
-        $officeOnTheWeb.RegistrySources | Should -Contain 'PlaywrightPlan:OfficeOnline:Get'
-    }
-
-    It 'surfaces unmapped operations as missing from registry and code' {
-        $billingModel = $comparison.Details | Where-Object OperationId -eq 'Billing.GetBillingModel'
-
-        $billingModel.CoverageStatus | Should -Be 'MissingFromRegistryAndCode'
-        $comparison.HighConfidenceMissing.OperationId | Should -Contain 'Billing.GetBillingModel'
-    }
-
-    It 'records existing policy POST operations outside executable plans' {
-        $operations = @(Get-M365AdminSpecCoverageRegistryOperations -RepositoryRoot $repoRoot)
-        foreach ($path in @('/admin/api/settings/company/frontier/access', '/admin/api/settings/company/copilotpolicy/pin')) {
-            $writes = @($operations | Where-Object { $_.PathTemplate -eq $path -and $_.Method -eq 'Post' })
-            $writes | Should -HaveCount 1
-            $writes[0].Source | Should -Be 'CmdletOperation'
-            $writes[0].RequestName | Should -BeLike 'Set-M365Admin*'
+    It 'uses the actual method in a synthetic tree with grouped helpers and stale declarations' {
+        $root = Join-Path $TestDrive 'synthetic'
+        foreach ($folder in 'M365Internals/functions', 'M365Internals/internal/functions', 'M365Ray', 'build/metadata', 'docs', 'tests') {
+            $null = New-Item -ItemType Directory -Path (Join-Path $root $folder) -Force
         }
+        Copy-Item (Join-Path $repoRoot 'build/PortalSurfaceRegistry.ps1') (Join-Path $root 'build')
+        "@{ FunctionsToExport = @('Set-M365AdminAppSetting') }" | Set-Content "$root/M365Internals/M365Internals.psd1"
+        @'
+function Set-M365AdminAppSetting {
+    param([ValidateSet('Store')]$Name)
+    $path = Get-M365AdminAppSettingPath -Name $Name
+    $request = @{ Path = $path; Method = 'Patch' }
+    Invoke-M365AdminRestMethod @request
+    # /admin/api/billing/BillingModel
+}
+'@ | Set-Content "$root/M365Internals/functions/Set-M365AdminAppSetting.ps1"
+        @'
+function Get-Unrelated { 'unused' }
+function Get-M365AdminAppSettingPath {
+    param($Name)
+    switch ($Name) { 'Store' { '/admin/api/settings/apps/store' } }
+}
+'@ | Set-Content "$root/M365Internals/internal/functions/Settings.ps1"
+        @'
+{"CmdletOperations":[{"Cmdlet":"Set-M365AdminAppSetting","Method":"Post","PathTemplate":"/admin/api/settings/apps/store"}],
+ "PlaywrightPlans":[],"InteractiveSurfaces":[]}
+'@ | Set-Content "$root/build/metadata/portal-surface-registry.json"
+        '[{"Cmdlet":"Set-M365AdminAppSetting","Method":"POST","ApiUri":"https://admin.cloud.microsoft/admin/api/settings/apps/store"}]' |
+            Set-Content "$root/M365Ray/CmdletApiMapping.json"
+        '/admin/api/billing/BillingModel' | Set-Content "$root/docs/guide.md", "$root/tests/Example.Tests.ps1"
+        @'
+paths:
+  /admin/api/settings/apps/store:
+    post:
+      operationId: Sample.Stale
+    patch:
+      operationId: Sample.Real
+  /admin/api/billing/BillingModel:
+    get:
+      operationId: Sample.Unmapped
+'@ | Set-Content "$root/sample.yml"
+        $sample = Compare-M365AdminSpecCoverage -RepositoryRoot $root -SpecRoot $root -OutputDirectory "$root/out"
+        ($sample.Details | Where-Object Method -eq 'Patch').MappedCmdlets | Should -Be @('Set-M365AdminAppSetting')
+        ($sample.Details | Where-Object Method -eq 'Post').CoverageStatus | Should -Be 'RouteReferenceOnly'
+        ($sample.Details | Where-Object Method -eq 'Get').CoverageStatus | Should -Be 'MissingFromRegistryAndCode'
+        (Get-Content "$root/out/m365-admin-spec-coverage-high-confidence.json" -Raw).Trim() | Should -Be '[]'
     }
 
-    It 'records the Copilot Code approval policy GET outside executable plans' {
-        $operations = @(Get-M365AdminSpecCoverageRegistryOperations -RepositoryRoot $repoRoot)
-        $policy = @($operations | Where-Object PathTemplate -ceq '/admin/api/copilotsettings/CopilotCodeAutoApprove/settinginfo')
-
-        $policy | Should -HaveCount 1
-        $policy[0].Method | Should -Be 'Get'
-        $policy[0].Source | Should -Be 'CmdletOperation'
-        $policy[0].RequestName | Should -Be 'Get-M365AdminCopilotSetting'
+    It 'retains standalone registry records for <Cmdlet> on <Path>' -ForEach @(
+        @{ Path = '/admin/api/settings/company/frontier/access'; Method = 'Post'; Cmdlet = 'Set-M365AdminAgentFrontierAccess' }
+        @{ Path = '/admin/api/settings/company/copilotpolicy/pin'; Method = 'Post'; Cmdlet = 'Set-M365AdminCopilotPinPolicy' }
+        @{ Path = '/admin/api/copilotsettings/CopilotCodeAutoApprove/settinginfo'; Method = 'Get'; Cmdlet = 'Get-M365AdminCopilotSetting' }
+        @{ Path = '/admin/api/features/agent365/config'; Method = 'Get'; Cmdlet = 'Get-M365AdminFeature' }
+    ) {
+        $operations = @($comparison.RegistryOperations | Where-Object { $_.PathTemplate -ceq $Path -and $_.Method -eq $Method })
+        $operations | Should -HaveCount 1
+        $operations[0].Source | Should -Be 'CmdletOperation'
+        $operations[0].RequestName | Should -Be $Cmdlet
     }
 
-    It 'writes JSON artifacts for the coverage report' {
-        Test-Path -LiteralPath (Join-Path $artifactRoot 'm365-admin-spec-coverage-summary.json') | Should -BeTrue
-        Test-Path -LiteralPath (Join-Path $artifactRoot 'm365-admin-spec-coverage-details.json') | Should -BeTrue
-        Test-Path -LiteralPath (Join-Path $artifactRoot 'm365-admin-spec-coverage-high-confidence.json') | Should -BeTrue
-    }
-
-    It 'records the Agent 365 config GET outside executable plans' {
-        $operations = @(Get-M365AdminSpecCoverageRegistryOperations -RepositoryRoot $repoRoot)
-        $config = @($operations | Where-Object PathTemplate -ceq '/admin/api/features/agent365/config')
-
-        $config | Should -HaveCount 1
-        $config[0].Method | Should -Be 'Get'
-        $config[0].Source | Should -Be 'CmdletOperation'
-        $config[0].RequestName | Should -Be 'Get-M365AdminFeature'
+    It 'writes summary and array artifacts even for a single shortlisted operation' {
+        $prefix = Join-Path $artifactRoot 'm365-admin-spec-coverage'
+        (Get-Content "$prefix-summary.json" -Raw | ConvertFrom-Json).HighConfidenceMissingCount | Should -Be 1
+        (Get-Content "$prefix-details.json" -Raw | ConvertFrom-Json) | Should -HaveCount $comparison.Details.Count
+        (Get-Content "$prefix-high-confidence.json" -Raw).TrimStart() | Should -BeLike '`[*'
     }
 }
-

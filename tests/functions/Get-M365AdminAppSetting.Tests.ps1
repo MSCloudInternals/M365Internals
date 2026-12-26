@@ -24,6 +24,44 @@
         $result.Planner.Endpoint | Should -Be '/admin/api/settings/apps/planner'
         $result.ToDo.Endpoint | Should -Be '/admin/api/settings/apps/todo'
         $result.UserOwnedAppsAndServices.Endpoint | Should -Be '/admin/api/settings/apps/userownedapps'
+        $result.PSObject.Properties.Name | Should -Not -Contain 'Briefing'
+        $result.PSObject.Properties.Name | Should -Not -Contain 'Microsoft365Groups'
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 0 -Exactly -ParameterFilter {
+            $Path -in '/admin/api/settings/apps/briefing', '/admin/api/settings/apps/m365groups'
+        }
+    }
+
+    It 'keeps opt-in settings out of the raw All bundle' {
+        $raw = Get-M365AdminAppSetting -Name All -Raw
+
+        $raw.PSObject.Properties.Name | Should -Not -Contain 'Briefing'
+        $raw.PSObject.Properties.Name | Should -Not -Contain 'Microsoft365Groups'
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 25 -Exactly
+    }
+
+    It 'reads <Name> only on request and preserves arbitrary fields' -ForEach @(
+        @{ Name = 'Briefing'; ExpectedPath = '/admin/api/settings/apps/briefing' }
+        @{ Name = 'Microsoft365Groups'; ExpectedPath = '/admin/api/settings/apps/m365groups' }
+    ) {
+        Mock -ModuleName M365Internals Get-M365AdminPortalData {
+            [pscustomobject]@{ Synthetic = [pscustomobject]@{ Values = @('x', $false, $null) } }
+        }
+
+        $result = Get-M365AdminAppSetting -Name $Name -Force
+        $result.PSObject.TypeNames | Should -Contain "M365Admin.AppSetting.$Name"
+        $result.ItemName | Should -BeExactly $Name
+        $result.Endpoint | Should -BeExactly $ExpectedPath
+        $expectedKey = "M365AdminAppSetting:$Name"
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
+            $Path -ceq $ExpectedPath -and $CacheKey -ceq $expectedKey -and $Force -and
+            (-not $Method -or $Method -eq 'Get') -and $null -eq $Body
+        }
+
+        $raw = Get-M365AdminAppSetting -Name $Name -Raw
+        $json = Get-M365AdminAppSetting -Name $Name -RawJson | ConvertFrom-Json
+        foreach ($payload in $result.RawData, $raw, $json) {
+            ConvertTo-Json -InputObject $payload -Depth 5 -Compress | Should -BeExactly '{"Synthetic":{"Values":["x",false,null]}}'
+        }
     }
 
     It 'maps <Name> to <ExpectedPath>' -TestCases @(
@@ -34,6 +72,7 @@
         @{ Name = 'OfficeScripts'; ExpectedPath = '/admin/api/settings/apps/officescripts' }
         @{ Name = 'Planner'; ExpectedPath = '/admin/api/settings/apps/planner' }
         @{ Name = 'Project'; ExpectedPath = '/admin/api/settings/apps/projectonline' }
+        @{ Name = 'Store'; ExpectedPath = '/admin/api/settings/apps/store' }
         @{ Name = 'TeamsProvisioningCustomization'; ExpectedPath = '/admin/api/TeamsProvisioning/Customization' }
         @{ Name = 'ToDo'; ExpectedPath = '/admin/api/settings/apps/todo' }
         @{ Name = 'UserOwnedAppsAndServices'; ExpectedPath = '/admin/api/settings/apps/userownedapps' }

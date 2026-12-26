@@ -2,6 +2,22 @@
     <#
     .SYNOPSIS
         Tests whether the active portal connection still matches a captured identity.
+
+    .DESCRIPTION
+        Returns true when the captured identity still matches
+        and any supplied request paths pass the tenant checks.
+
+    .PARAMETER Generation
+        Captured connection generation identifier.
+
+    .PARAMETER TenantId
+        Expected tenant identifier, if supplied.
+
+    .PARAMETER RequestPath
+        Optional relative paths to check for tenant conflicts.
+
+    .EXAMPLE
+        Test-M365PortalConnectionGeneration -Generation $sampleGeneration
     #>
     [CmdletBinding()]
     [OutputType([bool])]

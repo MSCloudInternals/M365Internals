@@ -4,11 +4,15 @@
         Retrieves Microsoft 365 admin center domain data.
 
     .DESCRIPTION
-        Reads domain inventory, DNS health, records, dependency, and export data from the domain
-        endpoints observed in the admin center settings HAR.
+        Reads domain inventory, aggregate health, DNS records, dependency, and export data
+        from the Microsoft 365 admin center.
 
     .PARAMETER List
         Retrieves the domain list payload.
+
+    .PARAMETER Summary
+        Retrieves aggregate domain counts and health totals. The response includes the
+        portal's Succeeded, Message, and Data fields when supplied.
 
     .PARAMETER Verified
         Retrieves the verified domains used by the Active users view. RawJson returns a JSON array.
@@ -82,6 +86,11 @@
         Retrieves the current domain list.
 
     .EXAMPLE
+        Get-M365AdminDomain -Summary
+
+        Retrieves the domain summary for the tenant.
+
+    .EXAMPLE
         Get-M365AdminDomain -Verified -RawJson
 
         Retrieves verified domains as a JSON array.
@@ -105,6 +114,9 @@
     param (
         [Parameter(ParameterSetName = 'List')]
         [switch]$List,
+
+        [Parameter(ParameterSetName = 'Summary')]
+        [switch]$Summary,
 
         [Parameter(ParameterSetName = 'Verified')]
         [switch]$Verified,
@@ -182,8 +194,14 @@
     )
 
     process {
+        $view = $PSCmdlet.ParameterSetName
+        if ($view -eq 'Summary' -and -not $Summary) {
+            $view = 'List'
+        }
+
         $escapedDomainName = if ($PSBoundParameters.ContainsKey('DomainName')) { [uri]::EscapeDataString($DomainName) } else { $null }
-        $path = switch ($PSCmdlet.ParameterSetName) {
+        $path = switch ($view) {
+            'Summary' { '/admin/api/Domains/Summary' }
             'Verified' { '/admin/api/Domains/Verified' }
             'Customization' { '/admin/api/DomainList/Customization' }
             'BuyModel' { '/admin/api/Domains/GetDomainBuyModel' }
@@ -205,9 +223,9 @@
             default { '/admin/api/Domains/List' }
         }
 
-        $cacheKey = 'M365AdminDomain:{0}:{1}' -f $PSCmdlet.ParameterSetName, ($path -replace '[^A-Za-z0-9:/?=&-]', '_')
+        $cacheKey = 'M365AdminDomain:{0}:{1}' -f $view, ($path -replace '[^A-Za-z0-9:/?=&-]', '_')
 
-        if ($PSCmdlet.ParameterSetName -eq 'Dependencies') {
+        if ($view -eq 'Dependencies') {
             try {
                 $rawResult = Get-M365AdminPortalData -Path $path -CacheKey $cacheKey -Force:$Force
             }
@@ -226,13 +244,16 @@
             return Resolve-M365AdminOutput -DefaultValue $result -RawValue $rawResult -Raw:$Raw -RawJson:$RawJson
         }
 
-        $rawResult = Get-M365AdminPortalData -Path $path -CacheKey $cacheKey -Force:$Force -PreserveJsonArray:($PSCmdlet.ParameterSetName -eq 'Verified')
-        $additionalProperties = @{ DomainName = $DomainName }
-        if ($PSCmdlet.ParameterSetName -eq 'Verified' -and $rawResult -is [array]) {
+        $rawResult = Get-M365AdminPortalData -Path $path -Method Get -CacheKey $cacheKey -Force:$Force -PreserveJsonArray:($view -eq 'Verified')
+        $additionalProperties = @{}
+        if ($view -ne 'Summary') {
+            $additionalProperties.DomainName = $DomainName
+        }
+        if ($view -eq 'Verified' -and $rawResult -is [array]) {
             $additionalProperties.Items = $rawResult
         }
 
-        $result = ConvertTo-M365AdminResult -InputObject $rawResult -TypeName ("M365Admin.Domain.{0}" -f $PSCmdlet.ParameterSetName) -Category 'Domains' -ItemName $PSCmdlet.ParameterSetName -Endpoint $path -AdditionalProperties $additionalProperties
+        $result = ConvertTo-M365AdminResult -InputObject $rawResult -TypeName ("M365Admin.Domain.{0}" -f $view) -Category 'Domains' -ItemName $view -Endpoint $path -AdditionalProperties $additionalProperties
         return Resolve-M365AdminOutput -DefaultValue $result -RawValue $rawResult -Raw:$Raw -RawJson:$RawJson
     }
 }

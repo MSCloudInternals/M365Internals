@@ -971,5 +971,128 @@
 	{
 		"Cmdlet": "Get-M365AdminIntuneDevice",
 		"ApiUri": "https://admin.cloud.microsoft/admin/api/Intune/devices"
+	},
+	{
+		"Cmdlet": "Get-M365AdminAppSetting",
+		"ApiUri": "https://admin.cloud.microsoft/admin/api/settings/apps/briefing",
+		"Method": "GET",
+		"Parameters": {
+			"Name": "fixed:Briefing"
+		}
+	},
+	{
+		"Cmdlet": "Get-M365AdminAppSetting",
+		"ApiUri": "https://admin.cloud.microsoft/admin/api/settings/apps/m365groups",
+		"Method": "GET",
+		"Parameters": {
+			"Name": "fixed:Microsoft365Groups"
+		}
+	},
+	{
+		"Cmdlet": "Get-M365AdminDomain",
+		"ApiUri": "https://admin.cloud.microsoft/admin/api/Domains/Summary",
+		"Method": "GET",
+		"Parameters": {
+			"Summary": "fixed:true"
+		},
+		"SwitchParameters": [
+			"Summary"
+		]
+	},
+	{
+		"Cmdlet": "Get-M365AdminHealth",
+		"ApiUri": "https://admin.cloud.microsoft/admin/api/messagecenter",
+		"Method": "GET",
+		"Parameters": {
+			"Name": "fixed:MessageCenterMessages"
+		}
+	},
+	{
+		"Cmdlet": "Get-M365AdminHealth",
+		"ApiUri": "https://admin.cloud.microsoft/admin/api/messagecenter/configuration",
+		"Method": "GET",
+		"Parameters": {
+			"Name": "fixed:MessageCenterConfiguration"
+		}
+	},
+	{
+		"Cmdlet": "Get-M365AdminHealth",
+		"ApiUri": "https://admin.cloud.microsoft/admin/api/messagecenter/GetDisplayPreferences",
+		"Method": "GET",
+		"Parameters": {
+			"Name": "fixed:MessageCenterDisplayPreferences"
+		}
+	},
+	{
+		"Cmdlet": "Get-M365AdminHealth",
+		"ApiUri": "https://admin.cloud.microsoft/admin/api/messagecenter/GetPlannerIntegrationPreferences",
+		"Method": "GET",
+		"Parameters": {
+			"Name": "fixed:MessageCenterPlannerIntegrationPreferences"
+		}
+	},
+	{
+		"Cmdlet": "Get-M365AdminHealth",
+		"ApiUri": "https://admin.cloud.microsoft/admin/api/messagecenter/GetPlannerIntegrationTaskSet",
+		"Method": "GET",
+		"Parameters": {
+			"Name": "fixed:MessageCenterPlannerIntegrationTaskSet"
+		}
+	},
+	{
+		"Cmdlet": "Get-M365AdminHealth",
+		"ApiUri": "https://admin.cloud.microsoft/admin/api/servicehealth/getDisplayPreferences",
+		"Method": "GET",
+		"Parameters": {
+			"Name": "fixed:ServiceHealthDisplayPreferences"
+		}
+	},
+	{
+		"Cmdlet": "Get-M365AdminHealth",
+		"ApiUri": "https://admin.cloud.microsoft/admin/api/servicehealth/status/activeCM",
+		"Method": "GET",
+		"Parameters": {
+			"Name": "fixed:ServiceHealthActiveCM"
+		}
+	},
+	{
+		"Cmdlet": "Get-M365AdminReportSetting",
+		"ApiUri": "https://admin.cloud.microsoft/admin/api/admindashboard/preferences",
+		"Method": "GET",
+		"Parameters": {
+			"Name": "fixed:AdminDashboardPreferences"
+		}
+	},
+	{
+		"Cmdlet": "Get-M365AdminReportSetting",
+		"ApiUri": "https://admin.cloud.microsoft/admin/api/metrics/GetOverviewMetrics",
+		"Method": "GET",
+		"Parameters": {
+			"Name": "fixed:OverviewMetrics"
+		}
+	},
+	{
+		"Cmdlet": "Get-M365AdminReportSetting",
+		"ApiUri": "https://admin.cloud.microsoft/admin/api/products/inactiveUsers/OneDriveUsage",
+		"Method": "GET",
+		"Parameters": {
+			"Name": "fixed:InactiveUsersOneDriveUsage"
+		}
+	},
+	{
+		"Cmdlet": "Get-M365AdminReportSetting",
+		"ApiUri": "https://admin.cloud.microsoft/admin/api/products/inactiveUsers/OneDriveUsageVSB",
+		"Method": "GET",
+		"Parameters": {
+			"Name": "fixed:InactiveUsersOneDriveUsageVSB"
+		}
+	},
+	{
+		"Cmdlet": "Get-M365AdminReportSetting",
+		"ApiUri": "https://admin.cloud.microsoft/admin/api/products/inactiveUsers/TeamsUsage",
+		"Method": "GET",
+		"Parameters": {
+			"Name": "fixed:InactiveUsersTeamsUsage"
+		}
 	}
 ]

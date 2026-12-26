@@ -2,6 +2,16 @@
     <#
     .SYNOPSIS
         Reads identity evidence from the portal shell's nested JSON objects.
+
+    .DESCRIPTION
+        Returns the nested client data object when both JSON layers are valid.
+        Missing or malformed data yields no identity.
+
+    .PARAMETER Shell
+        Parsed shell response containing the navigation data.
+
+    .EXAMPLE
+        Get-M365PortalShellIdentity -Shell $sampleShell
     #>
     [CmdletBinding()]
     param (

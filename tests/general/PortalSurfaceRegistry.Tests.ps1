@@ -174,6 +174,49 @@ Describe 'Portal surface registry' {
         $enhancedRestoreMapping.MatchBodyIncludes | Should -Contain 'solutions/backupRestore/protectionUnits/microsoft.graph.mailboxProtectionUnit/$count'
     }
 
+    Context 'Read mappings exported for documentation sync' {
+        BeforeAll {
+            $mappings = Convert-PortalSurfaceRegistryToCmdletApiMappings -RepositoryRoot $repoRoot
+        }
+
+        It 'exports one exact GET mapping for <Cmdlet> <View>' -ForEach @(
+            @{ Cmdlet = 'Get-M365AdminDomain'; View = 'Summary'; Path = '/admin/api/Domains/Summary' }
+            @{ Cmdlet = 'Get-M365AdminHealth'; View = 'MessageCenterMessages'; Path = '/admin/api/messagecenter' }
+            @{ Cmdlet = 'Get-M365AdminHealth'; View = 'MessageCenterDisplayPreferences'; Path = '/admin/api/messagecenter/GetDisplayPreferences' }
+            @{ Cmdlet = 'Get-M365AdminHealth'; View = 'MessageCenterPlannerIntegrationPreferences'; Path = '/admin/api/messagecenter/GetPlannerIntegrationPreferences' }
+            @{ Cmdlet = 'Get-M365AdminHealth'; View = 'MessageCenterPlannerIntegrationTaskSet'; Path = '/admin/api/messagecenter/GetPlannerIntegrationTaskSet' }
+            @{ Cmdlet = 'Get-M365AdminHealth'; View = 'MessageCenterConfiguration'; Path = '/admin/api/messagecenter/configuration' }
+            @{ Cmdlet = 'Get-M365AdminHealth'; View = 'ServiceHealthDisplayPreferences'; Path = '/admin/api/servicehealth/getDisplayPreferences' }
+            @{ Cmdlet = 'Get-M365AdminHealth'; View = 'ServiceHealthActiveCM'; Path = '/admin/api/servicehealth/status/activeCM' }
+            @{ Cmdlet = 'Get-M365AdminReportSetting'; View = 'AdminDashboardPreferences'; Path = '/admin/api/admindashboard/preferences' }
+            @{ Cmdlet = 'Get-M365AdminReportSetting'; View = 'OverviewMetrics'; Path = '/admin/api/metrics/GetOverviewMetrics' }
+            @{ Cmdlet = 'Get-M365AdminReportSetting'; View = 'InactiveUsersOneDriveUsage'; Path = '/admin/api/products/inactiveUsers/OneDriveUsage' }
+            @{ Cmdlet = 'Get-M365AdminReportSetting'; View = 'InactiveUsersOneDriveUsageVSB'; Path = '/admin/api/products/inactiveUsers/OneDriveUsageVSB' }
+            @{ Cmdlet = 'Get-M365AdminReportSetting'; View = 'InactiveUsersTeamsUsage'; Path = '/admin/api/products/inactiveUsers/TeamsUsage' }
+            @{ Cmdlet = 'Get-M365AdminAppSetting'; View = 'Briefing'; Path = '/admin/api/settings/apps/briefing' }
+            @{ Cmdlet = 'Get-M365AdminAppSetting'; View = 'Microsoft365Groups'; Path = '/admin/api/settings/apps/m365groups' }
+        ) {
+            $uri = "https://admin.cloud.microsoft$Path"
+            $matchesForUri = @($mappings | Where-Object { $_.Cmdlet -eq $Cmdlet -and $_.ApiUri -eq $uri })
+            $matchesForUri.Count | Should -Be 1
+            $mapping = $matchesForUri[0]
+            $mapping.Cmdlet | Should -BeExactly $Cmdlet
+            $mapping.ApiUri | Should -BeExactly $uri
+            $mapping.Method | Should -BeExactly 'GET'
+            $mapping.Parameters.Count | Should -Be 1
+            if ($Cmdlet -eq 'Get-M365AdminDomain') {
+                $mapping.Parameters.Keys | Should -BeExactly 'Summary'
+                $mapping.Parameters.Summary | Should -BeExactly 'fixed:true'
+                $mapping.SwitchParameters | Should -BeExactly @('Summary')
+            }
+            else {
+                $mapping.Parameters.Keys | Should -BeExactly 'Name'
+                $mapping.Parameters.Name | Should -BeExactly "fixed:$View"
+                $mapping.Contains('SwitchParameters') | Should -BeFalse
+            }
+        }
+    }
+
     It 'returns tracked request prefixes from the registry' {
         $trackedPrefixes = Get-PortalSurfaceTrackedRequestPrefixes -RepositoryRoot $repoRoot
 

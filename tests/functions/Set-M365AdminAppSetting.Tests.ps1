@@ -106,6 +106,21 @@
     }
 }
 
+Describe 'Read-only app settings' {
+    It 'rejects <Name> at parameter binding before any baseline or write' -ForEach @(
+        @{ Name = 'Briefing' }
+        @{ Name = 'Microsoft365Groups' }
+    ) {
+        Mock -ModuleName M365Internals Get-M365AdminSettingsWriteBaseline { throw 'Unexpected baseline' }
+        Mock -ModuleName M365Internals Invoke-M365AdminRestMethod { throw 'Unexpected write' }
+
+        { Set-M365AdminAppSetting -Name $Name -Settings @{ Synthetic = 1 } -Confirm:$false } |
+            Should -Throw -ErrorId 'ParameterArgumentValidationError,Set-M365AdminAppSetting'
+        Should -Invoke Get-M365AdminSettingsWriteBaseline -ModuleName M365Internals -Times 0 -Exactly
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 0 -Exactly
+    }
+}
+
 Describe 'Settings write baseline transport' {
     . "$PSScriptRoot/SettingsWriteConnection.ps1"
 

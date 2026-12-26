@@ -1,5 +1,7 @@
 ﻿# Internal Functions
 
-Put private helper functions for M365Internals in this folder.
+The module dot-sources every `.ps1` file in this folder. Keep these helpers private and out of the manifest exports.
 
-These scripts are dot-sourced by the module but should not be exported from the manifest.
+Group closely related helpers in a script named for their shared domain. For example, `M365AdminOutput.ps1` handles result shaping and output selection, and `M365AdminCommandCatalog.ps1` defines catalog groups and assigns commands to them. Keep unrelated helpers separate.
+
+Give each helper its own top-level function definition and comment-based help. Help tests discover those definitions through the PowerShell AST. Public commands in `../../functions` still use one matching file per command.

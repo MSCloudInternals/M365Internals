@@ -1,4 +1,6 @@
-﻿param(
+﻿using namespace System.Management.Automation.Language
+
+param(
     [Parameter()]
     [string]$RepositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path,
 
@@ -14,50 +16,6 @@
 
 Set-StrictMode -Version 1.0
 
-function New-M365AdminSpecOperationRecord {
-    param(
-        [Parameter(Mandatory)]
-        [string]$File,
-
-        [Parameter(Mandatory)]
-        [string]$PathTemplate,
-
-        [Parameter(Mandatory)]
-        [ValidateSet('Get', 'Post', 'Put', 'Patch', 'Delete')]
-        [string]$Method,
-
-        [Parameter()]
-        [string]$OperationId,
-
-        [Parameter()]
-        [string[]]$Tags,
-
-        [Parameter()]
-        [string]$CanonicalPath,
-
-        [Parameter()]
-        [bool]$PendingSchema
-    )
-
-    $effectivePathTemplate = if ([string]::IsNullOrWhiteSpace($CanonicalPath)) {
-        $PathTemplate
-    }
-    else {
-        $CanonicalPath
-    }
-
-    return [pscustomobject]@{
-        File = $File
-        PathTemplate = $PathTemplate
-        EffectivePathTemplate = $effectivePathTemplate
-        Method = $Method
-        OperationId = $OperationId
-        Tags = @($Tags)
-        CanonicalPath = if ([string]::IsNullOrWhiteSpace($CanonicalPath)) { $null } else { $CanonicalPath }
-        PendingSchema = $PendingSchema
-    }
-}
-
 function Get-M365AdminSpecOperations {
     [CmdletBinding()]
     param(
@@ -69,126 +27,98 @@ function Get-M365AdminSpecOperations {
         throw "Spec root '$SpecRoot' does not exist."
     }
 
-    $operations = [System.Collections.Generic.List[object]]::new()
-    $specFiles = @(
-        Get-ChildItem -LiteralPath $SpecRoot -Filter *.yml -File |
-            Where-Object Name -notin @('openapi.yml', 'common.yml') |
-            Sort-Object Name
-    )
+    # The nodoc bundle uses two spaces per level. Bound each operation before
+    # looking for descriptions so siblings and trailing components cannot leak in.
+    $files = Get-ChildItem -LiteralPath $SpecRoot -Filter *.yml -File |
+        Where-Object Name -notin @('openapi.yml', 'common.yml') | Sort-Object Name
+    $operations = foreach ($file in $files) {
+        $yaml = (Get-Content -LiteralPath $file.FullName -Raw) -replace '\r\n', "`n"
+        foreach ($path in [regex]::Matches($yaml, '(?ms)^  (/[^\n]+): *\n(.*?)(?=^ {0,2}\S|\z)')) {
+            $template = $path.Groups[1].Value
+            foreach ($operation in [regex]::Matches($path.Groups[2].Value, '(?ms)^    (get|post|put|patch|delete): *\n(.*?)(?=^    \S|\z)')) {
+                $method = [cultureinfo]::InvariantCulture.TextInfo.ToTitleCase($operation.Groups[1].Value)
+                $block = $operation.Groups[2].Value
+                $id = [regex]::Match($block, '(?m)^      operationId: *([^\n]+)').Groups[1].Value.Trim(' ', '"', "'")
+                $canonical = [regex]::Match($block, '(?m)^        canonicalPath: *["'']?(/[^\s"'']+)').Groups[1].Value
+                $tags = [regex]::Match($block, '(?m)^      tags: *(?:\[([^\n]*)\]|((?:\n        - [^\n]+)+))')
+                $safety = [regex]::Match($block, '(?m)^      x-nodoc-operation-safety:\n        class: *([\w-]+)').Groups[1].Value
+                $action = ($id -split '\.')[-1]
 
-    foreach ($file in $specFiles) {
-        $lines = @(Get-Content -LiteralPath $file.FullName)
-        $currentPath = $null
-        $currentMethod = $null
-        $currentOperationId = $null
-        $currentTags = @()
-        $currentCanonicalPath = $null
-        $currentBlockLines = New-Object System.Collections.Generic.List[string]
+                # Intent for triage only. A batch can include arbitrary operations.
+                $kind = if ($safety -in 'mutation', 'write' -or $method -in 'Put', 'Patch', 'Delete') {
+                    'Mutation'
+                }
+                elseif ($template -match '/\$batch$' -or ($safety -and $safety -ne 'read-only')) {
+                    'Unknown'
+                }
+                elseif ($action -cmatch '^(Set|Update|Save|Create|Delete|Remove|Add|Start|Enable|Disable)(?=[A-Z_]|$)' -or
+                    $action -in 'SACProvisioning', 'BlockGenAIRecommendationView') {
+                    'Mutation'
+                }
+                elseif ($method -eq 'Get') { 'Read' }
+                elseif ($safety -eq 'read-only' -or $action -cmatch '^(Get|List|Fetch|Check|Search|Query|Retrieve)(?=[A-Z_]|$)') { 'ReadPost' }
+                else { 'Unknown' }
 
-        function Add-CurrentOperation {
-            if ([string]::IsNullOrWhiteSpace($currentPath) -or [string]::IsNullOrWhiteSpace($currentMethod)) {
-                return
-            }
-
-            $blockText = @($currentBlockLines.ToArray()) -join [Environment]::NewLine
-            $operations.Add((New-M365AdminSpecOperationRecord -File $file.Name -PathTemplate $currentPath -Method $currentMethod -OperationId $currentOperationId -Tags $currentTags -CanonicalPath $currentCanonicalPath -PendingSchema ([bool]($blockText -match 'Exact schema pending|schema pending|pending schema')))) | Out-Null
-        }
-
-        foreach ($line in $lines) {
-            $pathMatch = [regex]::Match($line, '^\s{2}(?<path>/[^:]+):\s*$')
-            if ($pathMatch.Success) {
-                Add-CurrentOperation
-                $currentPath = [string]$pathMatch.Groups['path'].Value
-                $currentMethod = $null
-                $currentOperationId = $null
-                $currentTags = @()
-                $currentCanonicalPath = $null
-                $currentBlockLines = New-Object System.Collections.Generic.List[string]
-                continue
-            }
-
-            $methodMatch = [regex]::Match($line, '^\s{4}(?<method>get|post|put|patch|delete):\s*$')
-            if ($methodMatch.Success) {
-                Add-CurrentOperation
-                $currentMethod = $null
-                $currentOperationId = $null
-                $currentTags = @()
-                $currentCanonicalPath = $null
-                $currentBlockLines = New-Object System.Collections.Generic.List[string]
-                $currentMethod = ([string]$methodMatch.Groups['method'].Value).Substring(0, 1).ToUpperInvariant() + ([string]$methodMatch.Groups['method'].Value).Substring(1).ToLowerInvariant()
-                $currentBlockLines.Add($line) | Out-Null
-                continue
-            }
-
-            if ([string]::IsNullOrWhiteSpace($currentMethod)) {
-                continue
-            }
-
-            $currentBlockLines.Add($line) | Out-Null
-
-            $operationIdMatch = [regex]::Match($line, '^\s{6}operationId:\s*(?<value>.+?)\s*$')
-            if ($operationIdMatch.Success) {
-                $currentOperationId = [string]$operationIdMatch.Groups['value'].Value.Trim()
-                continue
-            }
-
-            $tagsMatch = [regex]::Match($line, '^\s{6}tags:\s*\[(?<value>.*?)\]\s*$')
-            if ($tagsMatch.Success) {
-                $currentTags = @(
-                    [string]$tagsMatch.Groups['value'].Value -split ',' |
-                        ForEach-Object { $_.Trim() } |
-                        Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
-                )
-                continue
-            }
-
-            $canonicalPathMatch = [regex]::Match($line, '^\s{8}canonicalPath:\s*(?<value>/\S+)\s*$')
-            if ($canonicalPathMatch.Success) {
-                $currentCanonicalPath = [string]$canonicalPathMatch.Groups['value'].Value.Trim()
+                $success = [regex]::Match($block, '(?ms)^        [''"]?2\d\d[''"]?: *\n(.*?)(?=^ {0,8}\S|\z)').Groups[1].Value
+                [pscustomobject]@{
+                    File = $file.Name
+                    PathTemplate = $template
+                    EffectivePathTemplate = if ($canonical) { $canonical } else { $template }
+                    Method = $method
+                    OperationId = $id
+                    Tags = @(( $tags.Groups[1].Value + $tags.Groups[2].Value ) -split ',|\n        - ' |
+                        ForEach-Object { $_.Trim(' ', '"', "'") } | Where-Object { $_ })
+                    CanonicalPath = if ($canonical) { $canonical }
+                    OperationKind = $kind
+                    PendingSchema = $block -match '(?m)\bschema pending\b|\bpending schema\b|^ +description:\s*(?:[>|][-+]?\s*)?["'']?pending\b'
+                    HasResponseSchema = $block -notmatch 'schema remains unknown' -and $success -match '(?m)^ +(?:\$ref: .*#/components/schemas/|properties: *$|type: (?:string|number|integer|boolean)\b)'
+                }
             }
         }
-
-        Add-CurrentOperation
     }
 
-    return @($operations.ToArray() | Sort-Object File, EffectivePathTemplate, Method, OperationId)
+    $operations | Sort-Object File, EffectivePathTemplate, Method, OperationId
 }
 
 function Get-M365AdminSpecCoverageCmdletInventory {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
-        [string]$RepositoryRoot
+        [string]$RepositoryRoot,
+        [hashtable]$CommandAsts = @{}
     )
 
-    $modulePath = Join-Path (Join-Path $RepositoryRoot 'M365Internals') 'M365Internals.psd1'
-    Import-Module $modulePath -Force -ErrorAction Stop
-    $module = Get-Module M365Internals -ErrorAction Stop
-
-    return @(
-        $module.ExportedCommands.Values |
-            Where-Object CommandType -eq 'Function' |
-            Sort-Object Name |
-            ForEach-Object {
-                $nameValues = @()
-                if ($_.Parameters.ContainsKey('Name')) {
-                    foreach ($attribute in @($_.Parameters['Name'].Attributes)) {
-                        if ($attribute -is [System.Management.Automation.ValidateSetAttribute]) {
-                            $nameValues += @($attribute.ValidValues)
-                        }
-                    }
-                }
-
-                [pscustomobject]@{
-                    Cmdlet = $_.Name
-                    Verb = ($_.Name -split '-', 2)[0]
-                    NameValues = @($nameValues | Select-Object -Unique)
-                    HasForce = $_.Parameters.ContainsKey('Force')
-                    HasRaw = $_.Parameters.ContainsKey('Raw')
-                    HasRawJson = $_.Parameters.ContainsKey('RawJson')
-                }
+    # Inspect the manifest and matching function definitions without loading the module.
+    $module = Join-Path $RepositoryRoot 'M365Internals'
+    $manifest = Import-PowerShellDataFile -LiteralPath (Join-Path $module 'M365Internals.psd1')
+    $errors = $null
+    foreach ($name in ($manifest.FunctionsToExport | Sort-Object -Unique)) {
+        $file = Join-Path $module "functions/$name.ps1"
+        if (-not (Test-Path -LiteralPath $file)) { continue }
+        $ast = [Parser]::ParseFile($file, [ref]$null, [ref]$errors)
+        if ($errors) { throw "Cannot inspect $file. $($errors[0].Message)" }
+        $definition = $ast.Find({ param($node)
+            $node -is [FunctionDefinitionAst] -and $node.Name -eq $name
+        }, $false)
+        if (-not $definition) { continue }
+        $CommandAsts[$name] = $definition.Body
+        $parameters = $definition.Body.ParamBlock.Parameters
+        $nameValues = foreach ($parameter in $parameters) {
+            if ($parameter.Name.VariablePath.UserPath -ne 'Name') { continue }
+            foreach ($attribute in $parameter.Attributes) {
+                if ($attribute.TypeName.Name -eq 'ValidateSet') { $attribute.PositionalArguments.Value }
             }
-    )
+        }
+
+        [pscustomobject]@{
+            Cmdlet = $name
+            Verb = ($name -split '-', 2)[0]
+            NameValues = @($nameValues | Sort-Object -Unique)
+            HasForce = $parameters.Name.VariablePath.UserPath -contains 'Force'
+            HasRaw = $parameters.Name.VariablePath.UserPath -contains 'Raw'
+            HasRawJson = $parameters.Name.VariablePath.UserPath -contains 'RawJson'
+        }
+    }
 }
 
 function Get-M365AdminSpecCoverageRegistryOperations {
@@ -276,72 +206,166 @@ function Get-M365AdminSpecCoverageRegistryOperations {
     return @($operations.ToArray() | Sort-Object PathTemplate, Method, RequestName)
 }
 
-function Get-M365AdminSpecCoverageRepositoryFiles {
-    [CmdletBinding()]
-    param(
-        [Parameter(Mandatory)]
-        [string]$RepositoryRoot,
+function Get-M365AdminSpecCoverageRoutes {
+    param($RepositoryRoot, $CommandAsts, $CmdletInventory)
 
-        [Parameter()]
-        [string[]]$ExcludedRoots
-    )
-
-    $normalizedExcludedRoots = @(
-        foreach ($root in @($ExcludedRoots | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })) {
-            try {
-                (Resolve-Path -LiteralPath $root -ErrorAction Stop).Path
+    $inventory = @{}
+    foreach ($entry in $CmdletInventory) { $inventory[$entry.Cmdlet] = $entry }
+    $mappingFile = Join-Path $RepositoryRoot 'M365Ray/CmdletApiMapping.json'
+    if (Test-Path -LiteralPath $mappingFile) {
+        foreach ($mapping in (Get-Content -LiteralPath $mappingFile -Raw | ConvertFrom-Json)) {
+            if ($mapping.ApiUri -notmatch '^https://admin\.cloud\.microsoft(/.*)$') { continue }
+            $route = $Matches[1]
+            $command = $inventory[$mapping.Cmdlet]
+            $method = if ($mapping.Method) { $mapping.Method } elseif ($command.Verb -eq 'Get') { 'Get' }
+            $validName = $mapping.Parameters.Name -notlike 'fixed:*' -or
+                $mapping.Parameters.Name.Substring(6) -in $command.NameValues
+            [pscustomobject]@{
+                Source = 'CmdletApiMapping'
+                PathTemplate = $route
+                Method = $method
+                # A body-specific batch reader cannot implement arbitrary batches.
+                RequestName = if ($command -and $validName -and !$mapping.MatchBodyIncludes) { $command.Cmdlet }
             }
-            catch {
-                $root
-            }
-        }
-    )
-
-    return @(
-        Get-ChildItem -LiteralPath $RepositoryRoot -Recurse -File -Include *.ps1,*.psm1,*.psd1,*.json,*.md |
-            Where-Object {
-                $filePath = $_.FullName
-                foreach ($excludedRoot in $normalizedExcludedRoots) {
-                    if ($filePath.StartsWith($excludedRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
-                        return $false
-                    }
-                }
-
-                return $true
-            }
-    )
-}
-
-function Find-M365AdminSpecCoverageCodeMatches {
-    [CmdletBinding()]
-    param(
-        [Parameter(Mandatory)]
-        [string[]]$PathTemplates,
-
-        [Parameter(Mandatory)]
-        [string]$RepositoryRoot,
-
-        [Parameter(Mandatory)]
-        [System.IO.FileInfo[]]$RepositoryFiles
-    )
-
-    $matches = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-
-    foreach ($pathTemplate in @($PathTemplates | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique)) {
-        foreach ($result in @(
-            Select-String -Path $RepositoryFiles.FullName -Pattern $pathTemplate -SimpleMatch -ErrorAction SilentlyContinue |
-                Select-Object -ExpandProperty Path -Unique
-        )) {
-            $relativePath = $result
-            if ($relativePath.StartsWith($RepositoryRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
-                $relativePath = $relativePath.Substring($RepositoryRoot.Length).TrimStart([char[]]@([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar))
-            }
-
-            $matches.Add($relativePath) | Out-Null
         }
     }
 
-    return @($matches | Sort-Object)
+    # Internal files can contain several helpers. Index definitions by name.
+    $internal = Join-Path $RepositoryRoot 'M365Internals/internal/functions'
+    foreach ($file in (Get-ChildItem -LiteralPath $internal -Filter '*.ps1' -Recurse -File)) {
+        $errors = $null
+        $tree = [Parser]::ParseFile($file.FullName, [ref]$null, [ref]$errors)
+        if ($errors) { throw "Cannot inspect $file. $($errors[0].Message)" }
+        foreach ($definition in $tree.FindAll({ $args[0] -is [FunctionDefinitionAst] }, $false)) {
+            if (!$inventory.ContainsKey($definition.Name)) { $CommandAsts[$definition.Name] = $definition.Body }
+        }
+    }
+    $appPaths = @{}
+    $resolver = $CommandAsts['Get-M365AdminAppSettingPath']
+    if ($resolver) {
+        $switch = $resolver.Find({ $args[0] -is [SwitchStatementAst] }, $true)
+        foreach ($clause in $switch.Clauses) {
+            # Includes shared labels such as { $_ -in 'Store', 'StoreAccess' }.
+            foreach ($label in $clause.Item1.FindAll({ $args[0] -is [StringConstantExpressionAst] }, $true)) {
+                $appPaths[$label.Value] = $clause.Item2.Statements[0].GetPureExpression().Value
+            }
+        }
+    }
+
+    $isRoute = {
+        ($args[0] -is [StringConstantExpressionAst] -or $args[0] -is [ExpandableStringExpressionAst]) -and
+            $args[0].Value -like '/*'
+    }
+    foreach ($name in $CommandAsts.Keys) {
+        if ($name -notlike '*-M365Admin*') { continue }
+        $ast = $CommandAsts[$name]
+        $file = [IO.Path]::GetRelativePath($RepositoryRoot, $ast.Extent.File)
+        foreach ($literal in $ast.FindAll($isRoute, $true)) {
+            [pscustomobject]@{ Source = 'Code'; PathTemplate = $literal.Value; File = $file }
+        }
+
+        if (!$inventory.ContainsKey($name)) { continue }
+        $assignments = $ast.FindAll({
+            $args[0] -is [AssignmentStatementAst] -and $args[0].Left -is [VariableExpressionAst] -and $args[0].Operator -eq 'Equals'
+        }, $true)
+        $variables = @{}
+        foreach ($call in $ast.FindAll({
+            $args[0] -is [CommandAst] -and $args[0].GetCommandName() -in 'Get-M365AdminPortalData',
+                'Invoke-M365AdminRestMethod', 'Invoke-M365PortalRequest', 'Get-SearchPortalData',
+                'Get-BillingUsageSharedPayload', 'Get-M365AdminPlatformMetadataResult'
+        }, $true)) {
+            $arguments = @{}
+            $elements = $call.CommandElements
+            # Read literal request splats without evaluating the script.
+            if ($elements[1].Splatted) {
+                $variable = $elements[1].VariablePath.UserPath
+                $splat = $assignments.Where({ $_.Left.VariablePath.UserPath -eq $variable })
+                if ($splat.Count -ne 1 -or $splat[0].Right.Expression -isnot [HashtableAst]) { continue }
+                foreach ($pair in $splat[0].Right.Expression.KeyValuePairs) {
+                    if ($pair.Item1.Value -in 'Path', 'Endpoint', 'Method') {
+                        $arguments[$pair.Item1.Value] = $pair.Item2.GetPureExpression()
+                    }
+                }
+                if ($call.GetCommandName() -eq 'Get-M365AdminPlatformMetadataResult') {
+                    $arguments.Path = $arguments.Endpoint
+                }
+            }
+            for ($i = 1; $i -lt $elements.Count - 1; $i++) {
+                if ($elements[$i].ParameterName -in 'Path', 'Method') {
+                    $arguments[$elements[$i].ParameterName] = $elements[$i + 1]
+                }
+            }
+            if ($arguments.ContainsKey('Method') -and !$arguments.Method) { continue }
+            $method = if (!$arguments.Method) { 'Get' } else { $arguments.Method.Extent.Text.Trim('"', "'") }
+            $path = $arguments.Path
+            if ($path -is [ParenExpressionAst]) {
+                $expression = $path.Pipeline.GetPureExpression()
+                if ($expression.Operator -eq 'Format') { $path = $expression.Left }
+            }
+            if ($path -is [IndexExpressionAst]) { $path = $path.Target }
+            if ($path -is [VariableExpressionAst]) {
+                $variables[$path.VariablePath.UserPath] += @([pscustomobject]@{ Method = $method; Offset = $call.Extent.StartOffset })
+            }
+            elseif ($path.Value -like '/*' -and $method -match '^(Get|Post|Put|Patch|Delete)$') {
+                [pscustomobject]@{ Source = 'Request'; PathTemplate = $path.Value; Method = $method; RequestName = $name }
+            }
+        }
+
+        foreach ($assignment in $assignments) {
+            $uses = $variables[$assignment.Left.VariablePath.UserPath]
+            if (!$uses) { continue }
+            # When one variable carries both GET and POST, require a unique
+            # method inside this assignment's branch (e.g. user settings).
+            if (@($uses.Method | Sort-Object -Unique).Count -gt 1) {
+                $uses = $uses.Where({ $_.Offset -gt $assignment.Extent.EndOffset -and $_.Offset -lt $assignment.Parent.Extent.EndOffset })
+            }
+            $methods = @($uses.Method | Sort-Object -Unique)
+            if ($methods.Count -ne 1) { continue }
+            $method = $methods[0]
+            $rhs = $assignment.Right
+            if ($rhs.Extent.Text -match '^Get-M365AdminAppSettingPath\s+-Name\s+(\S+)$') {
+                $argument = $Matches[1]
+                $settings = if ($argument.StartsWith('$')) { $inventory[$name].NameValues } else { $argument }
+                foreach ($setting in $settings) {
+                    if ($appPaths[$setting] -and $method -match '^(Get|Post|Put|Patch|Delete)$') {
+                        [pscustomobject]@{ Source = 'AppSettingPath'; PathTemplate = $appPaths[$setting]; Method = $method; RequestName = $name; Setting = $setting }
+                    }
+                }
+                continue
+            }
+            if ($method.StartsWith('$')) {
+                # Support the setters' literal if ($Name -in @(...)) method selector only.
+                $selector = $assignments.Where({ $_.Left.Extent.Text -eq $method })
+                if ($selector.Count -ne 1 -or $rhs -isnot [SwitchStatementAst]) { continue }
+                $choice = $selector[0].Right
+                if ($choice -isnot [IfStatementAst] -or $choice.Clauses.Count -ne 1 -or
+                    $choice.Clauses[0].Item1.Extent.Text -notmatch '^\$Name\s+-in\s+@\(([^)]+)\)$') { continue }
+                if (!$choice.ElseClause) { continue }
+                $special = ($Matches[1] -replace "[' ]", '') -split ','
+                $yes = $choice.Clauses[0].Item2.Statements[0].GetPureExpression().Value
+                $no = $choice.ElseClause.Statements[0].GetPureExpression().Value
+                foreach ($clause in $rhs.Clauses) {
+                    $setting = $clause.Item1.Value
+                    if ($setting -notin $inventory[$name].NameValues) { continue }
+                    $selected = if ($setting -in $special) { $yes } else { $no }
+                    foreach ($literal in $clause.Item2.FindAll($isRoute, $true)) {
+                        [pscustomobject]@{ Source = 'Request'; PathTemplate = $literal.Value; Method = $selected; RequestName = $name }
+                    }
+                }
+                continue
+            }
+            if ($method -notmatch '^(Get|Post|Put|Patch|Delete)$') { continue }
+            if ($rhs -is [CommandExpressionAst] -and $rhs.Expression -is [IndexExpressionAst]) {
+                $table = $rhs.Expression.Target.Extent.Text
+                $rhs = $assignments.Where({ $_.Left.Extent.Text -eq $table }).Right
+            }
+            foreach ($value in $rhs) {
+                foreach ($literal in $value.FindAll($isRoute, $true)) {
+                    [pscustomobject]@{ Source = 'Request'; PathTemplate = $literal.Value; Method = $method; RequestName = $name }
+                }
+            }
+        }
+    }
 }
 
 function Compare-M365AdminSpecCoverage {
@@ -368,78 +392,77 @@ function Compare-M365AdminSpecCoverage {
 
     $specOperations = @(Get-M365AdminSpecOperations -SpecRoot $resolvedSpecRoot)
     $registryOperations = @(Get-M365AdminSpecCoverageRegistryOperations -RepositoryRoot $resolvedRepositoryRoot)
-    $cmdletInventory = @(Get-M365AdminSpecCoverageCmdletInventory -RepositoryRoot $resolvedRepositoryRoot)
-    $repositoryFiles = @(Get-M365AdminSpecCoverageRepositoryFiles -RepositoryRoot $resolvedRepositoryRoot -ExcludedRoots @(
-            $resolvedSpecRoot
-            $resolvedOutputDirectory
-            (Join-Path (Join-Path $resolvedRepositoryRoot 'TestResults') 'Artifacts')
-        ))
-
-    $registryExactLookup = @{}
-    foreach ($registryOperation in $registryOperations) {
-        $key = '{0}|{1}' -f $registryOperation.Method.ToUpperInvariant(), $registryOperation.PathTemplate
-        if (-not $registryExactLookup.ContainsKey($key)) {
-            $registryExactLookup[$key] = [System.Collections.Generic.List[object]]::new()
-        }
-
-        $registryExactLookup[$key].Add($registryOperation) | Out-Null
+    $commandAsts = @{}
+    $cmdletInventory = @(Get-M365AdminSpecCoverageCmdletInventory -RepositoryRoot $resolvedRepositoryRoot -CommandAsts $commandAsts)
+    $routes = @(Get-M365AdminSpecCoverageRoutes $resolvedRepositoryRoot $commandAsts $cmdletInventory)
+    # Compare whole paths, ignoring query values and placeholder spelling. Keep
+    # registry provenance separate from inferred calls and bare code references.
+    $byPath = @{}
+    foreach ($route in $registryOperations + $routes) {
+        $key = ($route.PathTemplate -split '\?', 2)[0] -replace '\{[\w-]+\}', '{}'
+        $byPath[$key] += @($route)
     }
 
-    $details = [System.Collections.Generic.List[object]]::new()
-
-    foreach ($specOperation in $specOperations) {
-        $effectiveKey = '{0}|{1}' -f $specOperation.Method.ToUpperInvariant(), $specOperation.EffectivePathTemplate
-        $exactRegistryMatches = if ($registryExactLookup.ContainsKey($effectiveKey)) {
-            @($registryExactLookup[$effectiveKey].ToArray())
-        }
-        else {
-            @()
-        }
-
-        $pathRegistryMatches = @(
-            $registryOperations |
-                Where-Object PathTemplate -eq $specOperation.EffectivePathTemplate
-        )
-
-        $codeMatches = @(Find-M365AdminSpecCoverageCodeMatches -PathTemplates @($specOperation.PathTemplate, $specOperation.EffectivePathTemplate) -RepositoryRoot $resolvedRepositoryRoot -RepositoryFiles $repositoryFiles)
-
-        $coverageStatus = if ($exactRegistryMatches.Count -gt 0) {
-            'CoveredByRegistry'
-        }
-        elseif ($pathRegistryMatches.Count -gt 0) {
-            'MethodDrift'
-        }
-        elseif ($codeMatches.Count -gt 0) {
-            'CoveredByCodeOnly'
-        }
-        else {
-            'MissingFromRegistryAndCode'
+    $detailArray = @(foreach ($specOperation in $specOperations) {
+        $method = $specOperation.Method
+        $target = $specOperation.EffectivePathTemplate
+        $alias = if ($target -ne $specOperation.PathTemplate) { 'CanonicalPath' }
+        # MicrosoftLoop is a public setting name resolving to looppolicy. It
+        # is not a literal request to MicrosoftLoop or a nodoc canonicalPath.
+        if (!$alias -and $target -eq '/admin/api/settings/apps/MicrosoftLoop') {
+            $setting = $routes.Where({ $_.Setting -eq 'MicrosoftLoop' }, 'First')
+            if ($setting.Count) {
+                $target = $setting[0].PathTemplate
+                $alias = 'SettingName'
+            }
         }
 
-        $details.Add([pscustomobject]@{
+        $key = ($target -split '\?', 2)[0] -replace '\{[\w-]+\}', '{}'
+        $evidence = @($byPath[$key] | Where-Object { $_ })
+        $registry = $evidence.Where({ $_.Source -in 'CmdletOperation', 'PlaywrightPlan', 'InteractiveSurface', 'WriteProbePlan' })
+        $exact = $registry.Where({ $_.Method -eq $method })
+        $codeMatches = @($evidence.Where({ $_.Source -eq 'Code' }).File | Sort-Object -Unique)
+        $requests = $evidence.Where({ $_.Method -eq $method -and $_.Source -in 'Request', 'AppSettingPath' })
+        $mappings = $evidence.Where({
+            $_.Method -eq $method -and $_.Source -in 'CmdletOperation', 'CmdletApiMapping', 'AppSettingPath', 'Request' -and
+                [bool]$_.RequestName -and $_.RequestName -in $requests.RequestName
+        })
+        $coverageStatus = if ($alias -and $requests.Count) { 'Alias' }
+        elseif ($requests.Count) { 'Implemented' }
+        elseif ($exact.Source -contains 'WriteProbePlan') { 'ProposedWriteOnly' }
+        elseif ($evidence.Where({ $_.Method -eq $method }).Count) { 'RouteReferenceOnly' }
+        elseif ($evidence.Where({ $_.Method }).Count) { 'MethodDrift' }
+        elseif ($codeMatches.Count) { 'RouteReferenceOnly' }
+        else { 'MissingFromRegistryAndCode' }
+
+        [pscustomobject]@{
             File = $specOperation.File
-            Method = $specOperation.Method
+            Method = $method
             PathTemplate = $specOperation.PathTemplate
             EffectivePathTemplate = $specOperation.EffectivePathTemplate
             CanonicalPath = $specOperation.CanonicalPath
             OperationId = $specOperation.OperationId
             Tags = @($specOperation.Tags)
-            PendingSchema = [bool]$specOperation.PendingSchema
+            PendingSchema = $specOperation.PendingSchema
+            HasResponseSchema = $specOperation.HasResponseSchema
+            OperationKind = $specOperation.OperationKind
             CoverageStatus = $coverageStatus
-            RegistrySources = @($exactRegistryMatches | ForEach-Object { '{0}:{1}:{2}' -f $_.Source, $_.RequestName, $_.Method } | Select-Object -Unique)
-            RegistryPathMethods = @($pathRegistryMatches | Select-Object -ExpandProperty Method -Unique)
+            AliasSource = $alias
+            MatchedPathTemplate = $target
+            MappedCmdlets = @($requests.RequestName | Sort-Object -Unique)
+            MappingSources = @($mappings | ForEach-Object { "$($_.Source):$($_.RequestName)" } | Sort-Object -Unique)
+            RegistrySources = @($exact | ForEach-Object { '{0}:{1}:{2}' -f $_.Source, $_.RequestName, $_.Method } | Sort-Object -Unique)
+            RegistryPathMethods = @($registry.Method | Sort-Object -Unique)
             CodeFiles = $codeMatches
-        }) | Out-Null
-    }
+        }
+    })
 
-    $detailArray = @($details.ToArray() | Sort-Object File, EffectivePathTemplate, Method, OperationId)
-    $highConfidenceMissing = @(
-        $detailArray |
-            Where-Object {
-                ($_.CoverageStatus -eq 'MissingFromRegistryAndCode') -and
-                (-not $_.PendingSchema)
-            }
-    )
+    # Only concrete, documented reads qualify for the compatibility shortlist.
+    # Unresolved templates, POST semantics and write support need manual review.
+    $highConfidenceMissing = @($detailArray | Where-Object {
+        $_.CoverageStatus -eq 'MissingFromRegistryAndCode' -and $_.OperationKind -eq 'Read' -and
+            !$_.AliasSource -and $_.OperationId -and $_.HasResponseSchema -and !$_.PendingSchema -and $_.PathTemplate -notmatch '\{'
+    })
 
     $summary = [pscustomobject]@{
         ComparedAt = (Get-Date).ToUniversalTime().ToString('o')
@@ -459,6 +482,12 @@ function Compare-M365AdminSpecCoverage {
                     }
                 }
         )
+        OperationKindCounts = @(
+            $detailArray | Group-Object OperationKind | Sort-Object Name | ForEach-Object {
+                [pscustomobject]@{ OperationKind = $_.Name; Count = $_.Count }
+            }
+        )
+        PendingSchemaCount = $detailArray.Where({ $_.PendingSchema }).Count
         HighConfidenceMissingCount = $highConfidenceMissing.Count
         HighConfidenceMissingByFile = @(
             $highConfidenceMissing |
@@ -485,8 +514,8 @@ function Compare-M365AdminSpecCoverage {
     if (-not [string]::IsNullOrWhiteSpace($resolvedOutputDirectory)) {
         $null = New-Item -Path $resolvedOutputDirectory -ItemType Directory -Force
         @($summary) | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath (Join-Path $resolvedOutputDirectory 'm365-admin-spec-coverage-summary.json') -Encoding utf8
-        @($detailArray) | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath (Join-Path $resolvedOutputDirectory 'm365-admin-spec-coverage-details.json') -Encoding utf8
-        @($highConfidenceMissing) | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath (Join-Path $resolvedOutputDirectory 'm365-admin-spec-coverage-high-confidence.json') -Encoding utf8
+        ConvertTo-Json -InputObject $detailArray -Depth 20 | Set-Content -LiteralPath (Join-Path $resolvedOutputDirectory 'm365-admin-spec-coverage-details.json') -Encoding utf8
+        ConvertTo-Json -InputObject $highConfidenceMissing -Depth 20 | Set-Content -LiteralPath (Join-Path $resolvedOutputDirectory 'm365-admin-spec-coverage-high-confidence.json') -Encoding utf8
     }
 
     return $result

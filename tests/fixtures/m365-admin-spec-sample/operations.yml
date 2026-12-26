@@ -1,0 +1,67 @@
+paths:
+  /admin/api/Users/ListUsers:
+    post:
+      operationId: UsersGroups.ListUsers
+    get:
+      operationId: UsersGroups.GetList
+  /admin/api/Settings/company/theme/v2:
+    put:
+      operationId: CompanySettings.SetTheme
+    post:
+      operationId: CompanySettings.PostTheme
+  /admin/api/settings/security/activitybasedtimeout:
+    patch:
+      operationId: SecuritySettings.UpdateActivityTimeout
+  /admin/api/Settings/security/guestUserPolicy:
+    post:
+      operationId: SecuritySettings.SetGuestUserPolicy
+  /admin/api/settings/company/frontier/access:
+    post:
+      operationId: Agents.SetFrontierAccess
+  /admin/api/syntexbilling/azureSubscriptions/{id}/permissions:
+    get:
+      operationId: Billing.GetPermissions
+  /fd/msgraph/beta/$batch:
+    post:
+      operationId: GraphProxy.Batch
+  /admin/api/users/savecommondvpreferences:
+    post:
+      operationId: UsersGroups.SaveCommonDVPreferences
+  /admin/api/settings/apps:
+    get:
+      operationId: Sample.GetParent
+  /admin/api/sample/lookup:
+    post:
+      operationId: Sample.Lookup
+      x-nodoc-operation-safety:
+        class: read-only
+  /admin/api/sample/analyze:
+    post:
+      operationId: Sample.Analyze
+  /admin/api/sample/pending:
+    get:
+      operationId: Sample.GetPending
+      responses:
+        '200':
+          description: pending
+          content:
+            application/json:
+              schema:
+                type: boolean
+    post:
+      operationId: Sample.StartJob
+      description: "Pending - request details"
+  /admin/api/sample/empty:
+    get:
+      operationId: Sample.GetEmpty
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+components:
+  schemas:
+    Unrelated:
+      description: pending

@@ -13,9 +13,8 @@
 	
 	.PARAMETER CommandPath
 		List of paths under which the script files are stored.
-		This test assumes that all functions have their own file that is named after themselves.
-		These paths are used to search for commands that should exist and be tested.
-		Will search recursively and accepts wildcards, make sure only functions are found
+		Searches recursively by filename, except for grouped M365Admin*.ps1 scripts
+		where each top-level function is tested. Accepts wildcards.
 
 	.PARAMETER ModuleName
 		Name of the module to be tested.
@@ -50,13 +49,15 @@ param (
 if ($SkipTest) { return }
 . $ExceptionsFile
 
-$moduleRoot = Join-Path (Join-Path $global:testroot '..') 'M365Internals'
-$CommandPath = @(
-	(Join-Path $moduleRoot 'functions')
-	(Join-Path (Join-Path $moduleRoot 'internal') 'functions')
-)
+$includedNames = foreach ($file in Get-ChildItem -Path $CommandPath -Recurse -File -Filter '*.ps1') {
+	if ($file.Name -notlike 'M365Admin*.ps1') {
+		$file.BaseName
+		continue
+	}
 
-$includedNames = foreach ($path in $CommandPath) { (Get-ChildItem $path -Recurse -File | Where-Object Name -Like "*.ps1").BaseName }
+	$ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
+	$ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false).Name
+}
 $commandTypes = @('Cmdlet', 'Function')
 if ($PSVersionTable.PSEdition -eq 'Desktop' ) { $commandTypes += 'Workflow' }
 $commands = Get-Command -Module (Get-Module $ModuleName) -CommandType $commandTypes | Where-Object Name -In $includedNames

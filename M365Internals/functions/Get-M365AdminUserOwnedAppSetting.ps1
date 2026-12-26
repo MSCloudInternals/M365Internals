@@ -50,14 +50,12 @@
         function Get-UserOwnedAppSettingResult {
             param (
                 [Parameter(Mandatory)]
-                [string]$ResultName,
-
-                [Parameter(Mandatory)]
-                [string]$Path
+                [string]$ResultName
             )
 
+            $path = Get-M365AdminAppSettingPath -Name $ResultName
             try {
-                return Get-M365AdminPortalData -Path $Path -CacheKey "M365AdminUserOwnedAppSetting:$ResultName" -Force:$bypassCache
+                return Get-M365AdminPortalData -Path $path -CacheKey "M365AdminUserOwnedAppSetting:$ResultName" -Force:$bypassCache
             }
             catch {
                 return New-M365AdminUnavailableResultFromError -Name $ResultName -Area 'user-owned apps and services setting' -DefaultDescription 'This user-owned apps and services endpoint currently does not return a usable payload in the current tenant.' -ErrorMessage $_.Exception.Message
@@ -102,9 +100,9 @@
         switch ($Name) {
             'All' {
                 $rawResult = [pscustomobject]@{
-                    StoreAccess           = Get-UserOwnedAppSettingResult -ResultName 'StoreAccess' -Path (Get-M365AdminUserOwnedAppSettingPath -Name StoreAccess)
-                    InAppPurchasesAllowed = Get-UserOwnedAppSettingResult -ResultName 'InAppPurchasesAllowed' -Path (Get-M365AdminUserOwnedAppSettingPath -Name InAppPurchasesAllowed)
-                    AutoClaimPolicy       = Get-UserOwnedAppSettingResult -ResultName 'AutoClaimPolicy' -Path (Get-M365AdminUserOwnedAppSettingPath -Name AutoClaimPolicy)
+                    StoreAccess           = Get-UserOwnedAppSettingResult -ResultName 'StoreAccess'
+                    InAppPurchasesAllowed = Get-UserOwnedAppSettingResult -ResultName 'InAppPurchasesAllowed'
+                    AutoClaimPolicy       = Get-UserOwnedAppSettingResult -ResultName 'AutoClaimPolicy'
                 }
 
                 if ($Raw -or $RawJson) {
@@ -123,8 +121,7 @@
             }
         }
 
-        $path = Get-M365AdminUserOwnedAppSettingPath -Name $Name
-        $rawResult = Get-UserOwnedAppSettingResult -ResultName $Name -Path $path
+        $rawResult = Get-UserOwnedAppSettingResult -ResultName $Name
         if ($Raw -or $RawJson) {
             return Resolve-M365AdminOutput -RawValue $rawResult -Raw:$Raw -RawJson:$RawJson
         }
