@@ -124,7 +124,7 @@ The repo now keeps the browser-capture and discovery inventory in `build/metadat
 - `build/export-settings-surface-captures.ps1` now generates its Playwright browser plan from the registry.
 - `build/run-edge-agent-copilot-browser-capture.ps1` generates the Agent/Copilot browser plan from the same registry.
 - `build/run-edge-portal-surface-discovery.ps1` now applies route-specific interaction recipes, records normalized snapshots, and writes a diff against the previous discovery run so maintainers can spot newly introduced portal features or changed request shapes.
-- `build/Compare-M365AdminSpecCoverage.ps1` compares a nodoc M365 Admin spec bundle against the current registry and module coverage, including canonical-path aliases such as `officeontheweb` -> `officeonline`, so maintainers can separate real gaps from naming drift before doing live portal review.
+- `build/Compare-M365AdminSpecCoverage.ps1` compares nodoc operations with exported command implementations, aliases, references and proposed writes. See the [coverage review and new read examples](docs/nodoc-coverage.md).
 - `build/live-discover-settings-write-routes.ps1` and `build/live-discover-remaining-agent-copilot-routes.ps1` now consume registry-backed write probe plans instead of carrying their own hardcoded candidate lists.
 
 Recommended maintainer setup:
@@ -218,7 +218,7 @@ Org settings, workload settings, and workload-specific configuration cmdlets.
 | Cmdlet | Description |
 | --- | --- |
 | Get-M365AdminAppEnvironmentGroup | Retrieves environment groups used for Microsoft 365 app governance. |
-| Get-M365AdminAppSetting | Retrieve app settings such as Bookings, Mail, Office Online, Office Scripts, Project, Store, and Whiteboard |
+| Get-M365AdminAppSetting | Retrieve app settings including Bookings, Briefing, Microsoft 365 Groups and Office Online |
 | Get-M365AdminBookingsSetting | Retrieve the Bookings org settings flyout with friendly property names |
 | Get-M365AdminBrandCenterSetting | Retrieve Brand center configuration and BrandGuide site URL data |
 | Get-M365AdminCompanySetting | Retrieve company settings such as profile, help desk, release track, and theme |
@@ -245,7 +245,7 @@ Search, reporting, recommendations, and insights-focused read surfaces.
 | --- | --- |
 | Get-M365AdminEnhancedRestoreStatus | Retrieve Enhanced Restore status by using the admin center Graph proxy |
 | Get-M365AdminRecommendation | Retrieve recommendations, alerts, and suggestions from the admin center |
-| Get-M365AdminReportSetting | Retrieve reporting configuration and productivity score settings |
+| Get-M365AdminReportSetting | Retrieve reporting settings, dashboard preferences, overview metrics and inactive usage |
 | Get-M365AdminSearchAndIntelligenceSetting | Retrieve the Settings > Search & intelligence landing-page sections |
 | Get-M365AdminSearchSetting | Retrieve search configuration, result types, QnA, news, and connector data |
 
@@ -255,7 +255,7 @@ Tenant, user, group, domain, partner, and relationship management surfaces.
 
 | Cmdlet | Description |
 | --- | --- |
-| Get-M365AdminDomain | Retrieve domain inventory, records, DNS health, and dependency data |
+| Get-M365AdminDomain | Retrieve domain summaries, inventory, records, DNS health and dependencies |
 | Get-M365AdminGroup | Retrieve group lists, labels, and group permission payloads |
 | Get-M365AdminIntuneDevice | Retrieves the Intune device list from the Microsoft 365 admin center. |
 | Get-M365AdminPartnerClient | Retrieve delegated partner client data for DAP and GDAP scenarios |
@@ -274,6 +274,7 @@ Navigation, shell, feature, bootstrap, and supporting platform metadata.
 | Get-M365AdminDirectorySyncError | Retrieve directory sync error rows from the admin center settings surface |
 | Get-M365AdminEdgeSiteList | Retrieve Microsoft Edge enterprise site lists and notifications |
 | Get-M365AdminFeature | Retrieve admin center feature metadata, including the explicit Agent365Config selector |
+| Get-M365AdminHealth | Retrieve a Message Center or Service Health view |
 | Get-M365AdminHomeData | Retrieve the home page ClassicModernAdminDataStream payload |
 | Get-M365AdminNavigation | Retrieve primary or asynchronous navigation payloads from the admin center |
 | Get-M365AdminNotification | Retrieves the current user's Microsoft 365 admin notifications. |

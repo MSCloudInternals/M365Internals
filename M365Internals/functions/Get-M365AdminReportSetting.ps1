@@ -1,37 +1,60 @@
 ﻿function Get-M365AdminReportSetting {
     <#
     .SYNOPSIS
-        Retrieves Microsoft 365 admin center report settings.
+        Retrieves Microsoft 365 admin center report settings, dashboard preferences, and usage data.
 
     .DESCRIPTION
-        Reads reporting configuration payloads exposed by the admin center report endpoints.
+        Reads tenant reporting configuration, the current administrator's dashboard preferences,
+        overview metrics, or inactive user reports. Inactive usage fields are returned as supplied
+        by the portal.
 
     .PARAMETER Name
-        The report settings payload to retrieve.
+        The payload to retrieve. Defaults to TenantConfiguration. Use AdminDashboardPreferences
+        for personal dashboard settings, OverviewMetrics for the overview, or InactiveUsersOneDriveUsage,
+        InactiveUsersOneDriveUsageVSB (legacy view), or InactiveUsersTeamsUsage for inactive usage.
+
+    .PARAMETER Limit
+        Maximum number of records to request for OverviewMetrics. Supply a positive integer
+        or omit this parameter to leave the limit to the service.
 
     .PARAMETER Force
         Bypasses the cache and forces a fresh retrieval.
 
     .PARAMETER Raw
-        Returns the raw report settings payload for the selected section.
+        Returns the raw payload for the selected section.
 
     .PARAMETER RawJson
-        Returns the raw report settings payload serialized as formatted JSON.
+        Returns the raw payload serialized as formatted JSON.
 
     .EXAMPLE
         Get-M365AdminReportSetting -Name TenantConfiguration
 
         Retrieves the tenant reporting configuration payload.
 
+    .EXAMPLE
+        Get-M365AdminReportSetting -Name AdminDashboardPreferences
+
+        Retrieves dashboard preferences for the current administrator.
+
+    .EXAMPLE
+        Get-M365AdminReportSetting -Name OverviewMetrics -Limit 10
+
+        Requests up to ten overview metrics and retains the Output array.
+
     .OUTPUTS
         Object
-        Returns the selected report settings payload.
+        Returns the selected report payload.
     #>
     [CmdletBinding()]
     param (
         [Parameter()]
-        [ValidateSet('AdoptionScore', 'ProductivityScoreConfig', 'ProductivityScoreCustomerOption', 'Reports', 'TenantConfiguration')]
+        [ValidateSet('AdoptionScore', 'ProductivityScoreConfig', 'ProductivityScoreCustomerOption', 'Reports', 'TenantConfiguration',
+            'AdminDashboardPreferences', 'OverviewMetrics', 'InactiveUsersOneDriveUsage', 'InactiveUsersOneDriveUsageVSB', 'InactiveUsersTeamsUsage')]
         [string]$Name = 'TenantConfiguration',
+
+        [Parameter()]
+        [ValidateRange('Positive')]
+        [int]$Limit,
 
         [Parameter()]
         [switch]$Force,
@@ -44,6 +67,10 @@
     )
 
     process {
+        if ($PSBoundParameters.ContainsKey('Limit') -and $Name -ne 'OverviewMetrics') {
+            throw 'Limit is only supported with -Name OverviewMetrics.'
+        }
+
         if ($Name -eq 'AdoptionScore') {
             $productivityScoreConfig = Get-M365AdminPortalData -Path '/admin/api/reports/productivityScoreConfig/GetProductivityScoreConfig' -CacheKey 'M365AdminReportSetting:ProductivityScoreConfig' -Force:$Force
             $productivityScoreCustomerOption = Get-M365AdminPortalData -Path '/admin/api/reports/productivityScoreCustomerOption' -CacheKey 'M365AdminReportSetting:ProductivityScoreCustomerOption' -Force:$Force
@@ -67,9 +94,29 @@
             'ProductivityScoreConfig' { '/admin/api/reports/productivityScoreConfig/GetProductivityScoreConfig' }
             'ProductivityScoreCustomerOption' { '/admin/api/reports/productivityScoreCustomerOption' }
             'Reports' { '/admin/api/reports/config/GetTenantConfiguration' }
+            'AdminDashboardPreferences' { '/admin/api/admindashboard/preferences' }
+            'OverviewMetrics' { '/admin/api/metrics/GetOverviewMetrics' }
+            'InactiveUsersOneDriveUsage' { '/admin/api/products/inactiveUsers/OneDriveUsage' }
+            'InactiveUsersOneDriveUsageVSB' { '/admin/api/products/inactiveUsers/OneDriveUsageVSB' }
+            'InactiveUsersTeamsUsage' { '/admin/api/products/inactiveUsers/TeamsUsage' }
         }
 
-        $rawResult = Get-M365AdminPortalData -Path $path -CacheKey "M365AdminReportSetting:$Name" -Force:$Force
+        $cacheKey = "M365AdminReportSetting:$Name"
+        if ($PSBoundParameters.ContainsKey('Limit')) {
+            $path += "?limit=$Limit"
+            $cacheKey += ":limit=$Limit"
+        }
+
+        $request = @{
+            CacheKey          = $cacheKey
+            Force             = $Force
+            PreserveJsonArray = $Name -like 'InactiveUsers*'
+        }
+        if ($Name -eq 'AdminDashboardPreferences') {
+            $request.Headers = Get-M365PortalContextHeaders -Context Homepage
+        }
+
+        $rawResult = Get-M365AdminPortalData -Path $path -Method Get @request
         $result = ConvertTo-M365AdminResult -InputObject $rawResult -TypeName ("M365Admin.ReportSetting.{0}" -f $Name) -Category 'Reports' -ItemName $Name -Endpoint $path
         return Resolve-M365AdminOutput -DefaultValue $result -RawValue $rawResult -Raw:$Raw -RawJson:$RawJson
     }

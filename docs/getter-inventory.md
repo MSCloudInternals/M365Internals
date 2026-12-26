@@ -1,14 +1,14 @@
 # Public getter inventory
 
-The 58 files in `M365Internals/functions/Get-*.ps1` fall into the families below. Names omit `Get-M365Admin` unless written in full. Counts come from parsing each file with PowerShell's `Parser.ParseFile` and counting nested `CommandAst` nodes by `GetCommandName()`. This excludes help examples and includes local functions. A site can run zero or many times depending on the view, loops and cache state.
+The 59 files in `M365Internals/functions/Get-*.ps1` fall into the families below. Names omit `Get-M365Admin` unless written in full. Counts come from parsing each file with PowerShell's `Parser.ParseFile` and counting nested `CommandAst` nodes by `GetCommandName()`. This excludes help examples and includes local functions. A site can run zero or many times depending on the view, loops and cache state.
 
 ## Request families
 
-**44 getters contain 173 direct Get-M365AdminPortalData sites.** The table partitions those getters by site count. For example, SearchSetting funnels eight local Get-SearchPortalData calls through one site. CopilotOverview has 33 sites across branches.
+**45 getters contain 174 direct Get-M365AdminPortalData sites.** The table partitions those getters by site count. For example, SearchSetting funnels eight local Get-SearchPortalData calls through one site. CopilotOverview has 33 sites across branches.
 
 | Sites per file | Getters |
 | ---: | --- |
-| 1 | AgentFrontierAccess, AppSetting, BookingsSetting, BrandCenterSetting, ContentUnderstandingSetting, CopilotCreditCost, CopilotPrompt, CopilotPromptReport, Feature, Group, Navigation, NeptuneConfigurationPlan, NeptuneCreditRequest, PartnerClient, PeopleSetting, Recommendation, SearchSetting, SelfServicePurchaseSetting, Service, TenantRelationship, UserOwnedAppSetting, VivaSetting |
+| 1 | AgentFrontierAccess, AppSetting, BookingsSetting, BrandCenterSetting, ContentUnderstandingSetting, CopilotCreditCost, CopilotPrompt, CopilotPromptReport, Feature, Group, Health, Navigation, NeptuneConfigurationPlan, NeptuneCreditRequest, PartnerClient, PeopleSetting, Recommendation, SearchSetting, SelfServicePurchaseSetting, Service, TenantRelationship, UserOwnedAppSetting, VivaSetting |
 | 2 | CopilotPinPolicy, Domain, PayAsYouGoService, SecuritySetting, TenantSetting |
 | 3 | CompanySetting, EdgeSiteList, ReportSetting |
 | 4 | Microsoft365GroupSetting |
@@ -44,12 +44,13 @@ Microsoft365BackupSetting shares subscription enumeration between the combined a
 
 ## Paging decisions
 
-Five getters expose six ways to request a subsequent page. Each leaves progression to the caller. Keep these separate because cursor placement, validation and cache representation differ.
+Six getters expose eight ways to request a subsequent page. Each leaves progression to the caller. Keep these separate because cursor placement, validation and cache representation differ.
 
 | View | Next request | Cache and response |
 | --- | --- | --- |
 | AgentTool Registry | Pass nextLink as ContinuationToken, escaped into the GET query with pageSize 500 | Portal helper caches the envelope by view and page |
 | AgentTool PendingRequests | Pass nextPageToken as ContinuationToken in the POST body with pageSize 500 | Separate view key, null initial token |
+| Health MessageCenterMessages and ServiceHealthActiveCM | Set Top and Skip per view. Optional Filter values are URI-encoded once. | Cache each query separately and preserve the response envelope. |
 | Group Groups | Pass PageToken in the sorted POST body, initially null | Parse raw Content at depth 20, cache parsed data for 15 minutes and wrap the default result |
 | ManagedApp | POST SkipToken alongside Top (default 100) in query options | Uncached provider response |
 | AppEnvironmentGroup | Supply the returned @odata.nextLink as NextLink after collection URL validation | Uncached provider response |

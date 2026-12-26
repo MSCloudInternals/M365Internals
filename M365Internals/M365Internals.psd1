@@ -52,6 +52,7 @@
         'Get-M365AdminEnhancedRestoreStatus',
         'Get-M365AdminFeature',
         'Get-M365AdminGroup',
+        'Get-M365AdminHealth',
         'Get-M365AdminHomeData',
         'Get-M365AdminIntegratedAppSetting',
         'Get-M365AdminIntuneDevice',

@@ -59,7 +59,7 @@
 
         try {
             if ($null -ne $LetUsersAccessOfficeStore) {
-                $storePath = Get-M365AdminUserOwnedAppSettingPath -Name StoreAccess
+                $storePath = Get-M365AdminAppSettingPath -Name StoreAccess
                 if ($PSCmdlet.ShouldProcess('User-owned apps Office Store access', "POST $storePath")) {
                     $null = Invoke-M365AdminRestMethod -Path $storePath -Method Post -Body @{
                         Enabled = $LetUsersAccessOfficeStore
@@ -78,7 +78,7 @@
             }
 
             if ($null -ne $LetUsersAutoClaimLicenses) {
-                $autoClaimPath = Get-M365AdminUserOwnedAppSettingPath -Name AutoClaimPolicy
+                $autoClaimPath = Get-M365AdminAppSettingPath -Name AutoClaimPolicy
                 if ($PSCmdlet.ShouldProcess('User-owned apps auto-claim licensing policy', "POST $autoClaimPath")) {
                     $null = Invoke-M365AdminRestMethod -Path $autoClaimPath -Method Post -Body @{
                         policyValue = if ($LetUsersAutoClaimLicenses) { 'Enabled' } else { 'Disabled' }

@@ -1,0 +1,134 @@
+using namespace System.Management.Automation.Language
+
+Describe 'M365Internals architecture guardrails' {
+    BeforeAll {
+        $approvedVerbs = (Get-Verb).Verb
+
+        function Get-ScriptInventory ([string]$Root) {
+            foreach ($file in Get-ChildItem -LiteralPath $Root -Recurse -Force -File -ErrorAction Stop) {
+                if ($file.Extension -notin '.ps1', '.psm1') { continue }
+                $ast = [Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
+                [pscustomobject]@{
+                    Path = [IO.Path]::GetRelativePath($Root, $file.FullName).Replace('\', '/')
+                    Name = $file.BaseName
+                    Ast = $ast
+                    TopLevel = @($ast.FindAll({ $args[0] -is [FunctionDefinitionAst] }, $false))
+                }
+            }
+        }
+
+        function Find-PublicFunctionIssue ($File, [string[]]$Exports) {
+            if ($File.TopLevel.Count -ne 1 -or $File.TopLevel[0].Name -cne $File.Name) {
+                "$($File.Path) expected one matching definition, found [$($File.TopLevel.Name -join ', ')]"
+            }
+            elseif (@($Exports -ceq $File.Name).Count -ne 1) {
+                "$($File.Path) expected one exact export"
+            }
+        }
+
+        function Find-UnapprovedVerb ([ScriptBlockAst]$Ast) {
+            foreach ($definition in $Ast.FindAll({ $args[0] -is [FunctionDefinitionAst] }, $true)) {
+                $name = ($definition.Name -split ':')[-1]
+                if ($name -notlike '*-*' -or ($name -split '-', 2)[0] -notin $approvedVerbs) {
+                    '{0}:{1} {2}' -f $definition.Extent.File, $definition.Extent.StartLineNumber, $definition.Name
+                }
+            }
+        }
+
+        function Get-DirectHttpCall ($File) {
+            foreach ($call in $File.Ast.FindAll({ $args[0] -is [CommandAst] }, $true)) {
+                $command = $call.GetCommandName()
+                if ($command -match '(^|[\\/])(Invoke-RestMethod|Invoke-WebRequest|irm|iwr|(curl|wget)(\.exe)?)$') {
+                    "$($File.Path) $command"
+                }
+            }
+        }
+
+        $root = (Get-Item -LiteralPath (Join-Path $PSScriptRoot '../../M365Internals')).FullName
+        $scripts = @(Get-ScriptInventory $root)
+        $public = @($scripts | Where-Object Path -like 'functions/*.ps1')
+        if (!$public.Count) { throw 'No public command scripts found.' }
+    }
+
+    It 'keeps internal scripts and top-level helpers within the existing baseline' {
+        # 54 internal function files and one initialization script. Count helpers even in shared files.
+        @($scripts | Where-Object Path -like 'internal/*').Count | Should -BeLessOrEqual 55
+        $helpers = foreach ($file in $scripts | Where-Object Path -notlike 'functions/*.ps1') { $file.TopLevel }
+        @($helpers).Count | Should -BeLessOrEqual 143
+    }
+
+    It 'defines one public function matching the filename and export exactly' {
+        # Manifest.Tests.ps1 already checks filename membership in both directions.
+        $manifest = Import-PowerShellDataFile -LiteralPath (Join-Path $root 'M365Internals.psd1')
+        $manifest.FunctionsToExport.Count | Should -Be $public.Count
+        $issues = foreach ($file in $public) { Find-PublicFunctionIssue $file $manifest.FunctionsToExport }
+        $issues | Should -BeNullOrEmpty
+    }
+
+    It 'uses approved verbs for public, internal and nested functions' {
+        $issues = foreach ($file in $scripts) { Find-UnapprovedVerb $file.Ast }
+        $issues | Should -BeNullOrEmpty
+    }
+
+    It 'limits direct public HTTP to the existing calls, including both transport branches' {
+        $expected = @(
+            'functions/Get-M365AdminAppEnvironmentGroup.ps1 Invoke-RestMethod'
+            'functions/Get-M365AdminManagedApp.ps1 Invoke-RestMethod'
+            'functions/Get-M365PowerPlatformEnvironment.ps1 Invoke-RestMethod'
+            'functions/Get-M365PowerPlatformRuleBasedPolicy.ps1 Invoke-RestMethod'
+            'functions/Invoke-M365AdminRestMethod.ps1 Invoke-RestMethod'
+            'functions/Invoke-M365AdminRestMethod.ps1 Invoke-RestMethod'
+        )
+        $actual = @(foreach ($file in $public) { Get-DirectHttpCall $file })
+        Compare-Object $expected $actual -CaseSensitive | Should -BeNullOrEmpty
+    }
+
+    Context 'Synthetic AST controls' {
+        It 'counts top-level helpers recursively and checks nested verbs separately' {
+            $folder = New-Item -ItemType Directory -Path (Join-Path $TestDrive 'internal/functions/deep')
+            Set-Content -LiteralPath (Join-Path $folder.FullName 'Get-Example.ps1') -Value @'
+function Get-Example {
+    function script:Bogus-Verb {}
+}
+function Get-Extra {}
+'@
+            $sample = Get-ScriptInventory $TestDrive
+            $sample.Path | Should -BeExactly 'internal/functions/deep/Get-Example.ps1'
+            $sample.TopLevel.Name | Should -Be @('Get-Example', 'Get-Extra')
+            Find-UnapprovedVerb $sample.Ast | Should -BeLike '*script:Bogus-Verb'
+            Find-PublicFunctionIssue $sample 'Get-Example' | Should -Not -BeNullOrEmpty
+        }
+
+        It 'rejects case drift in the <Part>' -ForEach @(
+            @{ Part = 'definition'; Definition = 'Get-example'; Export = 'Get-Example' }
+            @{ Part = 'export'; Definition = 'Get-Example'; Export = 'Get-example' }
+        ) {
+            $folder = New-Item -ItemType Directory -Path (Join-Path $TestDrive $Part)
+            Set-Content -LiteralPath (Join-Path $folder.FullName 'Get-Example.ps1') -Value "function $Definition {}"
+            Find-PublicFunctionIssue (Get-ScriptInventory $folder.FullName) $Export | Should -BeLike "*$Part*"
+        }
+
+        It 'counts repeated calls and nested aliases while ignoring comments, strings and wrappers' {
+            $source = @'
+function Get-Example {
+    # Invoke-WebRequest
+    'Invoke-RestMethod'
+    Invoke-M365AdminRestMethod
+    & 'irm'
+    Microsoft.PowerShell.Utility\iwr
+    Invoke-WebRequest
+    Invoke-RestMethod
+    Invoke-RestMethod
+}
+'@
+            $ast = [Parser]::ParseInput($source, [ref]$null, [ref]$null)
+            Get-DirectHttpCall @{ Ast = $ast; Path = 'example.ps1' } | Should -Be @(
+                'example.ps1 irm'
+                'example.ps1 Microsoft.PowerShell.Utility\iwr'
+                'example.ps1 Invoke-WebRequest'
+                'example.ps1 Invoke-RestMethod'
+                'example.ps1 Invoke-RestMethod'
+            )
+        }
+    }
+}
