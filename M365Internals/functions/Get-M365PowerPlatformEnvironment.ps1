@@ -67,12 +67,8 @@
             $endpoint += '&$skip=' + $Skip.ToString([cultureinfo]::InvariantCulture)
         }
 
-        try {
-            $result = Invoke-RestMethod -Uri $endpoint -Method Get -Authentication Bearer -Token $AccessToken -MaximumRedirection 0 -ErrorAction Stop -Debug:$false -Verbose:$false
-        }
-        catch {
-            throw "Failed to list Power Platform environments. $(Get-M365SafeFailureDetail -ErrorRecord $_)"
-        }
+        $result = Invoke-M365PowerPlatformRead -Uri $endpoint -AccessToken $AccessToken `
+            -FailureMessage 'Failed to list Power Platform environments.'
 
         if ($null -eq $result -or $Raw -or $RawJson) {
             return Resolve-M365AdminOutput -RawValue $result -Raw:$Raw -RawJson:$RawJson

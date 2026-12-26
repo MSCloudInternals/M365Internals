@@ -86,12 +86,8 @@
             }
         }
 
-        try {
-            $result = Invoke-RestMethod -Uri $endpoint -Method Get -Authentication Bearer -Token $AccessToken -MaximumRedirection 0 -ErrorAction Stop -Debug:$false -Verbose:$false
-        }
-        catch {
-            throw "Failed to read Power Platform governance policies. $(Get-M365SafeFailureDetail -ErrorRecord $_)"
-        }
+        $result = Invoke-M365PowerPlatformRead -Uri $endpoint -AccessToken $AccessToken `
+            -FailureMessage 'Failed to read Power Platform governance policies.'
 
         if ($null -eq $result -or $Raw -or $RawJson) {
             return Resolve-M365AdminOutput -RawValue $result -Raw:$Raw -RawJson:$RawJson

@@ -52,9 +52,9 @@ Describe 'M365Internals architecture guardrails' {
 
     It 'keeps internal scripts and top-level helpers within the existing baseline' {
         # Count internal scripts separately from the top-level helpers in shared files.
-        @($scripts | Where-Object Path -like 'internal/*').Count | Should -BeLessOrEqual 37
+        @($scripts | Where-Object Path -like 'internal/*').Count | Should -BeLessOrEqual 28
         $helpers = foreach ($file in $scripts | Where-Object Path -notlike 'functions/*.ps1') { $file.TopLevel }
-        @($helpers).Count | Should -BeLessOrEqual 143
+        @($helpers).Count | Should -BeLessOrEqual 144
     }
 
     It 'keeps top-level helper names unique and out of the manifest exports' {
@@ -79,12 +79,8 @@ Describe 'M365Internals architecture guardrails' {
         $issues | Should -BeNullOrEmpty
     }
 
-    It 'limits direct public HTTP to the existing calls, including both transport branches' {
+    It 'limits direct public HTTP to the two branches of Invoke-M365AdminRestMethod' {
         $expected = @(
-            'functions/Get-M365AdminAppEnvironmentGroup.ps1 Invoke-RestMethod'
-            'functions/Get-M365AdminManagedApp.ps1 Invoke-RestMethod'
-            'functions/Get-M365PowerPlatformEnvironment.ps1 Invoke-RestMethod'
-            'functions/Get-M365PowerPlatformRuleBasedPolicy.ps1 Invoke-RestMethod'
             'functions/Invoke-M365AdminRestMethod.ps1 Invoke-RestMethod'
             'functions/Invoke-M365AdminRestMethod.ps1 Invoke-RestMethod'
         )
