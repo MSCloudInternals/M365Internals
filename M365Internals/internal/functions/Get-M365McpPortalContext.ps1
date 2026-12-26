@@ -1,4 +1,15 @@
 ﻿function Get-M365McpPortalContext {
+    <#
+    .SYNOPSIS
+        Captures the portal context for an internal MCP consistency check.
+
+    .DESCRIPTION
+        Returns a context for comparing state across a worker read.
+        Returns nothing if required state is missing.
+
+    .EXAMPLE
+        $context = Get-M365McpPortalContext
+    #>
     if ($null -eq $script:m365PortalSession -or $null -eq $script:m365PortalConnection) {
         return
     }

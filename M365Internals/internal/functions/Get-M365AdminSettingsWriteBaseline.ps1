@@ -2,6 +2,18 @@
     <#
     .SYNOPSIS
         Reads the original response shape for a full-document settings write.
+
+    .DESCRIPTION
+        Returns the uncached settings response without unwrapping single-element arrays.
+
+    .PARAMETER Path
+        Relative portal path for the settings document.
+
+    .PARAMETER Headers
+        Optional headers for the baseline read.
+
+    .EXAMPLE
+        $readBaseline = { Get-M365AdminSettingsWriteBaseline -Path $samplePath }
     #>
     [CmdletBinding()]
     param (

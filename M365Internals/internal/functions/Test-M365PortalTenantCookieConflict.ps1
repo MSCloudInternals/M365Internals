@@ -2,6 +2,19 @@
     <#
     .SYNOPSIS
         Tests whether a portal tenant cookie identifies a different tenant.
+
+    .DESCRIPTION
+        Returns true only when the tenant cookie contains a valid, nonempty GUID
+        that differs from the expected tenant.
+
+    .PARAMETER Cookie
+        Individual cookie to check.
+
+    .PARAMETER TenantId
+        Expected tenant identifier.
+
+    .EXAMPLE
+        Test-M365PortalTenantCookieConflict -Cookie $sampleCookie -TenantId $sampleTenantId
     #>
     [CmdletBinding()]
     [OutputType([bool])]

@@ -2,6 +2,21 @@
     <#
     .SYNOPSIS
         Tests for a conflicting tenant cookie in the effective scope of a portal request.
+
+    .DESCRIPTION
+        Returns true if any cookie applicable to the request identifies a different tenant.
+
+    .PARAMETER CookieContainer
+        Collection to check for applicable cookies.
+
+    .PARAMETER Uri
+        Request URI that determines which cookies apply.
+
+    .PARAMETER TenantId
+        Expected tenant identifier.
+
+    .EXAMPLE
+        Test-M365PortalRequestTenantConflict -CookieContainer $sampleCookies -Uri $sampleUri -TenantId $sampleTenantId
     #>
     [CmdletBinding()]
     [OutputType([bool])]

@@ -17,6 +17,9 @@
     .PARAMETER AuthFlow
         A short label describing the higher-level authentication flow that established the session.
 
+    .PARAMETER RetainedProfilePath
+        Optional path to the browser profile retained for this connection.
+
     .PARAMETER UserAgent
         The user agent to set on the session when provided.
 

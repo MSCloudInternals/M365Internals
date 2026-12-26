@@ -2,6 +2,25 @@
     <#
     .SYNOPSIS
         Runs settings readback under the identity that performed the write.
+
+    .DESCRIPTION
+        Returns the readback output when verification succeeds.
+        If a guard skips the readback, returns the supplied write result instead.
+
+    .PARAMETER ExpectedConnection
+        Generation and tenant captured for the write.
+
+    .PARAMETER RequestPath
+        Relative paths to check before running the readback.
+
+    .PARAMETER Readback
+        Script block that reads the updated settings.
+
+    .PARAMETER WriteResult
+        Optional fallback result when readback is skipped.
+
+    .EXAMPLE
+        Invoke-M365AdminSettingsReadback -ExpectedConnection $sampleContext -RequestPath '/sample' -Readback { $sampleSettings }
     #>
     [CmdletBinding()]
     param (

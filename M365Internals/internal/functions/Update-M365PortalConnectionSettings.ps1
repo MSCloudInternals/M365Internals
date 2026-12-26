@@ -8,6 +8,9 @@
         the script-scoped portal headers. This keeps request headers such as AjaxSessionKey and
         x-portal-routekey aligned with the current session without re-running the validation probes.
 
+    .PARAMETER SkipBootstrap
+        Suppresses optional bootstrap requests during the refresh.
+
     .EXAMPLE
         Update-M365PortalConnectionSettings
 
