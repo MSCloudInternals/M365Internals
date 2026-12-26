@@ -3,8 +3,17 @@
     .SYNOPSIS
         Resolves a portal header context from an x-adminapp-request value.
 
+    .DESCRIPTION
+        Maps the originating page path to a context name used by Get-M365PortalContextHeaders.
+        Returns Homepage for blank or unrecognized paths.
+
     .PARAMETER AdminAppRequest
         The x-adminapp-request value observed for the originating page.
+
+    .EXAMPLE
+        Resolve-M365PortalRequestContext -AdminAppRequest '/MicrosoftSearch/sample'
+
+        Returns MicrosoftSearch for a path under the search page.
     #>
     [CmdletBinding()]
     [OutputType([string])]

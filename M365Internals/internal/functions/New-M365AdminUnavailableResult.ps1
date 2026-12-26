@@ -98,6 +98,11 @@ function New-M365AdminUnavailableResultFromError {
 
     .PARAMETER DefaultReason
         The fallback reason when no specialized guidance applies.
+
+    .EXAMPLE
+        New-M365AdminUnavailableResultFromError -Name Sample -Area 'sample report' -ErrorMessage 'HTTP 429'
+
+        Returns an unavailable result with the reason Throttled for a simulated HTTP 429 error.
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Creates an in-memory result object only.')]
     [CmdletBinding()]

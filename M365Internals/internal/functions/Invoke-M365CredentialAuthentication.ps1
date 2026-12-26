@@ -4,6 +4,24 @@ function Get-M365TotpCode {
     <#
     .SYNOPSIS
         Computes a TOTP code from a base32-encoded secret.
+
+    .DESCRIPTION
+        Returns the time-based one-time password for the current time interval as a
+        fixed-width string that preserves leading zeros.
+
+    .PARAMETER Secret
+        Base32-encoded key used by the calling authentication flow.
+
+    .PARAMETER Digits
+        Number of digits in the returned string. Defaults to 6.
+
+    .PARAMETER Period
+        Length of each time interval in seconds. Defaults to 30.
+
+    .EXAMPLE
+        (Get-Command -Name Get-M365TotpCode).Parameters.Keys
+
+        Lists parameter names without generating a code.
     #>
     param(
         [Parameter(Mandatory)]

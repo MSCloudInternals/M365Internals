@@ -13,8 +13,7 @@
 	
 	.PARAMETER CommandPath
 		List of paths under which the script files are stored.
-		Searches recursively by filename, except for grouped M365Admin*.ps1 scripts
-		where each top-level function is tested. Accepts wildcards.
+		Searches recursively for top-level function definitions. Accepts wildcards.
 
 	.PARAMETER ModuleName
 		Name of the module to be tested.
@@ -49,18 +48,47 @@ param (
 if ($SkipTest) { return }
 . $ExceptionsFile
 
-$includedNames = foreach ($file in Get-ChildItem -Path $CommandPath -Recurse -File -Filter '*.ps1') {
-	if ($file.Name -notlike 'M365Admin*.ps1') {
-		$file.BaseName
-		continue
-	}
+# Only these private scripts have a nonzero allowance. Lower it as helpers gain help.
+$privateRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../M365Internals/internal/functions'))
+$helpBudget = @{
+	(Join-Path $privateRoot 'Invoke-M365BrowserAuthentication.ps1')    = 40
+	(Join-Path $privateRoot 'Invoke-M365CredentialAuthentication.ps1') = 16
+	(Join-Path $privateRoot 'Invoke-M365PhoneSignInAuthentication.ps1') = 17
+	(Join-Path $privateRoot 'Invoke-M365SasAuthentication.ps1')        = 5
+	(Join-Path $privateRoot 'Invoke-M365SsoAuthentication.ps1')        = 5
+}
 
+$overBudget = @()
+$includedNames = foreach ($file in Get-ChildItem -Path $CommandPath -Recurse -File -Filter '*.ps1') {
 	$ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
-	$ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false).Name
+	$budget = [int]$helpBudget[$file.FullName]
+	$missing = @()
+	foreach ($definition in $ast.EndBlock.Statements) {
+		if ($definition -isnot [System.Management.Automation.Language.FunctionDefinitionAst] -or $definition.IsFilter) { continue }
+		if ($null -eq $definition.GetHelpContent()) {
+			$missing += $definition.Name
+			# Keep checking the original file-named command even if its help disappears.
+			if ($budget -and $definition.Name -ne $file.BaseName) { continue }
+		}
+		$definition.Name
+	}
+	if ($missing.Count -gt $budget) {
+		$overBudget += "$($file.FullName) ($($missing.Count) missing, $budget allowed): $($missing -join ', ')"
+	}
 }
 $commandTypes = @('Cmdlet', 'Function')
 if ($PSVersionTable.PSEdition -eq 'Desktop' ) { $commandTypes += 'Workflow' }
 $commands = Get-Command -Module (Get-Module $ModuleName) -CommandType $commandTypes | Where-Object Name -In $includedNames
+
+Describe 'Help discovery' {
+	It 'keeps missing comment-based help within each script allowance' -TestCases @{ overBudget = $overBudget } {
+		$overBudget | Should -BeNullOrEmpty
+	}
+	$unresolved = $includedNames | Where-Object { $_ -notin $commands.Name }
+	It 'finds every selected function in the imported module' -TestCases @{ unresolved = $unresolved } {
+		$unresolved | Should -BeNullOrEmpty
+	}
+}
 
 ## When testing help, remember that help is cached at the beginning of each session.
 ## To test, restart session.

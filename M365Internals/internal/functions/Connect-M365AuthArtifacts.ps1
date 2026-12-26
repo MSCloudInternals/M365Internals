@@ -2,6 +2,48 @@
     <#
     .SYNOPSIS
         Connects to the Microsoft 365 admin portal from captured authentication artifacts.
+
+    .DESCRIPTION
+        Selects a connection path based on the available session data and the caller's
+        preference. Returns the portal connection or reports a summary of failed attempts.
+
+    .PARAMETER EstsAuthCookieValue
+        Optional ESTS authentication cookie value from the calling flow.
+
+    .PARAMETER EstsWebSession
+        Web session associated with the identity service.
+
+    .PARAMETER PortalWebSession
+        Web session associated with the admin portal.
+
+    .PARAMETER TenantId
+        Expected tenant identifier for the portal connection.
+
+    .PARAMETER UserAgent
+        User agent string for the connection. Defaults to the module's user agent.
+
+    .PARAMETER ConnectionPreference
+        Preferred session source, either PreferEsts (the default) or PreferPortal.
+
+    .PARAMETER AuthFlow
+        Optional flow name that overrides the label on the returned connection.
+
+    .PARAMETER RetainedProfilePath
+        Path to the retained profile associated with the connection.
+
+    .PARAMETER FallbackToPortalOnEstsBootstrapFailure
+        Allows the portal session as a fallback if ESTS initialization fails.
+
+    .PARAMETER SkipValidation
+        Indicates whether connection setup should omit its validation step.
+
+    .PARAMETER FailureLabel
+        Label for failure summaries. Defaults to Authentication.
+
+    .EXAMPLE
+        (Get-Command -Name Connect-M365AuthArtifactSet).Parameters.Keys
+
+        Lists parameter names without opening a connection.
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'Parameters are consumed by nested helper closures or retained for compatibility across auth flows.')]
     [CmdletBinding()]

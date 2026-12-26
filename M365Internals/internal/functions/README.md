@@ -9,4 +9,6 @@ Group closely related helpers in a script named for their shared domain. Keep un
 - `M365AdminOutput.ps1` handles result shaping and output selection.
 - `M365AdminCommandCatalog.ps1` defines catalog groups and assigns commands to them.
 
-Give each helper a unique top-level function name and its own comment-based help. Use the `M365Admin*.ps1` naming pattern for grouped files so help tests discover each definition through the PowerShell AST. Public commands in `../../functions` still use one matching file per command.
+Give each helper a unique top-level function name and its own comment-based help. The help tests use the PowerShell AST to discover top-level functions regardless of filename. Public commands in `../../functions` still use one matching file per command.
+
+Five private scripts have per-file limits for missing help in [Help.Tests.ps1](../../../tests/general/Help.Tests.ps1). The limit is zero everywhere else. When you document a legacy helper, lower that script's limit by one. The helper automatically joins the full help checks.
