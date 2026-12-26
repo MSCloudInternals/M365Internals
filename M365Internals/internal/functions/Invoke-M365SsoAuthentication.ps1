@@ -1,4 +1,15 @@
 ﻿function Get-M365SsoDefaultProfilePath {
+    <#
+    .SYNOPSIS
+        Determines the platform default for the dedicated SSO profile.
+
+    .DESCRIPTION
+        Returns a directory path string without creating the directory.
+        Unsupported operating systems raise an error.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365SsoDefaultProfilePath -Syntax
+    #>
     [CmdletBinding()]
     param()
 
@@ -18,6 +29,27 @@
 }
 
 function Resolve-M365SsoProfileConfiguration {
+    <#
+    .SYNOPSIS
+        Resolves the SSO profile path and cleanup policy.
+
+    .DESCRIPTION
+        Applies the SSO default for persistent profiles and delegates profile
+        preparation to the shared resolver. Returns a PSCustomObject with
+        ProfilePath, UsePrivateSession, and CleanupProfileOnExit.
+
+    .PARAMETER ProfilePath
+        Optional directory path string for a persistent profile.
+
+    .PARAMETER ResetProfile
+        Switch requesting a reset of the persistent profile directory.
+
+    .PARAMETER PrivateSession
+        Switch requesting a temporary profile. Incompatible with ProfilePath.
+
+    .EXAMPLE
+        Get-Command -Name Resolve-M365SsoProfileConfiguration -Syntax
+    #>
     [CmdletBinding()]
     param(
         [string]$ProfilePath,
@@ -32,6 +64,21 @@ function Resolve-M365SsoProfileConfiguration {
 }
 
 function Initialize-M365SsoProfile {
+    <#
+    .SYNOPSIS
+        Prepares the dedicated SSO profile directory.
+
+    .DESCRIPTION
+        Creates missing directories and updates browser preferences on Windows.
+        On other platforms, new profile directories use owner-only permissions.
+        Produces no pipeline output.
+
+    .PARAMETER ProfilePath
+        Resolved filesystem path string for the dedicated profile.
+
+    .EXAMPLE
+        Get-Command -Name Initialize-M365SsoProfile -Syntax
+    #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private helper that prepares the dedicated SSO browser profile.')]
     [CmdletBinding()]
     param(
@@ -69,6 +116,35 @@ function Initialize-M365SsoProfile {
 }
 
 function Get-M365SsoLaunchArgumentList {
+    <#
+    .SYNOPSIS
+        Builds the ordered browser arguments for an SSO profile.
+
+    .DESCRIPTION
+        Emits individual argument strings with the start URL last. The process
+        launcher handles quoting.
+
+    .PARAMETER ProfilePath
+        Directory path string for the browser profile.
+
+    .PARAMETER DebugPort
+        Integer port number assigned by the caller.
+
+    .PARAMETER StartUrl
+        Initial page URL as a string.
+
+    .PARAMETER PrivateModeArgument
+        Optional browser-specific argument string for private mode.
+
+    .PARAMETER Visible
+        Switch that omits headless mode arguments.
+
+    .PARAMETER UserAgent
+        Optional user agent string override.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365SsoLaunchArgumentList -Syntax
+    #>
     [OutputType([string[]])]
     [CmdletBinding()]
     param(
@@ -124,6 +200,26 @@ function Get-M365SsoLaunchArgumentList {
 }
 
 function Start-M365SsoBrowserProcess {
+    <#
+    .SYNOPSIS
+        Starts the dedicated browser process for SSO.
+
+    .DESCRIPTION
+        Formats arguments for the platform and returns a System.Diagnostics.Process
+        object. Launch failures raise a generic error without the argument list.
+
+    .PARAMETER BrowserPath
+        Path string for the browser executable.
+
+    .PARAMETER ArgumentList
+        Ordered string array of individual browser arguments.
+
+    .PARAMETER Visible
+        Switch that suppresses the hidden window setting on Windows.
+
+    .EXAMPLE
+        Get-Command -Name Start-M365SsoBrowserProcess -Syntax
+    #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private helper that launches the dedicated SSO browser process.')]
     [OutputType([System.Diagnostics.Process])]
     [CmdletBinding()]

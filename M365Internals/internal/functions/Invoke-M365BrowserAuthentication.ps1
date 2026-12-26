@@ -1,4 +1,21 @@
 ﻿function Resolve-M365BrowserPathFromCandidateSet {
+    <#
+    .SYNOPSIS
+        Finds the first available browser in an ordered list.
+
+    .DESCRIPTION
+        Checks each candidate's application command before its literal file path. List order
+        determines precedence.
+
+    .PARAMETER Candidates
+        Object array of records with Name and a CommandName or FilePath.
+
+    .OUTPUTS
+        PSCustomObject with Path and Name, or null if no candidate matches.
+
+    .EXAMPLE
+        Get-Command -Name Resolve-M365BrowserPathFromCandidateSet -Syntax
+    #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
@@ -28,6 +45,19 @@
 }
 
 function Resolve-M365WindowsBrowserPath {
+    <#
+    .SYNOPSIS
+        Locates a supported browser on Windows.
+
+    .DESCRIPTION
+        Checks application commands before standard installation paths and throws if none match.
+
+    .OUTPUTS
+        PSCustomObject with Path and Name.
+
+    .EXAMPLE
+        Get-Command -Name Resolve-M365WindowsBrowserPath -Syntax
+    #>
     [CmdletBinding()]
     param()
 
@@ -52,6 +82,20 @@ function Resolve-M365WindowsBrowserPath {
 }
 
 function Get-M365MacOSBrowserCandidateSet {
+    <#
+    .SYNOPSIS
+        Lists the browser candidates for macOS.
+
+    .DESCRIPTION
+        Orders command names before system and user application paths. Discovery checks availability
+        separately.
+
+    .OUTPUTS
+        PSCustomObject records with Name and either CommandName or FilePath.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365MacOSBrowserCandidateSet -Syntax
+    #>
     [OutputType([object[]])]
     [CmdletBinding()]
     param()
@@ -77,6 +121,19 @@ function Get-M365MacOSBrowserCandidateSet {
 }
 
 function Resolve-M365MacOSBrowserPath {
+    <#
+    .SYNOPSIS
+        Locates a supported browser on macOS.
+
+    .DESCRIPTION
+        Uses the first match in the macOS candidate list and throws if no candidate matches.
+
+    .OUTPUTS
+        PSCustomObject with Path and Name.
+
+    .EXAMPLE
+        Get-Command -Name Resolve-M365MacOSBrowserPath -Syntax
+    #>
     [CmdletBinding()]
     param()
 
@@ -90,6 +147,23 @@ function Resolve-M365MacOSBrowserPath {
 }
 
 function Resolve-M365MacOSAppBundleExecutablePath {
+    <#
+    .SYNOPSIS
+        Selects an executable file from a macOS application bundle.
+
+    .DESCRIPTION
+        Prefers a file named after the bundle, then the first available file. A missing or empty
+        executable directory raises an error.
+
+    .PARAMETER BundlePath
+        String identifying the application bundle directory.
+
+    .OUTPUTS
+        PSCustomObject with the selected file's full Path and Name.
+
+    .EXAMPLE
+        Get-Command -Name Resolve-M365MacOSAppBundleExecutablePath -Syntax
+    #>
     [OutputType([pscustomobject])]
     [CmdletBinding()]
     param(
@@ -122,6 +196,19 @@ function Resolve-M365MacOSAppBundleExecutablePath {
 }
 
 function Resolve-M365LinuxBrowserPath {
+    <#
+    .SYNOPSIS
+        Locates a supported browser on Linux.
+
+    .DESCRIPTION
+        Checks application commands before fixed executable paths and throws if none match.
+
+    .OUTPUTS
+        PSCustomObject with Path and Name.
+
+    .EXAMPLE
+        Get-Command -Name Resolve-M365LinuxBrowserPath -Syntax
+    #>
     [CmdletBinding()]
     param()
 
@@ -150,6 +237,23 @@ function Resolve-M365LinuxBrowserPath {
 }
 
 function Resolve-M365BrowserPath {
+    <#
+    .SYNOPSIS
+        Resolves a browser selection for the current platform.
+
+    .DESCRIPTION
+        An explicit selection takes precedence and fails if unresolved. An omitted selection uses
+        platform discovery.
+
+    .PARAMETER BrowserPath
+        Optional string naming an executable file, application command or macOS bundle.
+
+    .OUTPUTS
+        PSCustomObject with Path and Name.
+
+    .EXAMPLE
+        Get-Command -Name Resolve-M365BrowserPath -Syntax
+    #>
     [CmdletBinding()]
     param(
         [string]$BrowserPath
@@ -194,6 +298,20 @@ function Resolve-M365BrowserPath {
 }
 
 function Get-M365BrowserDefaultProfilePath {
+    <#
+    .SYNOPSIS
+        Determines the default browser data directory for the current user.
+
+    .DESCRIPTION
+        Builds a platform-specific path without creating the directory. Unsupported platforms raise an
+        error.
+
+    .OUTPUTS
+        String containing the default user data path.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365BrowserDefaultProfilePath -Syntax
+    #>
     [CmdletBinding()]
     param()
 
@@ -213,6 +331,19 @@ function Get-M365BrowserDefaultProfilePath {
 }
 
 function Get-M365BrowserProfileDirectoryName {
+    <#
+    .SYNOPSIS
+        Supplies the shared name of the dedicated browser profile.
+
+    .DESCRIPTION
+        Keeps profile initialization, directory lookup and browser arguments consistent.
+
+    .OUTPUTS
+        String containing the profile directory name.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365BrowserProfileDirectoryName -Syntax
+    #>
     [OutputType([string])]
     [CmdletBinding()]
     param()
@@ -221,6 +352,22 @@ function Get-M365BrowserProfileDirectoryName {
 }
 
 function Get-M365BrowserNamedProfilePath {
+    <#
+    .SYNOPSIS
+        Builds the path to the dedicated profile subdirectory.
+
+    .DESCRIPTION
+        Joins the shared profile name to the user data root without creating the directory.
+
+    .PARAMETER UserDataDirectory
+        String path to the parent user data directory.
+
+    .OUTPUTS
+        String containing the combined path.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365BrowserNamedProfilePath -Syntax
+    #>
     [OutputType([string])]
     [CmdletBinding()]
     param(
@@ -232,6 +379,23 @@ function Get-M365BrowserNamedProfilePath {
 }
 
 function ConvertTo-M365BrowserJsonConfigurationObject {
+    <#
+    .SYNOPSIS
+        Converts parsed browser settings into editable values.
+
+    .DESCRIPTION
+        Recursively maps dictionaries and property records to hashtables. Enumerates collections while
+        treating strings as scalar values.
+
+    .PARAMETER InputObject
+        Object representing a parsed setting or subtree. May be null.
+
+    .OUTPUTS
+        Hashtable, converted collection items, scalar value or null.
+
+    .EXAMPLE
+        Get-Command -Name ConvertTo-M365BrowserJsonConfigurationObject -Syntax
+    #>
     [OutputType([object], [hashtable], [object[]])]
     [CmdletBinding()]
     param(
@@ -272,6 +436,23 @@ function ConvertTo-M365BrowserJsonConfigurationObject {
 }
 
 function Read-M365BrowserJsonConfigurationFile {
+    <#
+    .SYNOPSIS
+        Reads a browser configuration file into a mutable dictionary.
+
+    .DESCRIPTION
+        Missing or blank files yield an empty hashtable. Existing content must represent a JSON
+        object.
+
+    .PARAMETER Path
+        String containing the literal configuration file path.
+
+    .OUTPUTS
+        Hashtable of settings.
+
+    .EXAMPLE
+        Get-Command -Name Read-M365BrowserJsonConfigurationFile -Syntax
+    #>
     [OutputType([hashtable])]
     [CmdletBinding()]
     param(
@@ -292,6 +473,29 @@ function Read-M365BrowserJsonConfigurationFile {
 }
 
 function Set-M365BrowserJsonConfigurationValue {
+    <#
+    .SYNOPSIS
+        Updates a nested browser setting in memory.
+
+    .DESCRIPTION
+        Mutates the supplied dictionary in place. Missing or non-dictionary intermediate entries
+        become hashtables.
+
+    .PARAMETER Configuration
+        Mutable IDictionary containing the root settings.
+
+    .PARAMETER Path
+        String array of keys in order from the root to the final setting.
+
+    .PARAMETER Value
+        Object to assign to the final key. May be null.
+
+    .OUTPUTS
+        None.
+
+    .EXAMPLE
+        Get-Command -Name Set-M365BrowserJsonConfigurationValue -Syntax
+    #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private helper that mutates an in-memory browser configuration object before serialization.')]
     [CmdletBinding()]
     param(
@@ -319,6 +523,26 @@ function Set-M365BrowserJsonConfigurationValue {
 }
 
 function Write-M365BrowserJsonConfigurationFile {
+    <#
+    .SYNOPSIS
+        Writes browser settings as UTF-8 JSON.
+
+    .DESCRIPTION
+        Creates the parent directory if needed and replaces the file contents. Serialization uses a
+        depth limit of 100.
+
+    .PARAMETER Path
+        String containing the destination file path.
+
+    .PARAMETER Configuration
+        IDictionary representing the complete settings object.
+
+    .OUTPUTS
+        None.
+
+    .EXAMPLE
+        Get-Command -Name Write-M365BrowserJsonConfigurationFile -Syntax
+    #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
@@ -337,6 +561,23 @@ function Write-M365BrowserJsonConfigurationFile {
 }
 
 function Initialize-M365BrowserProfile {
+    <#
+    .SYNOPSIS
+        Prepares the dedicated profile and its settings.
+
+    .DESCRIPTION
+        When the named profile is absent, migrates the legacy default directory or creates a new
+        profile. Updates both shared and profile-specific settings on disk.
+
+    .PARAMETER ProfilePath
+        String path to the dedicated user data root.
+
+    .OUTPUTS
+        None.
+
+    .EXAMPLE
+        Get-Command -Name Initialize-M365BrowserProfile -Syntax
+    #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private helper that prepares the dedicated browser profile.')]
     [CmdletBinding()]
     param(
@@ -378,6 +619,26 @@ function Initialize-M365BrowserProfile {
 }
 
 function Reset-M365BrowserProfileDirectory {
+    <#
+    .SYNOPSIS
+        Removes a verified browser data directory during an explicit reset.
+
+    .DESCRIPTION
+        Leaves missing or empty directories alone. Rejects linked paths and checks layout metadata
+        before recursive removal. Failure messages omit the path.
+
+    .PARAMETER ProfilePath
+        String containing the absolute user data path validated by the caller.
+
+    .PARAMETER Sso
+        Switch selecting the SSO-specific error identifier.
+
+    .OUTPUTS
+        None.
+
+    .EXAMPLE
+        Get-Command -Name Reset-M365BrowserProfileDirectory -Syntax
+    #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private helper called only for an explicit browser profile reset.')]
     [CmdletBinding()]
     param(
@@ -445,6 +706,32 @@ function Reset-M365BrowserProfileDirectory {
 }
 
 function Resolve-M365BrowserProfileConfiguration {
+    <#
+    .SYNOPSIS
+        Determines the browser profile path and cleanup policy.
+
+    .DESCRIPTION
+        Validates persistent paths before reset or initialization. A temporary profile requires caller
+        cleanup and excludes an explicit profile path.
+
+    .PARAMETER ProfilePath
+        Optional string overriding the default user data directory.
+
+    .PARAMETER ResetProfile
+        Switch requesting a reset of the persistent directory.
+
+    .PARAMETER PrivateSession
+        Switch selecting a temporary user data directory.
+
+    .PARAMETER Sso
+        Switch selecting platform-specific SSO profile handling.
+
+    .OUTPUTS
+        PSCustomObject with ProfilePath, UsePrivateSession and CleanupProfileOnExit.
+
+    .EXAMPLE
+        Get-Command -Name Resolve-M365BrowserProfileConfiguration -Syntax
+    #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private helper that prepares browser profile state.')]
     [CmdletBinding()]
     param(
@@ -524,6 +811,29 @@ function Resolve-M365BrowserProfileConfiguration {
 }
 
 function Get-M365BrowserInteractiveStartUrl {
+    <#
+    .SYNOPSIS
+        Determines the initial address for an interactive browser window.
+
+    .DESCRIPTION
+        Preserves an existing prompt choice and supplies a default only when absent. The returned
+        address is private.
+
+    .PARAMETER Username
+        Optional string identifying the intended user.
+
+    .PARAMETER TenantId
+        Optional string identifying the tenant context.
+
+    .PARAMETER UserAgent
+        Optional string overriding the client identification.
+
+    .OUTPUTS
+        String containing the initial URL.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365BrowserInteractiveStartUrl -Syntax
+    #>
     [OutputType([string])]
     [CmdletBinding()]
     param(
@@ -550,6 +860,22 @@ function Get-M365BrowserInteractiveStartUrl {
 }
 
 function Get-M365BrowserPrivateModeArgument {
+    <#
+    .SYNOPSIS
+        Selects the private browsing option for a browser.
+
+    .DESCRIPTION
+        Uses the browser name or executable path to distinguish Edge from other supported browsers.
+
+    .PARAMETER Browser
+        Resolved browser object with Name and Path properties.
+
+    .OUTPUTS
+        String containing the browser-specific option.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365BrowserPrivateModeArgument -Syntax
+    #>
     [OutputType([string])]
     [CmdletBinding()]
     param(
@@ -568,6 +894,23 @@ function Get-M365BrowserPrivateModeArgument {
 }
 
 function Format-M365BrowserProcessArgumentList {
+    <#
+    .SYNOPSIS
+        Formats individual browser arguments for process creation.
+
+    .DESCRIPTION
+        Skips blank entries and quotes arguments as needed. For options with an assigned value,
+        quoting applies only to the value.
+
+    .PARAMETER Arguments
+        String array of unformatted process arguments.
+
+    .OUTPUTS
+        Strings in the original argument order.
+
+    .EXAMPLE
+        Get-Command -Name Format-M365BrowserProcessArgumentList -Syntax
+    #>
     [OutputType([string[]])]
     [CmdletBinding()]
     param(
@@ -607,6 +950,38 @@ function Format-M365BrowserProcessArgumentList {
 }
 
 function Get-M365BrowserLaunchArgumentList {
+    <#
+    .SYNOPSIS
+        Builds the ordered arguments for the dedicated browser.
+
+    .DESCRIPTION
+        Keeps optional overrides ahead of the standard arguments and the initial address last. Process
+        argument quoting is handled separately.
+
+    .PARAMETER Browser
+        Resolved browser object with Name and Path properties.
+
+    .PARAMETER UsePrivateSession
+        Boolean indicating whether private browsing is requested.
+
+    .PARAMETER DebugPort
+        Integer port assigned to the browser interface.
+
+    .PARAMETER ProfileDirectory
+        String path to the user data root.
+
+    .PARAMETER StartUrl
+        String containing the initial address.
+
+    .PARAMETER UserAgent
+        Optional string overriding the client identification.
+
+    .OUTPUTS
+        Strings representing individual launch arguments.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365BrowserLaunchArgumentList -Syntax
+    #>
     [OutputType([string[]])]
     [CmdletBinding()]
     param(
@@ -652,6 +1027,29 @@ function Get-M365BrowserLaunchArgumentList {
 }
 
 function Start-M365BrowserProcess {
+    <#
+    .SYNOPSIS
+        Starts the dedicated browser process.
+
+    .DESCRIPTION
+        Formats arguments before launch. When output is redirected, the returned process carries both
+        file paths for later cleanup.
+
+    .PARAMETER BrowserPath
+        String path to the resolved executable.
+
+    .PARAMETER ArgumentList
+        String array of unformatted launch arguments.
+
+    .PARAMETER SuppressBrowserOutput
+        Switch requesting output redirection on non-Windows platforms.
+
+    .OUTPUTS
+        System.Diagnostics.Process for the launched application.
+
+    .EXAMPLE
+        Get-Command -Name Start-M365BrowserProcess -Syntax
+    #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private helper that launches the browser process for authentication.')]
     [OutputType([System.Diagnostics.Process])]
     [CmdletBinding()]
@@ -679,6 +1077,19 @@ function Start-M365BrowserProcess {
 }
 
 function New-M365BrowserProcessRedirectConfiguration {
+    <#
+    .SYNOPSIS
+        Generates temporary paths for browser output streams.
+
+    .DESCRIPTION
+        Assigns distinct names for standard output and standard error without creating files.
+
+    .OUTPUTS
+        PSCustomObject with StandardOutputPath and StandardErrorPath.
+
+    .EXAMPLE
+        Get-Command -Name New-M365BrowserProcessRedirectConfiguration -Syntax
+    #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private helper that allocates temporary redirect file paths for browser process output.')]
     [OutputType([pscustomobject])]
     [CmdletBinding()]
@@ -693,6 +1104,23 @@ function New-M365BrowserProcessRedirectConfiguration {
 }
 
 function Remove-M365BrowserProcessRedirectFiles {
+    <#
+    .SYNOPSIS
+        Cleans up temporary browser output files.
+
+    .DESCRIPTION
+        Attempts removal once per distinct nonblank path attached to the process. Missing properties
+        and files are tolerated.
+
+    .PARAMETER Process
+        Process object with optional StandardOutputPath and StandardErrorPath properties.
+
+    .OUTPUTS
+        None.
+
+    .EXAMPLE
+        Get-Command -Name Remove-M365BrowserProcessRedirectFiles -Syntax
+    #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private helper that cleans up temporary redirect files created for browser process output.')]
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification = 'Private helper operates on the redirect file set attached to a process object.')]
     [CmdletBinding()]
@@ -717,6 +1145,26 @@ function Remove-M365BrowserProcessRedirectFiles {
 }
 
 function Wait-M365BrowserProcessExit {
+    <#
+    .SYNOPSIS
+        Waits for the browser process to exit.
+
+    .DESCRIPTION
+        Uses WaitForExit when available. Otherwise polls HasExited and refreshes process state when
+        supported.
+
+    .PARAMETER Process
+        Object exposing WaitForExit or HasExited.
+
+    .PARAMETER TimeoutMilliseconds
+        Integer wait interval in milliseconds, defaulting to 5000.
+
+    .OUTPUTS
+        Boolean indicating whether exit was observed.
+
+    .EXAMPLE
+        Get-Command -Name Wait-M365BrowserProcessExit -Syntax
+    #>
     [OutputType([bool])]
     [CmdletBinding()]
     param(
@@ -747,6 +1195,29 @@ function Wait-M365BrowserProcessExit {
 }
 
 function Stop-M365BrowserProcess {
+    <#
+    .SYNOPSIS
+        Closes the dedicated browser process.
+
+    .DESCRIPTION
+        Skips an exited process. When graceful shutdown is available, allows time for exit before
+        attempting forced termination.
+
+    .PARAMETER Process
+        Process object exposing Id and HasExited.
+
+    .PARAMETER BrowserWebSocketUrl
+        Optional string identifying the browser connection for graceful shutdown.
+
+    .PARAMETER CloseTimeoutMilliseconds
+        Integer graceful shutdown wait in milliseconds, defaulting to 5000.
+
+    .OUTPUTS
+        None.
+
+    .EXAMPLE
+        Get-Command -Name Stop-M365BrowserProcess -Syntax
+    #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private helper that closes the dedicated browser process launched for authentication.')]
     [CmdletBinding()]
     param(
@@ -792,6 +1263,20 @@ function Stop-M365BrowserProcess {
 }
 
 function Test-M365BrowserProcessOutputSuppression {
+    <#
+    .SYNOPSIS
+        Determines whether browser output should be redirected.
+
+    .DESCRIPTION
+        Reads the platform and verbose preference. Windows and a verbose preference of Continue both
+        disable suppression.
+
+    .OUTPUTS
+        Boolean indicating whether to suppress process output.
+
+    .EXAMPLE
+        Get-Command -Name Test-M365BrowserProcessOutputSuppression -Syntax
+    #>
     [OutputType([bool])]
     [CmdletBinding()]
     param()
@@ -800,6 +1285,26 @@ function Test-M365BrowserProcessOutputSuppression {
 }
 
 function Get-M365BrowserSignInTimeoutError {
+    <#
+    .SYNOPSIS
+        Builds the browser timeout error record.
+
+    .DESCRIPTION
+        Varies the message by mode and visibility while retaining a common error identifier and
+        category. The caller decides when to throw.
+
+    .PARAMETER Sso
+        Switch selecting the SSO message.
+
+    .PARAMETER Visible
+        Switch indicating that the browser window was visible.
+
+    .OUTPUTS
+        System.Management.Automation.ErrorRecord containing a TimeoutException.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365BrowserSignInTimeoutError -Syntax
+    #>
     [OutputType([System.Management.Automation.ErrorRecord])]
     [CmdletBinding()]
     param(
@@ -827,6 +1332,19 @@ function Get-M365BrowserSignInTimeoutError {
 }
 
 function Get-M365BrowserFreeTcpPort {
+    <#
+    .SYNOPSIS
+        Identifies an available loopback TCP port.
+
+    .DESCRIPTION
+        Releases the temporary listener before returning, so the port remains unreserved.
+
+    .OUTPUTS
+        Int32 containing the assigned port number.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365BrowserFreeTcpPort -Syntax
+    #>
     [CmdletBinding()]
     param()
 
@@ -840,6 +1358,29 @@ function Get-M365BrowserFreeTcpPort {
 }
 
 function Get-M365BrowserCdpVersion {
+    <#
+    .SYNOPSIS
+        Waits for browser version metadata to become available.
+
+    .DESCRIPTION
+        Retries transient failures until the deadline. An observed process exit or expired retry
+        window raises an error.
+
+    .PARAMETER Port
+        Integer port for the local browser interface.
+
+    .PARAMETER TimeoutSeconds
+        Integer retry window in seconds, defaulting to 20.
+
+    .PARAMETER Process
+        Optional process object exposing Refresh and HasExited.
+
+    .OUTPUTS
+        Object containing browser and protocol version metadata.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365BrowserCdpVersion -Syntax
+    #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
@@ -872,6 +1413,22 @@ function Get-M365BrowserCdpVersion {
 }
 
 function Get-M365BrowserTargetList {
+    <#
+    .SYNOPSIS
+        Lists the browser's current targets.
+
+    .DESCRIPTION
+        Filters empty entries from the response and leaves target selection to the caller.
+
+    .PARAMETER Port
+        Integer port for the local browser interface.
+
+    .OUTPUTS
+        Zero or more target objects.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365BrowserTargetList -Syntax
+    #>
     [OutputType([object[]])]
     [CmdletBinding()]
     param(
@@ -885,6 +1442,26 @@ function Get-M365BrowserTargetList {
 }
 
 function Get-M365BrowserDebuggerUrl {
+    <#
+    .SYNOPSIS
+        Validates a browser connection address.
+
+    .DESCRIPTION
+        Requires a browser-level loopback address matching the expected port. Rejected addresses raise
+        a generic error.
+
+    .PARAMETER Port
+        Integer port expected by the caller.
+
+    .PARAMETER WebSocketUrl
+        String containing the candidate browser WebSocket address.
+
+    .OUTPUTS
+        String containing the original validated address.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365BrowserDebuggerUrl -Syntax
+    #>
     [OutputType([string])]
     [CmdletBinding()]
     param(
@@ -904,6 +1481,25 @@ function Get-M365BrowserDebuggerUrl {
 }
 
 function Open-M365BrowserSignInTab {
+    <#
+    .SYNOPSIS
+        Creates a dedicated browser tab and identifies it for the caller.
+
+    .DESCRIPTION
+        Rejects unrecognized origins and treats a missing or blank tab identifier as a failure.
+
+    .PARAMETER BrowserWebSocketUrl
+        String identifying the browser connection.
+
+    .PARAMETER StartUrl
+        String containing the proposed initial address.
+
+    .OUTPUTS
+        String containing the new target identifier.
+
+    .EXAMPLE
+        Get-Command -Name Open-M365BrowserSignInTab -Syntax
+    #>
     [OutputType([string])]
     [CmdletBinding()]
     param(
@@ -930,6 +1526,26 @@ function Open-M365BrowserSignInTab {
 }
 
 function Get-M365BrowserPreferredTargetContext {
+    <#
+    .SYNOPSIS
+        Describes the page associated with a specific browser target.
+
+    .DESCRIPTION
+        Requires one exact, case-sensitive page match. Lookup failures and ambiguous results yield an
+        empty context without substituting another tab.
+
+    .PARAMETER Port
+        Integer port for the local browser interface.
+
+    .PARAMETER TargetId
+        String identifying the expected page.
+
+    .OUTPUTS
+        PSCustomObject with target metadata and an IsAdminApplication flag.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365BrowserPreferredTargetContext -Syntax
+    #>
     [OutputType([pscustomobject])]
     [CmdletBinding()]
     param(
@@ -974,6 +1590,28 @@ function Get-M365BrowserPreferredTargetContext {
 }
 
 function Test-M365BrowserSignInCompletion {
+    <#
+    .SYNOPSIS
+        Checks whether the designated page meets the completion criteria in time.
+
+    .DESCRIPTION
+        Checks the deadline before and after lookup. A missing or mismatched target cannot qualify.
+
+    .PARAMETER Port
+        Integer port for the local browser interface.
+
+    .PARAMETER TargetId
+        String identifying the expected page.
+
+    .PARAMETER Deadline
+        DateTime marking the exclusive cutoff for completion.
+
+    .OUTPUTS
+        Boolean indicating timely completion for the expected target.
+
+    .EXAMPLE
+        Get-Command -Name Test-M365BrowserSignInCompletion -Syntax
+    #>
     [OutputType([bool])]
     [CmdletBinding()]
     param(
@@ -988,6 +1626,23 @@ function Test-M365BrowserSignInCompletion {
 }
 
 function Format-M365BrowserTargetDescription {
+    <#
+    .SYNOPSIS
+        Reduces a browser address to a diagnostic label.
+
+    .DESCRIPTION
+        Retains only an approved origin and omits all path and query data. Other nonblank addresses
+        share a generic label.
+
+    .PARAMETER Url
+        String containing the page address to classify.
+
+    .OUTPUTS
+        String containing the origin or fallback label, or null for blank input.
+
+    .EXAMPLE
+        Get-Command -Name Format-M365BrowserTargetDescription -Syntax
+    #>
     [OutputType([string])]
     [CmdletBinding()]
     param([string]$Url)
@@ -1008,6 +1663,29 @@ function Format-M365BrowserTargetDescription {
 }
 
 function Invoke-M365BrowserCdpCommand {
+    <#
+    .SYNOPSIS
+        Handles one Chrome DevTools Protocol request.
+
+    .DESCRIPTION
+        Matches responses by request identifier and reports protocol errors. Disposes connection and
+        cancellation resources even on failure.
+
+    .PARAMETER WebSocketUrl
+        String identifying the browser or page connection.
+
+    .PARAMETER Method
+        String naming the protocol operation.
+
+    .PARAMETER Params
+        Optional hashtable of operation parameters.
+
+    .OUTPUTS
+        Result object from the matching response.
+
+    .EXAMPLE
+        Get-Command -Name Invoke-M365BrowserCdpCommand -Syntax
+    #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
@@ -1075,6 +1753,23 @@ function Invoke-M365BrowserCdpCommand {
 }
 
 function Get-M365BrowserCookieJar {
+    <#
+    .SYNOPSIS
+        Returns browser cookie records for internal use.
+
+    .DESCRIPTION
+        Distinguishes a successful empty result from complete request failure, which raises an error.
+        Records must stay out of diagnostics.
+
+    .PARAMETER WebSocketUrl
+        String identifying the browser connection.
+
+    .OUTPUTS
+        Zero or more private cookie objects.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365BrowserCookieJar -Syntax
+    #>
     [OutputType([object[]])]
     [CmdletBinding()]
     param(
@@ -1116,6 +1811,29 @@ function Get-M365BrowserCookieJar {
 }
 
 function Get-M365BrowserCookieValue {
+    <#
+    .SYNOPSIS
+        Finds the first matching nonempty cookie value.
+
+    .DESCRIPTION
+        Preserves input order and applies the optional domain filter. The result must stay out of
+        diagnostics.
+
+    .PARAMETER Cookies
+        Object array of cookie records in selection order.
+
+    .PARAMETER Name
+        String naming the requested record.
+
+    .PARAMETER DomainLike
+        Optional string containing a domain wildcard pattern.
+
+    .OUTPUTS
+        The matched value in its original type, or null if absent.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365BrowserCookieValue -Syntax
+    #>
     [CmdletBinding()]
     param(
         [object[]]$Cookies,
@@ -1146,6 +1864,26 @@ function Get-M365BrowserCookieValue {
 }
 
 function New-M365BrowserPortalWebSession {
+    <#
+    .SYNOPSIS
+        Builds an in-memory portal request session.
+
+    .DESCRIPTION
+        Includes only recognized records. Incomplete required state yields null so callers never
+        receive a partially initialized session.
+
+    .PARAMETER Cookies
+        Object array of private browser cookie records.
+
+    .PARAMETER UserAgent
+        Optional string overriding the session's client identification.
+
+    .OUTPUTS
+        Microsoft.PowerShell.Commands.WebRequestSession or null.
+
+    .EXAMPLE
+        Get-Command -Name New-M365BrowserPortalWebSession -Syntax
+    #>
     [OutputType([Microsoft.PowerShell.Commands.WebRequestSession])]
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private helper that creates an in-memory WebRequestSession only.')]
     [CmdletBinding()]

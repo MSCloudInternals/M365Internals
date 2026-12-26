@@ -1,4 +1,20 @@
 ﻿function Get-M365PhoneSignInJsonResponseObject {
+    <#
+    .SYNOPSIS
+        Parses JSON from a phone sign-in response.
+
+    .DESCRIPTION
+        Accepts plain JSON or an embedded object. Missing or unparseable content returns null.
+
+    .PARAMETER Response
+        Response object with a Content property.
+
+    .OUTPUTS
+        System.Object. The parsed JSON value.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365PhoneSignInJsonResponseObject -Syntax
+    #>
     [OutputType([object])]
     [CmdletBinding()]
     param($Response)
@@ -25,6 +41,26 @@
 }
 
 function Get-M365PhoneSignInQueryValue {
+    <#
+    .SYNOPSIS
+        Reads a named query value from URI text.
+
+    .DESCRIPTION
+        Decodes the first match and treats plus signs as spaces. An absent name returns null, while an
+        empty value stays empty.
+
+    .PARAMETER Uri
+        URI string containing the query.
+
+    .PARAMETER Name
+        Literal, case-sensitive parameter name as a string.
+
+    .OUTPUTS
+        System.String. The decoded value.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365PhoneSignInQueryValue -Syntax
+    #>
     [OutputType([string])]
     [CmdletBinding()]
     param(
@@ -45,6 +81,43 @@ function Get-M365PhoneSignInQueryValue {
 }
 
 function Get-M365PhoneSignInBrowserHeaderSet {
+    <#
+    .SYNOPSIS
+        Builds a set of optional browser headers.
+
+    .DESCRIPTION
+        Creates a fresh table for each call. Blank strings and unset switches contribute no entries.
+
+    .PARAMETER Referer
+        Referring URI string.
+
+    .PARAMETER Origin
+        Origin string.
+
+    .PARAMETER Accept
+        Accepted media types as a string.
+
+    .PARAMETER SecFetchMode
+        Fetch mode string.
+
+    .PARAMETER SecFetchDest
+        Fetch destination string.
+
+    .PARAMETER SecFetchSite
+        Fetch site relationship string.
+
+    .PARAMETER IncludeUpgradeInsecureRequests
+        Switch that includes the upgrade preference header.
+
+    .PARAMETER IncludeSecFetchUser
+        Switch that includes the user activation header.
+
+    .OUTPUTS
+        System.Collections.Hashtable. Header names and values.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365PhoneSignInBrowserHeaderSet -Syntax
+    #>
     [OutputType([hashtable])]
     [CmdletBinding()]
     param(
@@ -102,6 +175,22 @@ function Get-M365PhoneSignInBrowserHeaderSet {
 }
 
 function Get-M365PhoneSignInDisplayNumber {
+    <#
+    .SYNOPSIS
+        Validates a short display number.
+
+    .DESCRIPTION
+        Accepts one to three digits and preserves leading zeros. Missing or invalid input returns null.
+
+    .PARAMETER Value
+        Object whose string representation is checked.
+
+    .OUTPUTS
+        System.String. The validated digits.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365PhoneSignInDisplayNumber -Syntax
+    #>
     [OutputType([string])]
     [CmdletBinding()]
     param(
@@ -125,6 +214,23 @@ function Get-M365PhoneSignInDisplayNumber {
 }
 
 function Get-M365PhoneSignInInputFieldMap {
+    <#
+    .SYNOPSIS
+        Collects named response fields in source order.
+
+    .DESCRIPTION
+        Skips blank names and keeps the last value for each repeated name. Missing fields yield an
+        empty map.
+
+    .PARAMETER Response
+        Response object with an optional InputFields collection.
+
+    .OUTPUTS
+        System.Collections.Specialized.OrderedDictionary. Field names and values as strings.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365PhoneSignInInputFieldMap -Syntax
+    #>
     [OutputType([ordered])]
     [CmdletBinding()]
     param(
@@ -149,6 +255,26 @@ function Get-M365PhoneSignInInputFieldMap {
 }
 
 function Get-M365PhoneSignInRemoteNgcState {
+    <#
+    .SYNOPSIS
+        Locates RemoteNGC state in the available metadata.
+
+    .DESCRIPTION
+        Prefers the supplied response over cached state. Returns null when neither contains RemoteNGC
+        data.
+
+    .PARAMETER AuthState
+        Parsed state object with cached metadata.
+
+    .PARAMETER GctResponse
+        Optional credential type response object.
+
+    .OUTPUTS
+        System.Object. The selected state object.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365PhoneSignInRemoteNgcState -Syntax
+    #>
     [OutputType([object])]
     [CmdletBinding()]
     param(
@@ -170,6 +296,29 @@ function Get-M365PhoneSignInRemoteNgcState {
 }
 
 function Get-M365PhoneSignInFlowToken {
+    <#
+    .SYNOPSIS
+        Selects the current opaque flow value.
+
+    .DESCRIPTION
+        Preserves a nonblank caller value and otherwise consults response and cached metadata. The
+        result can be empty.
+
+    .PARAMETER AuthState
+        Parsed state object with fallback values.
+
+    .PARAMETER GctResponse
+        Optional credential type response object.
+
+    .PARAMETER CurrentFlowToken
+        Optional string already held by the caller.
+
+    .OUTPUTS
+        System.String. The selected value.
+
+    .EXAMPLE
+        Get-Command -Name Get-M365PhoneSignInFlowToken -Syntax
+    #>
     [OutputType([string])]
     [CmdletBinding()]
     param(
@@ -197,6 +346,22 @@ function Get-M365PhoneSignInFlowToken {
 }
 
 function Test-M365PhoneSignInRemoteNgcChallengeSent {
+    <#
+    .SYNOPSIS
+        Checks for evidence of a previously issued challenge.
+
+    .DESCRIPTION
+        Treats a missing or blank marker as false. This check describes local metadata only.
+
+    .PARAMETER RemoteNgcParams
+        Optional RemoteNGC metadata object.
+
+    .OUTPUTS
+        System.Boolean. True when the marker is present and nonblank.
+
+    .EXAMPLE
+        Get-Command -Name Test-M365PhoneSignInRemoteNgcChallengeSent -Syntax
+    #>
     [OutputType([bool])]
     [CmdletBinding()]
     param(
@@ -216,6 +381,36 @@ function Test-M365PhoneSignInRemoteNgcChallengeSent {
 }
 
 function Invoke-M365PhoneSignInStartRemoteNgcChallenge {
+    <#
+    .SYNOPSIS
+        Starts a RemoteNGC challenge and normalizes its result.
+
+    .DESCRIPTION
+        Requires a usable session reference in the result. Missing required state raises an error,
+        while display information is optional.
+
+    .PARAMETER AuthState
+        Parsed phone sign-in state object.
+
+    .PARAMETER Session
+        Caller-owned WebRequestSession.
+
+    .PARAMETER FlowToken
+        Opaque string representing the current flow state.
+
+    .PARAMETER RemoteNgcState
+        Optional RemoteNGC metadata object.
+
+    .PARAMETER AuthorizeUri
+        Optional URI string describing the request context.
+
+    .OUTPUTS
+        System.Management.Automation.PSCustomObject. Normalized challenge state and the original
+        response.
+
+    .EXAMPLE
+        Get-Command -Name Invoke-M365PhoneSignInStartRemoteNgcChallenge -Syntax
+    #>
     [OutputType([object])]
     [CmdletBinding()]
     param(
@@ -330,6 +525,32 @@ function Invoke-M365PhoneSignInStartRemoteNgcChallenge {
 }
 
 function Invoke-M365PhoneSignInGetCredentialType {
+    <#
+    .SYNOPSIS
+        Retrieves credential type metadata for phone sign-in.
+
+    .DESCRIPTION
+        Returns the service response unchanged so callers can interpret optional properties. Request
+        errors propagate to the caller.
+
+    .PARAMETER Username
+        Account name string.
+
+    .PARAMETER AuthState
+        Parsed phone sign-in state object.
+
+    .PARAMETER Session
+        Caller-owned WebRequestSession.
+
+    .PARAMETER AuthorizeUri
+        URI string describing the request context.
+
+    .OUTPUTS
+        System.Object. Credential type response.
+
+    .EXAMPLE
+        Get-Command -Name Invoke-M365PhoneSignInGetCredentialType -Syntax
+    #>
     [OutputType([object])]
     [CmdletBinding()]
     param(
@@ -382,6 +603,33 @@ function Invoke-M365PhoneSignInGetCredentialType {
 }
 
 function Invoke-M365PhoneSignInFidoBootstrap {
+    <#
+    .SYNOPSIS
+        Initializes the FIDO state used by phone sign-in.
+
+    .DESCRIPTION
+        Rejects incomplete initialization data. The result keeps the response and parsed state together
+        and allows a missing display number.
+
+    .PARAMETER Username
+        Account name string.
+
+    .PARAMETER AuthState
+        Parsed phone sign-in state object.
+
+    .PARAMETER Session
+        Caller-owned WebRequestSession.
+
+    .PARAMETER GctResponse
+        Credential type response object with FIDO metadata.
+
+    .OUTPUTS
+        System.Management.Automation.PSCustomObject. Response, parsed state, resume URI and optional
+        display number.
+
+    .EXAMPLE
+        Get-Command -Name Invoke-M365PhoneSignInFidoBootstrap -Syntax
+    #>
     [OutputType([object])]
     [CmdletBinding()]
     param(
@@ -448,6 +696,22 @@ function Invoke-M365PhoneSignInFidoBootstrap {
 }
 
 function Test-M365PhoneSignInSasReady {
+    <#
+    .SYNOPSIS
+        Checks whether phone sign-in state has the required SAS metadata.
+
+    .DESCRIPTION
+        Evaluates the parsed state locally. Missing or incomplete metadata yields false.
+
+    .PARAMETER AuthState
+        Parsed phone sign-in state object.
+
+    .OUTPUTS
+        System.Boolean. True when all required metadata is present.
+
+    .EXAMPLE
+        Get-Command -Name Test-M365PhoneSignInSasReady -Syntax
+    #>
     [OutputType([bool])]
     [CmdletBinding()]
     param(
@@ -469,6 +733,22 @@ function Test-M365PhoneSignInSasReady {
 }
 
 function Test-M365PhoneSignInNativeBridgeFlow {
+    <#
+    .SYNOPSIS
+        Identifies native bridge indicators in phone sign-in state.
+
+    .DESCRIPTION
+        Classifies the supplied metadata without probing the host. Missing state yields false.
+
+    .PARAMETER AuthState
+        Parsed phone sign-in state object.
+
+    .OUTPUTS
+        System.Boolean. True when the state matches the native bridge criteria.
+
+    .EXAMPLE
+        Get-Command -Name Test-M365PhoneSignInNativeBridgeFlow -Syntax
+    #>
     [OutputType([bool])]
     [CmdletBinding()]
     param(
@@ -491,6 +771,35 @@ function Test-M365PhoneSignInNativeBridgeFlow {
 }
 
 function Invoke-M365PhoneSignInSasAuthentication {
+    <#
+    .SYNOPSIS
+        Adapts the shared SAS helpers for phone sign-in.
+
+    .DESCRIPTION
+        Passes the caller's deadline to the polling helper and keeps the optional display number
+        separate from the resolved outcome.
+
+    .PARAMETER Username
+        Account name string.
+
+    .PARAMETER AuthState
+        Parsed phone sign-in state object.
+
+    .PARAMETER Session
+        Caller-owned WebRequestSession.
+
+    .PARAMETER Deadline
+        Absolute polling cutoff as a DateTime.
+
+    .PARAMETER BootstrapNumberCode
+        Optional fallback display string.
+
+    .OUTPUTS
+        System.Management.Automation.PSCustomObject. Outcome and DisplayNumber properties.
+
+    .EXAMPLE
+        Get-Command -Name Invoke-M365PhoneSignInSasAuthentication -Syntax
+    #>
     [OutputType([object])]
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '')]
     [CmdletBinding()]
@@ -563,6 +872,22 @@ function Invoke-M365PhoneSignInSasAuthentication {
 }
 
 function Test-M365PhoneSignInApproved {
+    <#
+    .SYNOPSIS
+        Interprets the approval status of a poll response.
+
+    .DESCRIPTION
+        Returns false for recognized pending states. Denial and unexpected states raise errors.
+
+    .PARAMETER PollResponse
+        Response object containing the reported status.
+
+    .OUTPUTS
+        System.Boolean. True for approval.
+
+    .EXAMPLE
+        Get-Command -Name Test-M365PhoneSignInApproved -Syntax
+    #>
     [OutputType([bool])]
     [CmdletBinding()]
     param(
@@ -581,6 +906,38 @@ function Test-M365PhoneSignInApproved {
 }
 
 function Invoke-M365PhoneSignInPollSession {
+    <#
+    .SYNOPSIS
+        Waits for a terminal phone sign-in status.
+
+    .DESCRIPTION
+        Returns without pipeline output on approval. Unsupported state, denial and timeout raise
+        errors. Reminders go to the host.
+
+    .PARAMETER AuthState
+        Parsed phone sign-in state object.
+
+    .PARAMETER Session
+        Caller-owned WebRequestSession.
+
+    .PARAMETER SessionIdentifier
+        Opaque session reference string.
+
+    .PARAMETER Deadline
+        Absolute polling cutoff as a DateTime.
+
+    .PARAMETER PollingIntervalSeconds
+        Integer delay between polls in seconds. Defaults to 1.
+
+    .PARAMETER DisplayCode
+        Optional display string for reminders.
+
+    .OUTPUTS
+        None.
+
+    .EXAMPLE
+        Get-Command -Name Invoke-M365PhoneSignInPollSession -Syntax
+    #>
     [OutputType([void])]
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '')]
     [CmdletBinding()]
@@ -638,6 +995,47 @@ function Invoke-M365PhoneSignInPollSession {
 }
 
 function Invoke-M365PhoneSignInSubmitApprovedSession {
+    <#
+    .SYNOPSIS
+        Submits an approved phone session and resolves the response.
+
+    .DESCRIPTION
+        Copies the supplied form fields into a new collection so the caller's table remains unchanged.
+        The shared resolver defines the result shape.
+
+    .PARAMETER Username
+        Account name string.
+
+    .PARAMETER AuthState
+        Parsed phone sign-in state object.
+
+    .PARAMETER Session
+        Caller-owned WebRequestSession.
+
+    .PARAMETER LoginFormFields
+        Hashtable of original form fields.
+
+    .PARAMETER FlowToken
+        Opaque string representing the current flow state.
+
+    .PARAMETER SessionIdentifier
+        Opaque session reference string.
+
+    .PARAMETER DisplayCode
+        Optional display string associated with the session.
+
+    .PARAMETER RemoteNgcDefaultType
+        Integer RemoteNGC type identifier. Defaults to 1.
+
+    .PARAMETER KeepMeSignedIn
+        Switch representing the caller's persistence preference.
+
+    .OUTPUTS
+        System.Object. Resolved response outcome.
+
+    .EXAMPLE
+        Get-Command -Name Invoke-M365PhoneSignInSubmitApprovedSession -Syntax
+    #>
     [OutputType([object])]
     [CmdletBinding()]
     param(
