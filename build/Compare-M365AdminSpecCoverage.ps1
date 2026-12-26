@@ -256,6 +256,7 @@ function Get-M365AdminSpecCoverageRoutes {
         ($args[0] -is [StringConstantExpressionAst] -or $args[0] -is [ExpandableStringExpressionAst]) -and
             $args[0].Value -like '/*'
     }
+    $settingsWriteMethods = 'Post', 'Put', 'Patch'
     # Settings paths are literal values or format templates. A literal embedded
     # in a command or concatenation does not establish the resulting route.
     $isSettingRoute = {
@@ -290,8 +291,10 @@ function Get-M365AdminSpecCoverageRoutes {
             $elements = $call.CommandElements
             $section = $call.GetCommandName() -eq 'Get-M365AdminSettingSection'
             $write = $call.GetCommandName() -eq 'Invoke-M365AdminSettingsWrite'
-            # Read literal request splats without evaluating the script.
-            $splats = if ($section -or $write) { $elements.Where({ $_.Splatted }) } elseif ($elements[1].Splatted) { $elements[1] }
+            $settingsCall = $section -or $write
+            # Settings calls can place a literal options splat after -Path.
+            $splats = if ($settingsCall) { $elements.Where({ $_.Splatted }) }
+            elseif ($elements[1].Splatted) { $elements[1] }
             foreach ($element in $splats) {
                 $variable = $element.VariablePath.UserPath
                 $splat = $assignments.Where({ $_.Left.VariablePath.UserPath -eq $variable })
@@ -310,23 +313,23 @@ function Get-M365AdminSpecCoverageRoutes {
                     $arguments[$elements[$i].ParameterName] = $elements[$i + 1]
                 }
             }
-            # The section helper has no Method parameter. Only writes can select a verb.
-            if ($section -and ($arguments.ContainsKey('Method') -or $elements[-1].ParameterName -eq 'Method')) { continue }
-            if ($arguments.ContainsKey('Method') -and !$arguments.Method) { continue }
+            # A section read cannot bind an explicit Method, even Get.
+            if ($arguments.ContainsKey('Method') -and ($section -or !$arguments.Method)) { continue }
+            if ($settingsCall -and $elements[-1].ParameterName -eq 'Method') { continue }
             $method = if (!$arguments.Method) { 'Get' } else { $arguments.Method.Extent.Text.Trim('"', "'") }
-            if ($write -and $method -notin 'Post', 'Put', 'Patch' -and $arguments.Method -isnot [VariableExpressionAst]) { continue }
+            if ($write -and $method -notin $settingsWriteMethods -and $arguments.Method -isnot [VariableExpressionAst]) { continue }
             $path = $arguments.Path
             if ($path -is [ParenExpressionAst]) {
                 $expression = $path.Pipeline.GetPureExpression()
                 if ($expression.Operator -eq 'Format') { $path = $expression.Left }
             }
-            if (($section -or $write) -and $path -isnot [VariableExpressionAst] -and $path -isnot [StringConstantExpressionAst]) { continue }
+            if ($settingsCall -and $path -isnot [VariableExpressionAst] -and $path -isnot [StringConstantExpressionAst]) { continue }
             if ($path -is [IndexExpressionAst]) { $path = $path.Target }
             if ($path -is [VariableExpressionAst]) {
                 $variables[$path.VariablePath.UserPath] += @([pscustomobject]@{
                     Method = $method
                     Offset = $call.Extent.StartOffset
-                    Settings = $section -or $write
+                    Settings = $settingsCall
                 })
             }
             elseif ($path.Value -like '/*' -and $method -match '^(Get|Post|Put|Patch|Delete)$') {
@@ -373,7 +376,7 @@ function Get-M365AdminSpecCoverageRoutes {
                     $setting = $clause.Item1.Value
                     if ($setting -notin $inventory[$name].NameValues) { continue }
                     $selected = if ($setting -in $special) { $yes } else { $no }
-                    if ($settingsCall -and $selected -notin 'Post', 'Put', 'Patch') { continue }
+                    if ($settingsCall -and $selected -notin $settingsWriteMethods) { continue }
                     foreach ($literal in $clause.Item2.FindAll($routeFilter, $true)) {
                         [pscustomobject]@{ Source = 'Request'; PathTemplate = $literal.Value; Method = $selected; RequestName = $name }
                     }

@@ -102,12 +102,13 @@
         @'
 function Set-M365AdminExample {
     param($DynamicMethod, $Suffix)
-    Get-M365AdminSettingSection -Path '/read'
-    Get-M365AdminSettingSection -Path '/invalid-post' -Method Post
-    Get-M365AdminSettingSection -Path '/invalid-get' -Method Get
-    $invalid = @{ Path = '/invalid-splat'; Method = 'Get' }
-    Get-M365AdminSettingSection @invalid
-    Invoke-M365AdminSettingsWrite -Path '/write' -Method Patch
+    $options = @{ Name = 'Example'; CacheKeyPrefix = 'Example'; UnavailableDescription = 'Unavailable' }
+    Get-M365AdminSettingSection -Path '/read' @options
+    Get-M365AdminSettingSection -Path '/invalid-post' -Method Post @options
+    Get-M365AdminSettingSection -Path '/invalid-get' -Method Get @options
+    $invalid = @{ Method = 'Get' }
+    Get-M365AdminSettingSection -Path '/invalid-splat' @invalid
+    Invoke-M365AdminSettingsWrite -Path '/write' -Method Patch -Body @{} -ExpectedConnection @{} -Readback {}
     Invoke-M365AdminSettingsWrite -Path '/get' -Method Get
     Invoke-M365AdminSettingsWrite -Path '/delete' -Method Delete
     Invoke-M365AdminSettingsWrite -Path '/missing'
