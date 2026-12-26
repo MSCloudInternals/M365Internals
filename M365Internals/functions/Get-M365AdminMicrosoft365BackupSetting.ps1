@@ -1,29 +1,38 @@
 ﻿function Get-M365AdminMicrosoft365BackupSetting {
     <#
     .SYNOPSIS
-        Retrieves Microsoft 365 admin center Microsoft 365 Backup settings.
+        Retrieves Microsoft 365 Backup settings from the admin center.
 
     .DESCRIPTION
-        Reads the Settings > Microsoft 365 Backup payloads that back subscription setup,
-        feature state, and enhanced restore status.
+        By default, returns a typed bundle with billing and enhanced restore features,
+        Azure subscriptions, subscription permissions and enhanced restore status.
+        AvailableItems lists the sections. RawData holds their unwrapped data,
+        including the complete Graph batch in RawData.EnhancedRestoreStatus.
+
+        All and AzureSubscriptionPermissions read the subscription list once and
+        look up permissions once per entry with a nonblank subscription ID.
 
     .PARAMETER Name
-        The Microsoft 365 Backup payload to retrieve. All returns the landing-page
-        payloads. Specify BackupRestoreSolution separately to read the service status.
+        Selects a section or All (the default). Request BackupRestoreSolution
+        separately to read the service status and active consumer.
 
     .PARAMETER Force
-        Bypasses the cache and forces a fresh retrieval.
+        Bypasses the cache. Each forced All invocation requests one restore batch
+        and uses it for both the summary and the raw data.
 
     .PARAMETER Raw
-        Returns the raw Microsoft 365 Backup payload for the selected section.
+        Returns the unwrapped bundle or selected section. AzureSubscriptionPermissions
+        emits one record per subscription with a nonblank ID. EnhancedRestoreStatus
+        returns the complete Graph batch.
 
     .PARAMETER RawJson
-        Returns the raw Microsoft 365 Backup payload serialized as formatted JSON.
+        Returns the unwrapped data as formatted JSON, preserving the permissions
+        array even when empty. Takes precedence over Raw.
 
     .EXAMPLE
         Get-M365AdminMicrosoft365BackupSetting
 
-        Retrieves the primary Microsoft 365 Backup landing-page payloads.
+        Retrieves the five landing-page sections in one bundle.
 
     .EXAMPLE
         Get-M365AdminMicrosoft365BackupSetting -Name BackupRestoreSolution
@@ -31,8 +40,11 @@
         Retrieves the backup solution's service status and active consumer.
 
     .OUTPUTS
-        Object
-        Returns the selected Microsoft 365 Backup payload.
+        M365Admin.Microsoft365BackupSetting
+        All returns the bundle. Most sections return a typed wrapper with RawData
+        (M365Admin.Microsoft365BackupSetting.<Name>). EnhancedRestoreStatus returns
+        an M365Admin.EnhancedRestoreStatus summary with RawResponses.
+        -Raw emits unwrapped data and -RawJson returns JSON as a System.String.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]

@@ -4,26 +4,28 @@
         Retrieves Microsoft 365 admin center home page data.
 
     .DESCRIPTION
-        Reads the ClassicModernAdminDataStream payload used by the admin center home page.
-        This endpoint requires the x-adminapp-request header observed in the portal HAR.
+        Reads the ClassicModernAdminDataStream for the admin center home page.
+        By default, returns one typed wrapper with ItemName, Category, Endpoint and
+        the original payload in RawData. Array elements are also available in Items.
 
     .PARAMETER Force
         Bypasses the cache and forces a fresh retrieval.
 
     .PARAMETER Raw
-        Returns the raw home page data payload.
+        Returns the unwrapped payload, emitting array elements individually.
 
     .PARAMETER RawJson
-        Returns the raw home page data payload serialized as formatted JSON.
+        Returns the payload as formatted JSON, preserving arrays. Takes precedence over Raw.
 
     .EXAMPLE
         Get-M365AdminHomeData
 
-        Retrieves the admin center home page data stream.
+        Retrieves home page data with platform metadata.
 
     .OUTPUTS
-        Object
-        Returns the parsed home page data payload.
+        M365Admin.HomeData
+        The default wrapper includes platform metadata and RawData.
+        -Raw emits the payload and -RawJson returns JSON as a System.String.
     #>
     [CmdletBinding()]
     param (

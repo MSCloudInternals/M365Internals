@@ -4,19 +4,22 @@
         Retrieves enhanced restore offboarding status from the Microsoft 365 admin center.
 
     .DESCRIPTION
-        Reads the offboarding protection unit counts used by the Enhanced Restore settings page.
-        The cmdlet uses the admin center Graph proxy batch endpoint observed in the portal HAR and
-        returns the current site, drive, and mailbox offboarding counts together with the raw batch
-        responses.
+        Summarizes site, drive and mailbox offboarding counts from a Graph batch.
+        Missing responses, non-200 responses and null bodies yield null counts.
+        For HTTP 200, the cmdlet converts integer text and Int64 values to Int32
+        when in range and preserves all other bodies as received.
+
+        RawResponses contains the original non-null subresponses, or an empty array
+        if none are present.
 
     .PARAMETER Force
-        Bypasses the cache and forces a fresh retrieval.
+        Clears both the summary and raw batch caches before fetching a new batch.
 
     .PARAMETER Raw
-        Returns the raw Graph batch response instead of the summarized offboarding counts.
+        Returns the complete Graph batch response.
 
     .PARAMETER RawJson
-        Returns the raw Graph batch response serialized as formatted JSON.
+        Returns the complete batch as formatted JSON. Takes precedence over Raw.
 
     .EXAMPLE
         Get-M365AdminEnhancedRestoreStatus
@@ -24,8 +27,10 @@
         Retrieves the current enhanced restore offboarding counts.
 
     .OUTPUTS
-        Object
-        Returns the summarized offboarding counts and raw Graph batch responses.
+        M365Admin.EnhancedRestoreStatus
+        The default summary contains SiteOffboardingCount, DriveOffboardingCount,
+        MailboxOffboardingCount and RawResponses. -Raw returns the batch object
+        and -RawJson returns a System.String containing formatted JSON.
     #>
     [CmdletBinding()]
     param (
