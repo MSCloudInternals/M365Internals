@@ -77,13 +77,9 @@
             Options = $options
         }
 
-        try {
-            $uri = 'https://api.powerplatform.com/resourcequery/resources/query?api-version=2024-10-01'
-            $result = Invoke-RestMethod -Uri $uri -Method Post -ContentType 'application/json' -Body ($query | ConvertTo-Json -Depth 10 -Compress) -Authentication Bearer -Token $AccessToken -MaximumRedirection 0 -ErrorAction Stop -Debug:$false -Verbose:$false
-        }
-        catch {
-            throw "Failed to retrieve Power Platform managed apps. $(Get-M365SafeFailureDetail -ErrorRecord $_)"
-        }
+        $endpoint = 'https://api.powerplatform.com/resourcequery/resources/query?api-version=2024-10-01'
+        $result = Invoke-M365PowerPlatformRead -Uri $endpoint -AccessToken $AccessToken -Query $query `
+            -FailureMessage 'Failed to retrieve Power Platform managed apps.'
 
         if ($null -eq $result -or $Raw -or $RawJson) {
             return Resolve-M365AdminOutput -RawValue $result -Raw:$Raw -RawJson:$RawJson
