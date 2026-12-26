@@ -80,12 +80,18 @@
 
             switch ($ResultName) {
                 'StoreAccess' {
-                    if ($ResultValue -is [bool]) {
-                        return [bool]$ResultValue
-                    }
-
                     if ($ResultValue.PSObject.Properties.Name -contains 'Enabled') {
-                        return [bool]$ResultValue.Enabled
+                        $enabled = $ResultValue.Enabled
+                        if ($enabled -is [string]) {
+                            if ($enabled.Equals('true', [StringComparison]::OrdinalIgnoreCase)) {
+                                return $true
+                            }
+                            if ($enabled.Equals('false', [StringComparison]::OrdinalIgnoreCase)) {
+                                return $false
+                            }
+                        }
+
+                        return ,$enabled
                     }
                 }
             }
@@ -119,7 +125,10 @@
 
         $path = Get-M365AdminUserOwnedAppSettingPath -Name $Name
         $rawResult = Get-UserOwnedAppSettingResult -ResultName $Name -Path $path
-        $result = Convert-UserOwnedAppSettingResult -ResultName $Name -ResultValue $rawResult
-        return Resolve-M365AdminOutput -DefaultValue $result -RawValue $rawResult -Raw:$Raw -RawJson:$RawJson
+        if ($Raw -or $RawJson) {
+            return Resolve-M365AdminOutput -RawValue $rawResult -Raw:$Raw -RawJson:$RawJson
+        }
+
+        return Convert-UserOwnedAppSettingResult -ResultName $Name -ResultValue $rawResult
     }
 }

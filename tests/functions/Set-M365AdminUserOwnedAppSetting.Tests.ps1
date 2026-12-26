@@ -85,8 +85,10 @@
         }
     }
 
-    It 'does not write or clear cache under WhatIf' {
-        Set-M365AdminUserOwnedAppSetting -LetUsersAccessOfficeStore $true -PassThru -WhatIf
+    It 'skips all three writes, cache invalidation and readback under WhatIf with PassThru' {
+        $result = Set-M365AdminUserOwnedAppSetting -LetUsersAccessOfficeStore $true -LetUsersStartTrials $true -LetUsersAutoClaimLicenses $true -PassThru -WhatIf -ErrorAction Stop
+
+        $result | Should -BeNullOrEmpty
         Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 0 -Exactly
         Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 0 -Exactly
         Should -Invoke Get-M365AdminUserOwnedAppSetting -ModuleName M365Internals -Times 0 -Exactly

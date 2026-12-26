@@ -55,6 +55,20 @@
         }
     }
 
+    It 'previews enabling OfficeScripts without writing, clearing cache or reading back with PassThru' {
+        Mock -ModuleName M365Internals Get-M365AdminAppSetting { throw 'Unexpected readback' }
+
+        $result = Set-M365AdminAppSetting -Name OfficeScripts -Settings @{ Enabled = $true } -PassThru -WhatIf -ErrorAction Stop
+
+        $result | Should -BeNullOrEmpty
+        Should -Invoke Get-M365AdminSettingsWriteBaseline -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
+            $Path -eq '/admin/api/settings/apps/officescripts'
+        }
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 0 -Exactly
+        Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 0 -Exactly
+        Should -Invoke Get-M365AdminAppSetting -ModuleName M365Internals -Times 0 -Exactly
+    }
+
     It 'returns refreshed settings when PassThru is used' {
         Mock -ModuleName M365Internals Get-M365AdminAppSetting {
             [pscustomobject]@{ Enabled = $true }

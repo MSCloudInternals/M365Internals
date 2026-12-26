@@ -32,6 +32,18 @@
         }
     }
 
+    It 'skips the write, cache invalidation and readback under WhatIf even with PassThru' {
+        Mock -ModuleName M365Internals Get-M365AdminPeopleSetting { throw 'Unexpected readback' }
+
+        $result = Set-M365AdminPeopleSetting -Name Pronouns -Settings @{ isEnabledInOrganization = $true } -PassThru -WhatIf -ErrorAction Stop
+
+        $result | Should -BeNullOrEmpty
+        Should -Invoke Get-M365AdminSettingsWriteBaseline -ModuleName M365Internals -Times 1 -Exactly
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 0 -Exactly
+        Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 0 -Exactly
+        Should -Invoke Get-M365AdminPeopleSetting -ModuleName M365Internals -Times 0 -Exactly
+    }
+
     It 'returns refreshed data when PassThru is used' {
         Mock -ModuleName M365Internals Get-M365AdminPeopleSetting {
             [pscustomobject]@{ isEnabledInOrganization = $true }

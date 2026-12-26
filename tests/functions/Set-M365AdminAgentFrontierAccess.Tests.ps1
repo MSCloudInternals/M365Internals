@@ -38,6 +38,18 @@
         }
     }
 
+    It 'skips the write, cache invalidation and readback under WhatIf even with PassThru' {
+        Mock -ModuleName M365Internals Get-M365AdminAgentFrontierAccess { throw 'Unexpected readback' }
+
+        $result = Set-M365AdminAgentFrontierAccess -Settings @{ FrontierPolicy = 0 } -PassThru -WhatIf -ErrorAction Stop
+
+        $result | Should -BeNullOrEmpty
+        Should -Invoke Get-M365AdminSettingsWriteBaseline -ModuleName M365Internals -Times 1 -Exactly
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 0 -Exactly
+        Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 0 -Exactly
+        Should -Invoke Get-M365AdminAgentFrontierAccess -ModuleName M365Internals -Times 0 -Exactly
+    }
+
     It 'returns refreshed data when PassThru is used' {
         Mock -ModuleName M365Internals Get-M365AdminAgentFrontierAccess {
             [pscustomobject]@{ FrontierPolicy = 0 }
