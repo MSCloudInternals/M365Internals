@@ -75,6 +75,57 @@
         $rows['Billing.GetPermissions'].MappedCmdlets | Should -Be @('Get-M365AdminMicrosoft365BackupSetting')
     }
 
+    It 'attributes settings requests to their public commands and keeps writes method-specific' {
+        $commands = @{}
+        $inventory = Get-M365AdminSpecCoverageCmdletInventory -RepositoryRoot $repoRoot -CommandAsts $commands
+        $expected = @{
+            '/admin/api/viva/modules' = @('Get Get-M365AdminVivaSetting')
+            '/admin/api/Settings/company/theme/v2' = @('Get Get-M365AdminCompanySetting', 'Put Set-M365AdminCompanySetting')
+            '/admin/api/Settings/company/helpdesk' = @('Get Get-M365AdminCompanySetting', 'Post Set-M365AdminCompanySetting')
+            '/fd/peopleadminservice/{0}/settings/pronouns' = @(
+                'Get Get-M365AdminPeopleSetting', 'Get Get-M365AdminSecuritySetting'
+                'Patch Set-M365AdminPeopleSetting', 'Patch Set-M365AdminSecuritySetting'
+            )
+        }
+        $requests = Get-M365AdminSpecCoverageRoutes $repoRoot $commands $inventory | Where-Object Source -eq 'Request'
+        foreach ($path in $expected.Keys) {
+            $actual = $requests.Where({ $_.PathTemplate -eq $path }) |
+                ForEach-Object { "$($_.Method) $($_.RequestName)" } | Sort-Object -Unique
+            @($actual) | Should -Be $expected[$path] -Because $path
+        }
+    }
+
+    It 'recognizes only the exact settings helpers and statically supported requests' {
+        $root = Join-Path $TestDrive 'delegates'
+        $null = New-Item -ItemType Directory -Path "$root/M365Internals/functions", "$root/M365Internals/internal/functions" -Force
+        "@{ FunctionsToExport = @('Set-M365AdminExample') }" | Set-Content "$root/M365Internals/M365Internals.psd1"
+        @'
+function Set-M365AdminExample {
+    param($DynamicMethod, $Suffix)
+    $options = @{ Name = 'Example'; CacheKeyPrefix = 'Example'; UnavailableDescription = 'Unavailable' }
+    Get-M365AdminSettingSection -Path '/read' @options
+    Get-M365AdminSettingSection -Path '/invalid-post' -Method Post @options
+    Get-M365AdminSettingSection -Path '/invalid-get' -Method Get @options
+    $invalid = @{ Method = 'Get' }
+    Get-M365AdminSettingSection -Path '/invalid-splat' @invalid
+    Invoke-M365AdminSettingsWrite -Path '/write' -Method Patch -Body @{} -ExpectedConnection @{} -Readback {}
+    Invoke-M365AdminSettingsWrite -Path '/get' -Method Get
+    Invoke-M365AdminSettingsWrite -Path '/delete' -Method Delete
+    Invoke-M365AdminSettingsWrite -Path '/missing'
+    Invoke-M365AdminSettingsWrite -Path '/unknown' -Method $DynamicMethod
+    $computed = '/prefix' + $Suffix
+    Invoke-M365AdminSettingsWrite -Path $computed -Method Post
+    Invoke-M365AdminSettingsWritePreview -Path '/preview' -Method Put
+    Get-M365AdminSettingSections -Path '/other'
+}
+'@ | Set-Content "$root/M365Internals/functions/Set-M365AdminExample.ps1"
+        $commands = @{}
+        $inventory = Get-M365AdminSpecCoverageCmdletInventory -RepositoryRoot $root -CommandAsts $commands
+        $requests = Get-M365AdminSpecCoverageRoutes $root $commands $inventory |
+            Where-Object Source -eq 'Request' | ForEach-Object { "$($_.Method) $($_.PathTemplate)" }
+        $requests | Should -Be @('Get /read', 'Patch /write')
+    }
+
     It 'maps the implemented billing model read to its public getter' {
         $row = $rows['Billing.GetBillingModel']
         $row.MatchedPathTemplate | Should -BeExactly '/admin/api/billing/BillingModel'

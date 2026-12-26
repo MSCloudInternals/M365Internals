@@ -102,6 +102,31 @@
         $names | Should -Not -Contain 'SharePointInternalTenantSettings'
     }
 
+    It 'uses the canonical profile name and cache key when the alias returns null' {
+        Mock -ModuleName M365Internals Get-M365AdminPortalData { $null }
+
+        $result = Get-M365AdminCompanySetting -Name OrganizationInformation -Force
+
+        $result.PSObject.TypeNames[0] | Should -BeExactly 'M365Admin.UnavailableResult'
+        $result.Name | Should -BeExactly 'Profile'
+        $result.Reason | Should -BeExactly 'TenantSpecific'
+        $result.Description | Should -BeExactly 'The portal did not return a settings payload for this company setting in the current tenant.'
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
+            $Path -ceq '/admin/api/Settings/company/profile' -and $CacheKey -ceq 'M365AdminCompanySetting:Profile' -and
+            $Force -and $null -eq $Headers
+        }
+    }
+
+    It 'keeps a false payload in the typed and raw profile views' {
+        Mock -ModuleName M365Internals Get-M365AdminPortalData { $false }
+
+        $result = Get-M365AdminCompanySetting -Name Profile
+        $result.PSObject.TypeNames[0] | Should -BeExactly 'M365Admin.CompanySetting.Profile'
+        $result.Value | Should -BeFalse
+        Get-M365AdminCompanySetting -Name Profile -Raw | Should -BeFalse
+        Get-M365AdminCompanySetting -Name Profile -RawJson | Should -BeExactly 'false'
+    }
+
     It 'normalizes organization information to the profile contract' {
         $result = Get-M365AdminCompanySetting -Name OrganizationInformation
 

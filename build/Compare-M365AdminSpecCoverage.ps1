@@ -256,6 +256,18 @@ function Get-M365AdminSpecCoverageRoutes {
         ($args[0] -is [StringConstantExpressionAst] -or $args[0] -is [ExpandableStringExpressionAst]) -and
             $args[0].Value -like '/*'
     }
+    $settingsWriteMethods = 'Post', 'Put', 'Patch'
+    # Settings paths are literal values or format templates. A literal embedded
+    # in a command or concatenation does not establish the resulting route.
+    $isSettingRoute = {
+        $literal = $args[0]
+        if ($literal -isnot [StringConstantExpressionAst] -or $literal.Value -notlike '/*') { return $false }
+        $expression = $literal
+        if ($literal.Parent.Operator -eq 'Format' -and $literal.Parent.Left -eq $literal) {
+            $expression = $literal.Parent
+        }
+        $expression.Parent -is [CommandExpressionAst]
+    }
     foreach ($name in $CommandAsts.Keys) {
         if ($name -notlike '*-M365Admin*') { continue }
         $ast = $CommandAsts[$name]
@@ -269,18 +281,24 @@ function Get-M365AdminSpecCoverageRoutes {
             $args[0] -is [AssignmentStatementAst] -and $args[0].Left -is [VariableExpressionAst] -and $args[0].Operator -eq 'Equals'
         }, $true)
         $variables = @{}
-        foreach ($call in $ast.FindAll({
+        :request foreach ($call in $ast.FindAll({
             $args[0] -is [CommandAst] -and $args[0].GetCommandName() -in 'Get-M365AdminPortalData',
                 'Invoke-M365AdminRestMethod', 'Invoke-M365PortalRequest', 'Get-SearchPortalData',
-                'Get-BillingUsageSharedPayload', 'Get-M365AdminPlatformMetadataResult'
+                'Get-BillingUsageSharedPayload', 'Get-M365AdminPlatformMetadataResult',
+                'Get-M365AdminSettingSection', 'Invoke-M365AdminSettingsWrite'
         }, $true)) {
             $arguments = @{}
             $elements = $call.CommandElements
-            # Read literal request splats without evaluating the script.
-            if ($elements[1].Splatted) {
-                $variable = $elements[1].VariablePath.UserPath
+            $section = $call.GetCommandName() -eq 'Get-M365AdminSettingSection'
+            $write = $call.GetCommandName() -eq 'Invoke-M365AdminSettingsWrite'
+            $settingsCall = $section -or $write
+            # Settings calls can place a literal options splat after -Path.
+            $splats = if ($settingsCall) { $elements.Where({ $_.Splatted }) }
+            elseif ($elements[1].Splatted) { $elements[1] }
+            foreach ($element in $splats) {
+                $variable = $element.VariablePath.UserPath
                 $splat = $assignments.Where({ $_.Left.VariablePath.UserPath -eq $variable })
-                if ($splat.Count -ne 1 -or $splat[0].Right.Expression -isnot [HashtableAst]) { continue }
+                if ($splat.Count -ne 1 -or $splat[0].Right.Expression -isnot [HashtableAst]) { continue request }
                 foreach ($pair in $splat[0].Right.Expression.KeyValuePairs) {
                     if ($pair.Item1.Value -in 'Path', 'Endpoint', 'Method') {
                         $arguments[$pair.Item1.Value] = $pair.Item2.GetPureExpression()
@@ -295,16 +313,24 @@ function Get-M365AdminSpecCoverageRoutes {
                     $arguments[$elements[$i].ParameterName] = $elements[$i + 1]
                 }
             }
-            if ($arguments.ContainsKey('Method') -and !$arguments.Method) { continue }
+            # A section read cannot bind an explicit Method, even Get.
+            if ($arguments.ContainsKey('Method') -and ($section -or !$arguments.Method)) { continue }
+            if ($settingsCall -and $elements[-1].ParameterName -eq 'Method') { continue }
             $method = if (!$arguments.Method) { 'Get' } else { $arguments.Method.Extent.Text.Trim('"', "'") }
+            if ($write -and $method -notin $settingsWriteMethods -and $arguments.Method -isnot [VariableExpressionAst]) { continue }
             $path = $arguments.Path
             if ($path -is [ParenExpressionAst]) {
                 $expression = $path.Pipeline.GetPureExpression()
                 if ($expression.Operator -eq 'Format') { $path = $expression.Left }
             }
+            if ($settingsCall -and $path -isnot [VariableExpressionAst] -and $path -isnot [StringConstantExpressionAst]) { continue }
             if ($path -is [IndexExpressionAst]) { $path = $path.Target }
             if ($path -is [VariableExpressionAst]) {
-                $variables[$path.VariablePath.UserPath] += @([pscustomobject]@{ Method = $method; Offset = $call.Extent.StartOffset })
+                $variables[$path.VariablePath.UserPath] += @([pscustomobject]@{
+                    Method = $method
+                    Offset = $call.Extent.StartOffset
+                    Settings = $settingsCall
+                })
             }
             elseif ($path.Value -like '/*' -and $method -match '^(Get|Post|Put|Patch|Delete)$') {
                 [pscustomobject]@{ Source = 'Request'; PathTemplate = $path.Value; Method = $method; RequestName = $name }
@@ -323,6 +349,8 @@ function Get-M365AdminSpecCoverageRoutes {
             if ($methods.Count -ne 1) { continue }
             $method = $methods[0]
             $rhs = $assignment.Right
+            $settingsCall = $uses.Settings -contains $true
+            $routeFilter = if ($settingsCall) { $isSettingRoute } else { $isRoute }
             if ($rhs.Extent.Text -match '^Get-M365AdminAppSettingPath\s+-Name\s+(\S+)$') {
                 $argument = $Matches[1]
                 $settings = if ($argument.StartsWith('$')) { $inventory[$name].NameValues } else { $argument }
@@ -348,7 +376,8 @@ function Get-M365AdminSpecCoverageRoutes {
                     $setting = $clause.Item1.Value
                     if ($setting -notin $inventory[$name].NameValues) { continue }
                     $selected = if ($setting -in $special) { $yes } else { $no }
-                    foreach ($literal in $clause.Item2.FindAll($isRoute, $true)) {
+                    if ($settingsCall -and $selected -notin $settingsWriteMethods) { continue }
+                    foreach ($literal in $clause.Item2.FindAll($routeFilter, $true)) {
                         [pscustomobject]@{ Source = 'Request'; PathTemplate = $literal.Value; Method = $selected; RequestName = $name }
                     }
                 }
@@ -356,11 +385,12 @@ function Get-M365AdminSpecCoverageRoutes {
             }
             if ($method -notmatch '^(Get|Post|Put|Patch|Delete)$') { continue }
             if ($rhs -is [CommandExpressionAst] -and $rhs.Expression -is [IndexExpressionAst]) {
+                if ($settingsCall) { continue }
                 $table = $rhs.Expression.Target.Extent.Text
                 $rhs = $assignments.Where({ $_.Left.Extent.Text -eq $table }).Right
             }
             foreach ($value in $rhs) {
-                foreach ($literal in $value.FindAll($isRoute, $true)) {
+                foreach ($literal in $value.FindAll($routeFilter, $true)) {
                     [pscustomobject]@{ Source = 'Request'; PathTemplate = $literal.Value; Method = $method; RequestName = $name }
                 }
             }
