@@ -75,17 +75,125 @@
         Mock -ModuleName M365Internals Clear-M365Cache { }
     }
 
-    It 'previews disabling a connector without writing, clearing cache or reading back with PassThru' {
+    It 'previews disabling a connector without writing, invalidating the tenant cache or reading back with PassThru' {
         Mock -ModuleName M365Internals Invoke-M365AdminRestMethod { throw 'Unexpected write' }
 
         $result = Set-M365AdminCopilotConnector -ConnectionId 'LSEGMCP01' -Enabled $false -PassThru -WhatIf -ErrorAction Stop
 
         $result | Should -BeNullOrEmpty
-        Should -Invoke Get-M365AdminCopilotConnector -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $Name -eq 'Connections' -and $Raw }
-        Should -Invoke Get-M365AdminCopilotConnector -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $Name -eq 'GallerySettings' -and $Raw }
+        Should -Invoke Get-M365AdminCopilotConnector -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $Name -eq 'Connections' -and $Raw -and $Force }
+        Should -Invoke Get-M365AdminCopilotConnector -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $Name -eq 'GallerySettings' -and $Raw -and $Force }
         Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 0 -Exactly
         Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 0 -Exactly
         Should -Invoke Get-M365AdminCopilotConnector -ModuleName M365Internals -Times 0 -Exactly -ParameterFilter { -not $Raw }
+    }
+
+    It 'leaves <Id> unchanged with PassThru=<ReadBack> and WhatIf=<Preview>' -ForEach @(
+        @{ Id = 'GContactsMCP01'; Enabled = $true; ReadBack = $false; Preview = $false }
+        @{ Id = 'GContactsMCP01'; Enabled = $true; ReadBack = $true; Preview = $false }
+        @{ Id = 'GContactsMCP01'; Enabled = $true; ReadBack = $true; Preview = $true }
+        @{ Id = 'LSEGMCP01'; Enabled = $false; ReadBack = $false; Preview = $false }
+        @{ Id = 'LSEGMCP01'; Enabled = $false; ReadBack = $true; Preview = $false }
+    ) {
+        Mock -ModuleName M365Internals Invoke-M365AdminRestMethod { throw 'Unexpected write' }
+
+        $script:gallerySettingsRawPayload.Payload = '{"Entities":[{"EntityType":"External","ContentSources":[],"ExcludedContentSources":[{"Id":"LSEGMCP01","Name":""}]}]}'
+        $result = Set-M365AdminCopilotConnector -ConnectionId $Id -Enabled $Enabled -PassThru:$ReadBack -WhatIf:$Preview -Confirm:$false
+
+        Should -Invoke Get-M365AdminCopilotConnector -ModuleName M365Internals -Times (2 + [int]$ReadBack) -Exactly
+        Should -Invoke Get-M365AdminCopilotConnector -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $Name -eq 'Connections' -and $Raw -and $Force }
+        Should -Invoke Get-M365AdminCopilotConnector -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $Name -eq 'GallerySettings' -and $Raw -and $Force }
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 0 -Exactly
+        Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 0 -Exactly
+        if ($ReadBack) {
+            Should -Invoke Get-M365AdminCopilotConnector -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $Name -eq 'Connections' -and $Force -and -not $Raw }
+            @($result).Count | Should -Be 1
+            $result.connectionId | Should -Be $Id
+            $result.EnabledForUsers | Should -Be $Enabled
+        }
+        else {
+            $result | Should -BeNullOrEmpty
+        }
+    }
+
+    It 'rejects <Label> before reading gallery settings' -ForEach @(
+        @{ Label = 'ambiguous name'; Lookup = @{ ConnectionName = 'googlecontacts' }; Message = '*matched multiple connectors*GContactsMCP01*HubSpotMCP01*' }
+        @{ Label = 'duplicate ID'; Lookup = @{ ConnectionId = 'lsegmcp01' }; Message = '*matched multiple connectors*' }
+        @{ Label = 'duplicate ID behind unique name'; Lookup = @{ ConnectionName = 'LSEG' }; Message = '*matched multiple connectors*' }
+        @{ Label = 'unknown ID'; Lookup = @{ ConnectionId = 'missing' }; Message = '*was not found*' }
+    ) {
+        Mock -ModuleName M365Internals Invoke-M365AdminRestMethod { throw 'Unexpected write' }
+        $script:connectionsRawPayload.connections[2].contentSourceDisplayName = 'GoogleContacts'
+        if ($Label -like 'duplicate ID*') {
+            $script:connectionsRawPayload.connections[2].connectionId = 'LSEGMCP01'
+        }
+
+        { Set-M365AdminCopilotConnector @Lookup -Enabled $false -PassThru -Confirm:$false } | Should -Throw $Message
+
+        Should -Invoke Get-M365AdminCopilotConnector -ModuleName M365Internals -Times 1 -Exactly
+        Should -Invoke Get-M365AdminCopilotConnector -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $Name -eq 'Connections' -and $Raw -and $Force }
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 0 -Exactly
+        Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 0 -Exactly
+    }
+
+    It 'does not normalize an empty External entity with Force=<UseForce>' -ForEach @(
+        @{ UseForce = $false }
+        @{ UseForce = $true }
+    ) {
+        Mock -ModuleName M365Internals Invoke-M365AdminRestMethod { throw 'Unexpected write' }
+        $script:gallerySettingsRawPayload.Payload = '{"Entities":[{"EntityType":"File"},{"EntityType":"External","ContentSources":[],"ExcludedContentSources":[]}]}'
+
+        $result = Set-M365AdminCopilotConnector -ConnectionName 'Google Contacts' -Enabled $true -Force:$UseForce -PassThru -Confirm:$false
+
+        $result.connectionId | Should -Be 'GContactsMCP01'
+        Should -Invoke Get-M365AdminCopilotConnector -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $Name -eq 'Connections' -and $Raw -and $Force }
+        Should -Invoke Get-M365AdminCopilotConnector -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $Name -eq 'GallerySettings' -and $Raw -and $Force }
+        Should -Invoke Get-M365AdminCopilotConnector -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $Name -eq 'Connections' -and -not $Raw -and $Force }
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 0 -Exactly
+        Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 0 -Exactly -ParameterFilter { $TenantId }
+    }
+
+    It 'rejects <Label> before writing or reading back' -ForEach @(
+        @{ Label = 'invalid JSON'; Json = '{"Entities":' }
+        @{ Label = 'an array wrapper'; Json = '[{"Entities":[]}]' }
+        @{ Label = 'missing Entities'; Json = '{}' }
+        @{ Label = 'duplicate keys'; Json = '{"Entities":[],"Entities":[]}' }
+        @{ Label = 'case-ambiguous entity keys'; Json = '{"Entities":[],"entities":[]}' }
+        @{ Label = 'a scalar entity collection'; Json = '{"Entities":{"EntityType":"External"}}' }
+        @{ Label = 'a null entity'; Json = '{"Entities":[null]}' }
+        @{ Label = 'missing entity type'; Json = '{"Entities":[{}]}' }
+        @{ Label = 'multiple External entities'; Json = '{"Entities":[{"EntityType":"External"},{"EntityType":"external"}]}' }
+        @{ Label = 'invalid source list'; Json = '{"Entities":[{"EntityType":"External","ContentSources":{}}]}' }
+        @{ Label = 'null exclusions'; Json = '{"Entities":[{"EntityType":"External","ExcludedContentSources":null}]}' }
+        @{ Label = 'a scalar exclusion'; Json = '{"Entities":[{"EntityType":"External","ExcludedContentSources":{"Id":"x"}}]}' }
+        @{ Label = 'a missing ID'; Json = '{"Entities":[{"EntityType":"External","ExcludedContentSources":[{}]}]}' }
+        @{ Label = 'a numeric ID'; Json = '{"Entities":[{"EntityType":"External","ExcludedContentSources":[{"Id":1}]}]}' }
+        @{ Label = 'duplicate exclusion IDs'; Json = '{"Entities":[{"EntityType":"External","ExcludedContentSources":[{"Id":"LSEGMCP01"},{"Id":"lsegmcp01"}]}]}' }
+    ) {
+        Mock -ModuleName M365Internals Invoke-M365AdminRestMethod { throw 'Unexpected write' }
+        $script:gallerySettingsRawPayload.Payload = $Json
+
+        { Set-M365AdminCopilotConnector -ConnectionId LSEGMCP01 -Enabled $false -PassThru -Confirm:$false -ErrorAction SilentlyContinue } |
+            Should -Throw '*gallery*'
+
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 0 -Exactly
+        Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 0 -Exactly
+        Should -Invoke Get-M365AdminCopilotConnector -ModuleName M365Internals -Times 0 -Exactly -ParameterFilter { -not $Raw }
+    }
+
+    It 'rejects a gallery record with <Label> as its logical ID' -ForEach @(
+        @{ Label = 'a different string'; LogicalId = 'other' }
+        @{ Label = 'Boolean true'; LogicalId = $true }
+        @{ Label = 'an array'; LogicalId = @('all') }
+    ) {
+        Mock -ModuleName M365Internals Invoke-M365AdminRestMethod { throw 'Unexpected write' }
+        $script:gallerySettingsRawPayload.LogicalId = $LogicalId
+
+        { Set-M365AdminCopilotConnector -ConnectionId LSEGMCP01 -Enabled $false -Confirm:$false } |
+            Should -Throw '*gallery settings record for ALL*'
+
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 0 -Exactly
+        Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 0 -Exactly
     }
 
     Context 'successful writes' {
@@ -96,19 +204,82 @@
         }
 
         It 'posts the observed Search vertical settings payload when disabling a connector by id' {
-            Set-M365AdminCopilotConnector -ConnectionId 'LSEGMCP01' -Enabled $false -Confirm:$false | Out-Null
+            $result = Set-M365AdminCopilotConnector -ConnectionId 'LSEGMCP01' -Enabled $false -Confirm:$false
+
+            $expectedPayload = @'
+{
+    "DisplayName": "",
+    "IncludeConnectorResults": true,
+    "Entities": [
+        { "EntityType": "File", "ContentSources": [{ "Id": "All", "Name": "All" }] },
+        { "EntityType": "External", "ContentSources": [], "ExcludedContentSources": [{ "Id": "LSEGMCP01", "Name": "" }] }
+    ]
+}
+'@
+            $result.Success | Should -BeTrue
+            Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly
 
             Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
                 $Path -eq "/fd/ssms/api/v1.0/'MSS'/Collection('VT')/Settings" -and
                 $Method -eq 'Post' -and
-                $Body.LogicalId -eq 'ALL' -and
+                $Body.Count -eq 3 -and
+                $Body.LogicalId -ceq 'ALL' -and
                 $Body.Path -eq ':' -and
                 $Body.Payload -is [string] -and
-                @((($Body.Payload | ConvertFrom-Json -Depth 50).Entities | Where-Object { $_.EntityType -eq 'External' }).ExcludedContentSources | ForEach-Object { $_.Id }) -contains 'LSEGMCP01'
+                [System.Text.Json.Nodes.JsonNode]::DeepEquals(
+                    [System.Text.Json.Nodes.JsonNode]::Parse($Body.Payload),
+                    [System.Text.Json.Nodes.JsonNode]::Parse($expectedPayload))
             }
 
             Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
                 $TenantId -eq 'tenant-1234'
+            }
+        }
+
+        It 'uses both fresh records by default and appends without changing unrelated gallery data' {
+            Mock -ModuleName M365Internals Get-M365AdminCopilotConnector -ParameterFilter { -not $Force } {
+                throw 'Stale preflight'
+            }
+            $script:gallerySettingsRawPayload.Payload = @'
+{
+    "Updated":"2026-01-01T12:30:00.000+03:00",
+    "Entities":[
+        {"EntityType":"External","Other":null,"ContentSources":[{"Id":"A"}],
+         "ExcludedContentSources":[{"Id":"HubSpotMCP01","Name":"HubSpot","Custom":[3,2,1]}]},
+        {"EntityType":"File","Data":{"Number":12345678901234567890.1234}}
+    ]
+}
+'@
+            $expected = @'
+{
+    "Entities":[
+        {"EntityType":"External","ContentSources":[{"Id":"A"}],"Other":null,
+         "ExcludedContentSources":[{"Name":"HubSpot","Id":"HubSpotMCP01","Custom":[3,2,1]},{"Id":"LSEGMCP01","Name":""}]},
+        {"Data":{"Number":12345678901234567890.1234},"EntityType":"File"}
+    ],
+    "Updated":"2026-01-01T12:30:00.000+03:00"
+}
+'@
+            Set-M365AdminCopilotConnector -ConnectionName LSEG -Enabled $false -Confirm:$false | Out-Null
+
+            Should -Invoke Get-M365AdminCopilotConnector -ModuleName M365Internals -Times 2 -Exactly -ParameterFilter { $Raw -and $Force }
+            Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
+                [System.Text.Json.Nodes.JsonNode]::DeepEquals(
+                    [System.Text.Json.Nodes.JsonNode]::Parse($expected),
+                    [System.Text.Json.Nodes.JsonNode]::Parse($Body.Payload))
+            }
+            Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $TenantId -eq 'tenant-1234' }
+        }
+
+        It 'keeps empty extension fields when removing the last exclusion' {
+            $script:gallerySettingsRawPayload.Payload = '{"Entities":[{"EntityType":"External","Other":null,"ContentSources":[],"ExcludedContentSources":[{"Id":"lsegmcp01"}]}]}'
+
+            Set-M365AdminCopilotConnector -ConnectionId LSEGMCP01 -Enabled $true -Confirm:$false | Out-Null
+
+            Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
+                [System.Text.Json.Nodes.JsonNode]::DeepEquals(
+                    [System.Text.Json.Nodes.JsonNode]::Parse('{"Entities":[{"EntityType":"External","Other":null,"ContentSources":[],"ExcludedContentSources":[]}]}'),
+                    [System.Text.Json.Nodes.JsonNode]::Parse($Body.Payload))
             }
         }
 
@@ -149,6 +320,9 @@
 
             $result.connectionId | Should -Be 'LSEGMCP01'
             $result.EnabledForUsers | Should -BeFalse
+            Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly
+            Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 1 -Exactly
+            Should -Invoke Get-M365AdminCopilotConnector -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $Name -eq 'Connections' -and $Force -and -not $Raw }
         }
     }
 

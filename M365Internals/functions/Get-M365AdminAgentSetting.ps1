@@ -132,7 +132,7 @@
                     AllowMicrosoftBuiltAgents = $settings.settings.areFirstPartyAppsAllowed
                     AllowExternalPublisherAgents = $settings.settings.areThirdPartyAppsAllowed
                     AllowOrgBuiltAgents = $settings.settings.areLOBAppsAllowed
-                    RequiredAdminRoles = @($settings.settings.adminRoles)
+                    RequiredAdminRoles = @($settings.settings.adminRoles ?? @())
                     Extensibility = $settings.settings.metaOSCopilotExtensibilitySettings
                     RawSettings = $settings
                 }
@@ -145,7 +145,7 @@
                 $result = [pscustomobject]@{
                     IsSettingApplicable = $settings.settings.allowOrgWideSharing.isSettingApplicable
                     AssignmentCategory = $settings.settings.allowOrgWideSharing.userAssignmentCategory
-                    Members = @($settings.settings.allowOrgWideSharing.members)
+                    Members = @($settings.settings.allowOrgWideSharing.members ?? @())
                     RawSettings = $settings
                 }
 
@@ -160,7 +160,7 @@
                 $result = [pscustomobject]@{
                     IsApplicable = $settings.settings.metaOSCopilotExtensibilitySettings.isCopilotExtensibilityApplicable
                     AssignmentCategory = $settings.settings.metaOSCopilotExtensibilitySettings.userAssignmentCategory
-                    Members = @($settings.settings.metaOSCopilotExtensibilitySettings.members)
+                    Members = @($settings.settings.metaOSCopilotExtensibilitySettings.members ?? @())
                     RawSettings = $settings
                 }
 

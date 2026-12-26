@@ -46,26 +46,13 @@
     }
 
     process {
-        $cacheKey = 'ShellInfo'
-        $currentCacheValue = Get-M365Cache -CacheKey $cacheKey -ErrorAction SilentlyContinue
-        if (-not $Force -and $currentCacheValue -and $currentCacheValue.NotValidAfter -gt (Get-Date)) {
-            Write-Verbose 'Using cached M365 admin shell info'
-            $result = ConvertTo-M365AdminResult -InputObject $currentCacheValue.Value -TypeName 'M365Admin.ShellInfo' -Category 'Platform metadata' -ItemName 'ShellInfo' -Endpoint '/admin/api/coordinatedbootstrap/shellinfo'
-            return Resolve-M365AdminOutput -DefaultValue $result -RawValue $currentCacheValue.Value -Raw:$Raw -RawJson:$RawJson
+        $metadata = @{
+            ItemName = 'ShellInfo'
+            Label    = 'shell info'
+            Endpoint = '/admin/api/coordinatedbootstrap/shellinfo'
+            CacheKey = 'ShellInfo'
+            Minutes  = 15
         }
-        elseif ($Force) {
-            Write-Verbose 'Force parameter specified, bypassing cache'
-            Clear-M365Cache -CacheKey $cacheKey
-        }
-
-        try {
-            $rawResult = Invoke-M365PortalRequest -Path '/admin/api/coordinatedbootstrap/shellinfo' -Headers (Get-M365PortalContextHeaders -Context Homepage)
-            Set-M365Cache -CacheKey $cacheKey -Value $rawResult -TTLMinutes 15 | Out-Null
-            $result = ConvertTo-M365AdminResult -InputObject $rawResult -TypeName 'M365Admin.ShellInfo' -Category 'Platform metadata' -ItemName 'ShellInfo' -Endpoint '/admin/api/coordinatedbootstrap/shellinfo'
-            return Resolve-M365AdminOutput -DefaultValue $result -RawValue $rawResult -Raw:$Raw -RawJson:$RawJson
-        }
-        catch {
-            throw "Failed to retrieve M365 admin shell info: $(Get-M365SafeFailureDetail -ErrorRecord $_)"
-        }
+        Get-M365AdminPlatformMetadataResult @metadata -Force:$Force -Raw:$Raw -RawJson:$RawJson
     }
 }

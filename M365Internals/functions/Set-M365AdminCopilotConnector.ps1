@@ -19,10 +19,12 @@
         Specifies whether the connector should be enabled for users.
 
     .PARAMETER Force
-        Bypasses the cache when retrieving the current connector inventory and gallery settings.
+        Retained for compatibility. Both preflight reads always refresh their individual cache
+        entries, even with -Force:$false or -WhatIf. Only a successful write clears the tenant cache.
 
     .PARAMETER PassThru
-        Retrieves and returns the refreshed connector inventory record after the update succeeds.
+        Returns a freshly retrieved connector record after a successful update or when the
+        requested state already matches. A pending change under -WhatIf skips this read.
 
     .PARAMETER WhatIf
         Shows what would happen if the cmdlet runs without submitting the update.
@@ -43,7 +45,7 @@
     .OUTPUTS
         Object
         Returns the admin-center write response, or the refreshed connector inventory record when
-        `-PassThru` is used.
+        `-PassThru` is used. An unchanged connector produces no output by default.
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param (
@@ -100,143 +102,114 @@
                 throw "Copilot connector '$LookupValue' matched multiple connectors: $resolvedIds"
             }
 
+            $id = $connectorMatches[0].connectionId
+            if ($id -isnot [string] -or [string]::IsNullOrWhiteSpace($id)) {
+                throw 'The selected Copilot connector has no valid connection ID.'
+            }
+            if ($LookupMode -eq 'ByName' -and @($connections | Where-Object { $_.connectionId -ieq $id }).Count -ne 1) {
+                throw 'The selected Copilot connector ID matched multiple connectors.'
+            }
+
             return $connectorMatches[0]
-        }
-
-        function Get-ParsedGallerySettingsRecord {
-            $settingsRecord = Get-M365AdminCopilotConnector -Name GallerySettings -Force:$Force -Raw
-            if ($null -eq $settingsRecord) {
-                throw 'The Copilot connector gallery settings payload was empty.'
-            }
-
-            $payloadText = [string]$settingsRecord.Payload
-            if ([string]::IsNullOrWhiteSpace($payloadText)) {
-                throw 'The Copilot connector gallery settings payload did not include a Payload value.'
-            }
-
-            return [pscustomobject]@{
-                SettingsRecord = $settingsRecord
-                Payload        = $payloadText | ConvertFrom-Json -Depth 50
-            }
-        }
-
-        function Test-ConnectorExternalEntityRemovable {
-            param(
-                [Parameter(Mandatory)]
-                $ExternalEntity
-            )
-
-            foreach ($property in $ExternalEntity.PSObject.Properties) {
-                switch ($property.Name) {
-                    'EntityType' {
-                        continue
-                    }
-                    'ExcludedContentSources' {
-                        if (@($property.Value).Count -gt 0) {
-                            return $false
-                        }
-
-                        continue
-                    }
-                    'ContentSources' {
-                        if (@($property.Value).Count -gt 0) {
-                            return $false
-                        }
-
-                        continue
-                    }
-                    default {
-                        $value = $property.Value
-                        if ($null -eq $value) {
-                            continue
-                        }
-
-                        if ($value -is [string]) {
-                            if ([string]::IsNullOrWhiteSpace($value)) {
-                                continue
-                            }
-
-                            return $false
-                        }
-
-                        if ($value -is [System.Collections.IEnumerable] -and -not ($value -is [string])) {
-                            if (@($value).Count -eq 0) {
-                                continue
-                            }
-                        }
-
-                        return $false
-                    }
-                }
-            }
-
-            return $true
         }
 
         function Get-UpdatedConnectorGallerySettingsPayload {
             param(
-                [Parameter(Mandatory)]
-                $GalleryPayload,
-
-                [Parameter(Mandatory)]
+                $SettingsRecord,
                 [string]$TargetConnectionId,
-
-                [Parameter(Mandatory)]
                 [bool]$DesiredEnabledState
             )
 
-            $updatedPayload = $GalleryPayload | ConvertTo-Json -Depth 50 | ConvertFrom-Json -Depth 50
-            $entities = [System.Collections.ArrayList]::new()
-            foreach ($entity in @($updatedPayload.Entities)) {
-                [void]$entities.Add($entity)
+            if ($null -eq $SettingsRecord -or $SettingsRecord -is [array] -or
+                $SettingsRecord.LogicalId -isnot [string] -or $SettingsRecord.LogicalId -ine 'all' -or $SettingsRecord.Payload -isnot [string]) {
+                throw 'Expected one Copilot connector gallery settings record for ALL with a JSON Payload.'
             }
 
-            $updatedPayload.Entities = $entities
-            $externalEntity = @($entities | Where-Object { $_.EntityType -eq 'External' }) | Select-Object -First 1
+            # Edit the JSON tree directly so unrelated dates, numbers and arrays retain their types.
+            $options = [System.Text.Json.JsonDocumentOptions]::new()
+            $options.AllowDuplicateProperties = $false
+            $nodeOptions = [System.Text.Json.Nodes.JsonNodeOptions]::new()
+            $nodeOptions.PropertyNameCaseInsensitive = $true
+            try {
+                $gallery = [System.Text.Json.Nodes.JsonNode]::Parse($SettingsRecord.Payload, $nodeOptions, $options)
+            }
+            catch {
+                throw 'The Copilot connector gallery settings contain invalid JSON.'
+            }
+            if ($gallery -isnot [System.Text.Json.Nodes.JsonObject] -or $gallery['Entities'] -isnot [System.Text.Json.Nodes.JsonArray]) {
+                throw 'The Copilot connector gallery settings require an Entities array.'
+            }
 
-            if ($null -eq $externalEntity -and -not $DesiredEnabledState) {
-                $externalEntity = [pscustomobject]@{
-                    EntityType             = 'External'
-                    ContentSources         = @()
-                    ExcludedContentSources = @()
+            $entities = $gallery['Entities']
+            $external = $null
+            foreach ($entity in $entities) {
+                if ($entity -isnot [System.Text.Json.Nodes.JsonObject] -or
+                    $null -eq $entity['EntityType'] -or $entity['EntityType'].GetValueKind() -ne 'String' -or
+                    [string]::IsNullOrWhiteSpace($entity['EntityType'].ToString())) {
+                    throw 'The Copilot connector gallery contains an invalid entity.'
                 }
-
-                [void]$entities.Add($externalEntity)
-            }
-
-            if ($null -eq $externalEntity) {
-                return $updatedPayload
-            }
-
-            $excludedContentSources = [System.Collections.ArrayList]::new()
-            $matchedExistingExclusion = $false
-            foreach ($excludedSource in @($externalEntity.ExcludedContentSources)) {
-                if ([string]$excludedSource.Id -ieq $TargetConnectionId) {
-                    $matchedExistingExclusion = $true
-                    if (-not $DesiredEnabledState) {
-                        [void]$excludedContentSources.Add($excludedSource)
+                if ($entity['EntityType'].ToString() -ieq 'External') {
+                    if ($null -ne $external) {
+                        throw 'The Copilot connector gallery contains multiple External entities.'
                     }
-
-                    continue
+                    $external = $entity
                 }
-
-                [void]$excludedContentSources.Add($excludedSource)
             }
 
-            if (-not $DesiredEnabledState -and -not $matchedExistingExclusion) {
-                [void]$excludedContentSources.Add([pscustomobject]@{
-                        Id   = $TargetConnectionId
-                        Name = ''
-                    })
+            $targetIndex = -1
+            if ($null -ne $external) {
+                foreach ($key in 'ContentSources', 'ExcludedContentSources') {
+                    if ($external.ContainsKey($key) -and $external[$key] -isnot [System.Text.Json.Nodes.JsonArray]) {
+                        throw "The Copilot connector gallery requires an array for $key."
+                    }
+                }
+                $excluded = $external['ExcludedContentSources']
+                $ids = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+                for ($index = 0; $null -ne $excluded -and $index -lt $excluded.Count; $index++) {
+                    $source = $excluded[$index]
+                    if ($source -isnot [System.Text.Json.Nodes.JsonObject] -or
+                        $null -eq $source['Id'] -or $source['Id'].GetValueKind() -ne 'String' -or
+                        [string]::IsNullOrWhiteSpace($source['Id'].ToString())) {
+                        throw 'The Copilot connector gallery contains an invalid exclusion ID.'
+                    }
+                    $id = $source['Id'].ToString()
+                    if (-not $ids.Add($id)) {
+                        throw 'The Copilot connector gallery contains duplicate exclusion IDs.'
+                    }
+                    if ($id -ieq $TargetConnectionId) {
+                        $targetIndex = $index
+                    }
+                }
             }
 
-            $externalEntity.ExcludedContentSources = @($excludedContentSources)
-            if ($DesiredEnabledState -and @($externalEntity.ExcludedContentSources).Count -eq 0 -and (Test-ConnectorExternalEntityRemovable -ExternalEntity $externalEntity)) {
-                [void]$entities.Remove($externalEntity)
+            # Never normalize the gallery as a side effect of an unchanged visibility request.
+            if ($DesiredEnabledState -eq ($targetIndex -lt 0)) {
+                return
             }
 
-            $updatedPayload.Entities = @($entities)
-            return $updatedPayload
+            if ($DesiredEnabledState) {
+                $excluded.RemoveAt($targetIndex)
+                # Keep even null or empty extension fields when removing the last exclusion.
+                $hasSources = $external.ContainsKey('ContentSources')
+                if ($excluded.Count -eq 0 -and $external.Count -eq (2 + [int]$hasSources) -and
+                    (-not $hasSources -or $external['ContentSources'].Count -eq 0)) {
+                    [void]$entities.Remove($external)
+                }
+            }
+            else {
+                if ($null -eq $external) {
+                    $external = [System.Text.Json.Nodes.JsonNode]::Parse('{"EntityType":"External","ContentSources":[]}')
+                    $entities.Add($external)
+                }
+                if (-not $external.ContainsKey('ExcludedContentSources')) {
+                    $external['ExcludedContentSources'] = [System.Text.Json.Nodes.JsonArray]::new()
+                }
+                $entry = [System.Text.Json.Nodes.JsonObject]::new()
+                $entry['Id'] = $TargetConnectionId
+                $entry['Name'] = ''
+                $external['ExcludedContentSources'].Add($entry)
+            }
+            return $gallery.ToJsonString()
         }
 
         function Get-RefreshedConnectorRecord {
@@ -249,18 +222,24 @@
             return @($connectionsResult.connections | Where-Object { [string]$_.connectionId -ieq $TargetConnectionId }) | Select-Object -First 1
         }
 
+        if ($Force) {
+            Write-Verbose 'Force is accepted for compatibility. Connector preflight reads always bypass the local cache.'
+        }
         $connectionGeneration = $script:m365PortalConnectionGeneration
-        $connectionsPayload = Get-M365AdminCopilotConnector -Name Connections -Force:$Force -Raw
+        $connectionsPayload = Get-M365AdminCopilotConnector -Name Connections -Force -Raw -ErrorAction Stop
         Assert-M365PortalConnectionGeneration -Generation $connectionGeneration
         $lookupValue = if ($PSCmdlet.ParameterSetName -eq 'ById') { $ConnectionId } else { $ConnectionName }
         $targetConnector = Resolve-TargetConnector -ConnectionsPayload $connectionsPayload -LookupValue $lookupValue -LookupMode $PSCmdlet.ParameterSetName
-        $gallerySettings = Get-ParsedGallerySettingsRecord
+        $gallerySettings = Get-M365AdminCopilotConnector -Name GallerySettings -Force -Raw -ErrorAction Stop
         Assert-M365PortalConnectionGeneration -Generation $connectionGeneration
-        $updatedPayload = Get-UpdatedConnectorGallerySettingsPayload -GalleryPayload $gallerySettings.Payload -TargetConnectionId ([string]$targetConnector.connectionId) -DesiredEnabledState $Enabled
-
-        $currentPayloadJson = $gallerySettings.Payload | ConvertTo-Json -Depth 50 -Compress
-        $updatedPayloadJson = $updatedPayload | ConvertTo-Json -Depth 50 -Compress
-        if ($currentPayloadJson -eq $updatedPayloadJson) {
+        try {
+            $updatedPayloadJson = Get-UpdatedConnectorGallerySettingsPayload -SettingsRecord $gallerySettings -TargetConnectionId $targetConnector.connectionId -DesiredEnabledState $Enabled
+        }
+        catch [System.ArgumentException] {
+            # JsonNode materializes case-insensitive property dictionaries on first access.
+            throw 'The Copilot connector gallery contains invalid or ambiguous JSON properties.'
+        }
+        if ($null -eq $updatedPayloadJson) {
             if ($PassThru) {
                 return Get-RefreshedConnectorRecord -TargetConnectionId ([string]$targetConnector.connectionId)
             }
