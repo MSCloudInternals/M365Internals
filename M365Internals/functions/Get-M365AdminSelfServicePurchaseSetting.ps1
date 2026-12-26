@@ -22,10 +22,16 @@
         Retrieves the self-service purchase product policy payload.
 
     .OUTPUTS
-        Object
-        Returns the self-service purchase product policy payload.
+        System.Object
+        The default M365Admin.SelfServicePurchaseSetting result includes the payload
+        in RawData. For multiple products returned as a list, Items holds the products
+        and Raw writes each product to the pipeline.
+
+        System.String
+        RawJson serializes the product policy payload and takes precedence over Raw.
     #>
     [CmdletBinding()]
+    [OutputType([object], [string])]
     param (
         [Parameter()]
         [switch]$Force,

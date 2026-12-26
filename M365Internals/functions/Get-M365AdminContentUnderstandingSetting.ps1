@@ -4,14 +4,14 @@
         Retrieves Microsoft 365 admin center Content Understanding settings.
 
     .DESCRIPTION
-        Reads Content Understanding settings payloads from the admin center endpoints captured in
-        the settings HAR.
+        Reads one Content Understanding section from the admin center. Each section
+        has a separate cache entry.
 
     .PARAMETER Name
-        The Content Understanding settings payload to retrieve.
+        Selects the section to read. Use Setting for the primary settings.
 
     .PARAMETER Force
-        Bypasses the cache and forces a fresh retrieval.
+        Refreshes the cached payload for the selected section.
 
     .PARAMETER Raw
         Returns the raw Content Understanding payload for the selected section.
@@ -25,10 +25,15 @@
         Retrieves the primary Content Understanding settings payload.
 
     .OUTPUTS
-        Object
-        Returns the selected Content Understanding settings payload.
+        System.Object
+        The default result has type name M365Admin.ContentUnderstandingSetting.<Name>
+        and includes the section payload in RawData. Raw returns the payload alone.
+
+        System.String
+        RawJson serializes the section payload and takes precedence over Raw.
     #>
     [CmdletBinding()]
+    [OutputType([object], [string])]
     param (
         [Parameter(Mandatory)]
         [ValidateSet('AutoFill', 'BillingSettings', 'ESignature', 'ImageTagging', 'Licensing', 'PlaybackTranscriptTranslation', 'PowerAppsEnvironments', 'Setting', 'TaxonomyTagging')]
