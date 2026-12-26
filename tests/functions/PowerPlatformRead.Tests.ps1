@@ -35,7 +35,9 @@
     }
 
     It 'makes exactly one request with diagnostics disabled and reports only the safe failure' {
+        $capture = @{}
         Mock -ModuleName M365Internals Invoke-RestMethod {
+            $capture.Request = $PesterBoundParameters
             throw [System.Net.Http.HttpRequestException]::new(
                 'Private response with Location https://example.test/private', $null, [System.Net.HttpStatusCode]::Forbidden
             )
@@ -44,24 +46,35 @@
         $errorRecord = { & $Getter -AccessToken $accessToken @Arguments -Raw -Verbose -Debug } | Should -Throw -PassThru
         $errorRecord.Exception.Message | Should -BeExactly "$Failure HTTP 403 (Forbidden)."
         Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Exactly -Times 1
-        Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Exactly -Times 1 -ParameterFilter {
-            $keys = @('Authentication', 'Debug', 'ErrorAction', 'MaximumRedirection', 'Method', 'Token', 'Uri', 'Verbose')
-            if ($Verb -eq 'Post') {
-                $keys += 'Body', 'ContentType'
-                $query = ConvertFrom-Json -InputObject $Body -AsHashtable
-                if ($ContentType -cne 'application/json' -or $Body -isnot [string] -or
-                    $query.Count -ne 3 -or $query.TableName -cne 'PowerPlatformResources' -or
-                    $query.Clauses.Count -ne 3 -or $query.Options.Count -ne 2 -or
-                    $query.Options.Top -ne 25 -or $query.Options.SkipToken -cne 'A/B+C=="') {
-                    return $false
-                }
-            }
-            -not (Compare-Object $keys @($PesterBoundParameters.Keys)) -and
-            $Uri.OriginalString -ceq $ExpectedUri -and $Method -eq $Verb -and
-            $Authentication -eq 'Bearer' -and [object]::ReferenceEquals($Token, $accessToken) -and
-            $MaximumRedirection -eq 0 -and $PesterBoundParameters.ErrorAction -eq 'Stop' -and
-            -not $PesterBoundParameters.Debug -and -not $PesterBoundParameters.Verbose
+
+        $request = $capture.Request
+        $keys = @('Authentication', 'Debug', 'ErrorAction', 'MaximumRedirection', 'Method', 'Token', 'Uri', 'Verbose')
+        if ($Verb -eq 'Post') {
+            $keys += 'Body', 'ContentType'
+            $request.ContentType | Should -BeExactly 'application/json'
+            $request.Body | Should -BeOfType [string]
+            $query = ConvertFrom-Json -InputObject $request.Body -AsHashtable
+            $request.Body | Should -BeExactly (ConvertTo-Json -InputObject $query -Depth 10 -Compress)
+            $query.Keys | Sort-Object | Should -BeExactly @('Clauses', 'Options', 'TableName')
+            $query.TableName | Should -BeExactly 'PowerPlatformResources'
+            $query.Options.Keys | Sort-Object | Should -BeExactly @('SkipToken', 'Top')
+            $query.Options.Top | Should -Be 25
+            $query.Options.SkipToken | Should -BeExactly 'A/B+C=="'
+            $query.Clauses | ForEach-Object { ConvertTo-Json -InputObject $_ -Compress } | Should -BeExactly @(
+                '{"$type":"where","FieldName":"type","Operator":"in~","Values":["''microsoft.powerapps/apps''"]}'
+                '{"$type":"where","FieldName":"properties.subType","Operator":"==","Values":["''microsoftApp''"]}'
+                '{"$type":"orderby","FieldNamesAscDesc":{"name":"asc"}}'
+            )
         }
+        $request.Keys | Sort-Object | Should -Be ($keys | Sort-Object)
+        $request.Uri.OriginalString | Should -BeExactly $ExpectedUri
+        $request.Method | Should -Be $Verb
+        $request.Authentication | Should -Be 'Bearer'
+        [object]::ReferenceEquals($request.Token, $accessToken) | Should -BeTrue
+        $request.MaximumRedirection | Should -Be 0
+        $request.ErrorAction | Should -Be 'Stop'
+        $request.Debug | Should -BeFalse
+        $request.Verbose | Should -BeFalse
     }
 
     It 'preserves a top-level array of <Size> items for JSON and enumerates it for raw output' -ForEach @(

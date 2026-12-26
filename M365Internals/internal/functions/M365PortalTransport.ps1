@@ -643,8 +643,6 @@ function Invoke-M365PowerPlatformRead {
         Token              = $AccessToken
         MaximumRedirection = 0
         ErrorAction        = 'Stop'
-        Debug              = $false
-        Verbose            = $false
     }
 
     try {
@@ -653,7 +651,7 @@ function Invoke-M365PowerPlatformRead {
             $request.ContentType = 'application/json'
             $request.Body = $Query | ConvertTo-Json -Depth 10 -Compress
         }
-        $result = Invoke-RestMethod @request
+        $result = Invoke-RestMethod -Debug:$false -Verbose:$false @request
     }
     catch {
         throw "$FailureMessage $(Get-M365SafeFailureDetail -ErrorRecord $_)"

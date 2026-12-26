@@ -2,15 +2,32 @@
     It 'ensures public getters using Resolve-M365AdminOutput also use typed output helpers' {
         $moduleRoot = (Resolve-Path (Join-Path (Join-Path $global:testroot '..') 'M365Internals')).Path
         $publicFunctionPath = Join-Path $moduleRoot 'functions'
-        $typedHelpers = 'Add-M365TypeName|ConvertTo-M365AdminResult|New-M365AdminResultBundle'
+        $typedHelpers = 'Add-M365TypeName', 'ConvertTo-M365AdminResult', 'New-M365AdminResultBundle'
+        $converters = @{}
+        foreach ($file in Get-ChildItem -Path (Join-Path $moduleRoot 'internal/functions') -Filter '*.ps1' -File -Recurse) {
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
+            $definitions = $ast.FindAll({
+                $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+                    $args[0].Name -like 'ConvertTo-*'
+            }, $false)
+            foreach ($definition in $definitions) {
+                $converters[$definition.Name] = $definition.Body
+            }
+        }
+
+        $typedCall = {
+            $args[0] -is [System.Management.Automation.Language.CommandAst] -and
+                $args[0].GetCommandName() -in $typedHelpers
+        }
         $outliers = foreach ($file in Get-ChildItem -Path $publicFunctionPath -Filter '*.ps1' -File) {
-            $content = Get-Content -Path $file.FullName -Raw
-            if ($content -match 'Resolve-M365AdminOutput' -and $content -notmatch $typedHelpers) {
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
+            $calls = $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.CommandAst] }, $true)
+            $commands = foreach ($call in $calls) { $call.GetCommandName() }
+            if ('Resolve-M365AdminOutput' -in $commands -and -not $ast.Find($typedCall, $true)) {
                 # A getter can delegate shaping to its corresponding internal converter.
                 $converter = $file.BaseName -replace '^Get-', 'ConvertTo-'
-                $converterPath = Join-Path $moduleRoot "internal/functions/$converter.ps1"
-                if ($content -match "\b$converter\b" -and (Test-Path -LiteralPath $converterPath) -and
-                    (Get-Content -LiteralPath $converterPath -Raw) -match $typedHelpers) {
+                if ($converter -in $commands -and $converters.ContainsKey($converter) -and
+                    $converters[$converter].Find($typedCall, $false)) {
                     continue
                 }
                 $file.BaseName
