@@ -4,15 +4,22 @@
         Retrieves Microsoft 365 admin center Copilot overview data.
 
     .DESCRIPTION
-        Reads the Copilot > Overview tabs and their backing payloads, including adoption,
-        usage, discover, and Purview-backed security views. All reuses successful shared
-        reads across tabs, including when Force is specified.
+        By default, All returns Overview, Security, Usage, and About. With an empty
+        cache and successful responses, it makes 35 distinct GET requests. Each
+        response is cached for 15 minutes. Repeating All while every entry is
+        valid makes no additional requests.
+
+        The three Purview recommendations use a rolling 31-day UTC window ending
+        at retrieval time. Cached results keep their original window until the
+        entry expires or you refresh it with -Force.
 
     .PARAMETER Name
-        The overview tab or payload group to retrieve.
+        Select a single tab to limit requests. The default is All.
 
     .PARAMETER Force
-        Bypasses the cache and forces a fresh retrieval.
+        Bypasses cached responses for the selected tabs and caches fresh results.
+        All still shares successful pin policy, license assignment date, and
+        subscribed SKU reads across tabs, making 35 GET requests on success.
 
     .PARAMETER Raw
         Returns the raw Copilot overview payload for the selected section.
@@ -23,7 +30,7 @@
     .EXAMPLE
         Get-M365AdminCopilotOverview
 
-        Retrieves the primary Copilot Overview payload set.
+        Retrieves all four Copilot Overview tabs.
 
     .OUTPUTS
         Object

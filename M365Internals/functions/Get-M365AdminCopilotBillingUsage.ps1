@@ -61,6 +61,10 @@
     process {
         $portalOptions = @{ Force = $Force }
         $sharedPayloads = @{}
+        $billingPoliciesRequest = @{
+            Path = '/_api/v2.1/billingPolicies'
+            CacheKey = 'M365AdminCopilotBillingUsage:BillingPolicies'
+        }
 
         function Get-BillingUsageSharedPayload {
             param ([string]$Path, [string]$CacheKey)
@@ -94,7 +98,7 @@
                 }
                 'BillingPolicies' {
                     $result = [pscustomobject]@{
-                        Policies = Get-BillingUsageSharedPayload -Path '/_api/v2.1/billingPolicies' -CacheKey 'M365AdminCopilotBillingUsage:BillingPolicies'
+                        Policies = Get-BillingUsageSharedPayload @billingPoliciesRequest
                         PolicyBudgets = Get-BillingUsageSection -Name BillingPolicyBudgets
                         BillingAccounts = Get-BillingUsageSection -Name BillingAccounts
                         AzureSubscriptions = Get-BillingUsageSection -Name AzureSubscriptions
@@ -122,7 +126,7 @@
                 }
                 'PayAsYouGoServices' {
                     $result = [pscustomobject]@{
-                        Policies = Get-BillingUsageSharedPayload -Path '/_api/v2.1/billingPolicies' -CacheKey 'M365AdminCopilotBillingUsage:PayAsYouGoPolicies'
+                        Policies = Get-BillingUsageSharedPayload @billingPoliciesRequest
                         CopilotChatPolicy = Get-M365AdminPortalData -Path '/_api/v2.1/billingPolicies?feature=M365CopilotChat' -CacheKey 'M365AdminCopilotBillingUsage:PayAsYouGoCopilotChatPolicy' @portalOptions
                     }
 
@@ -131,7 +135,7 @@
                 }
                 'HighUsageUsers' {
                     $result = [pscustomobject]@{
-                        Policies = Get-BillingUsageSharedPayload -Path '/_api/v2.1/billingPolicies' -CacheKey 'M365AdminCopilotBillingUsage:HighUsagePolicies'
+                        Policies = Get-BillingUsageSharedPayload @billingPoliciesRequest
                         DataBacked = $false
                         Description = 'The High-usage users tab shows a prerequisite message until at least one Copilot billing policy is connected. No separate high-usage user feed was requested by the current tenant state.'
                     }

@@ -4,15 +4,17 @@
         Retrieves Microsoft 365 admin center Agents tools data.
 
     .DESCRIPTION
-        Reads the Agents > Tools payloads. The default returns the MCP server inventory.
+        Reads the Agents > Tools payloads. For compatibility, the default All view returns
+        only the MCP server inventory in a McpServers property. Select other views explicitly.
         Select Registry to read the Plugins registry one page at a time, or RegistryCounts for the registry count payload.
         Select PendingRequests to read pending tool requests one page at a time. Use PendingRequestCount
         or ConnectorCount to read the corresponding Tools counter.
         Select PowerPlatformConnectorCount for the Power Platform-filtered connector count.
 
     .PARAMETER Name
-        The tools payload to retrieve. Registry returns up to 500 plugin tools per page
-        and preserves the portal response, including its nextLink when present. PendingRequests
+        All (the default) wraps only McpServers, including with Raw or RawJson.
+        Named views return the selected payload directly. Registry returns up to 500 plugin tools
+        per page and preserves the portal response, including its nextLink when present. PendingRequests
         returns up to 500 pending requests and preserves the nextPageToken when present.
 
     .PARAMETER Force
@@ -26,13 +28,14 @@
 
     .PARAMETER ContinuationToken
         An opaque nextLink from the previous Registry response or nextPageToken from the previous
-        PendingRequests response. Omit it for the first page. PendingRequests continuation in the
-        POST body is inferred from the native first page and verified with mocks only.
+        PendingRequests response. Omit it for the first page. Tokens cannot contain control characters.
+        PendingRequests continuation in the POST body is inferred from the native first page
+        and verified with mocks only.
 
     .EXAMPLE
         Get-M365AdminAgentTool
 
-        Retrieves the Agents tools payloads.
+        Retrieves only the MCP server inventory under McpServers, equivalent to -Name All.
 
     .EXAMPLE
         Get-M365AdminAgentTool -Name Registry
@@ -81,6 +84,10 @@
         if ($PSBoundParameters.ContainsKey('ContinuationToken')) {
             if ($Name -notin @('Registry', 'PendingRequests')) {
                 throw 'ContinuationToken is supported only for the Registry and PendingRequests views.'
+            }
+
+            if ($ContinuationToken -match '\p{Cc}') {
+                throw 'ContinuationToken cannot contain control characters.'
             }
 
             $tokenBytes = [Text.Encoding]::UTF8.GetBytes($ContinuationToken)

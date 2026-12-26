@@ -4,8 +4,8 @@ InModuleScope M365Internals {
             $script:m365CacheStore = @{}
             $script:m365PortalConnection = [pscustomobject]@{ TenantId = 'synthetic-tenant' }
             $script:registryUri = 'https://admin.cloud.microsoft/admin/api/agentssettings/agenttools/rows?type=Plugin&pageSize=500'
-            $script:syntheticCursor = 'opaque+/= %&?#'
-            $script:secondPageUri = "$script:registryUri&continuationToken=opaque%2B%2F%3D%20%25%26%3F%23"
+            $script:syntheticCursor = "opaque+/= %0A&?#`u{96EA}"
+            $script:secondPageUri = "$script:registryUri&continuationToken=opaque%2B%2F%3D%20%250A%26%3F%23%E9%9B%AA"
             $script:otherPageUri = "$script:registryUri&continuationToken=another-cursor"
             Mock Update-M365PortalConnectionSettings {}
             Mock Invoke-M365PortalRequest {

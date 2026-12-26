@@ -3,7 +3,7 @@ InModuleScope M365Internals {
         BeforeEach {
             $script:m365CacheStore = @{}
             $script:m365PortalConnection = [pscustomobject]@{ TenantId = 'synthetic-tenant' }
-            $script:requestsCursor = 'opaque+/= %&?# "雪"'
+            $script:requestsCursor = "opaque+/= %0A&?# `"`u{96EA}`""
             Mock Update-M365PortalConnectionSettings {}
             Mock Invoke-M365PortalRequest {
                 $token = $Body.nextPageToken

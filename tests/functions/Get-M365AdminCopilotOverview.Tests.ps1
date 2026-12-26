@@ -5,20 +5,19 @@
             $script:m365CacheStore = @{}
         }
 
-        $global:copilotOverviewTest = @{
-            Requests = [System.Collections.Generic.List[object]]::new()
-            SnapshotOffset = 0
-        }
+        $requests = [System.Collections.Generic.List[object]]::new()
+        $snapshot = [ref]0
 
         Mock -ModuleName M365Internals Get-M365PortalTenantId { 'offline-copilot-tenant' }
         Mock -ModuleName M365Internals Update-M365PortalConnectionSettings {}
         Mock -ModuleName M365Internals Invoke-M365PortalRequest {
-            $global:copilotOverviewTest.Requests.Add([pscustomobject]@{
+            $requests.Add([pscustomobject]@{
                 Uri = $Uri
                 Method = $Method
                 Headers = $Headers
             })
-            [pscustomobject]@{ Snapshot = $global:copilotOverviewTest.SnapshotOffset + $global:copilotOverviewTest.Requests.Count }
+            $snapshot.Value++
+            [pscustomobject]@{ Snapshot = $snapshot.Value; Uri = $Uri }
         }
     }
 
@@ -27,21 +26,18 @@
             $script:m365CacheStore = $script:previousCopilotTestCache
             Remove-Variable previousCopilotTestCache -Scope Script
         }
-        Remove-Variable copilotOverviewTest -Scope Global
     }
 
-    It 'issues 35 distinct GETs in <Mode> mode and reuses the same payloads across views' -ForEach @(
-        @{ Mode = 'cold default'; Prewarm = $false; Options = @{} }
-        @{ Mode = 'warm forced All'; Prewarm = $true; Options = @{ Name = 'All'; Force = $true } }
+    It 'issues 35 distinct GETs <Mode> and zero on a warm default repeat' -ForEach @(
+        @{ Mode = 'by default with an empty cache'; Prewarm = $false; Options = @{} }
+        @{ Mode = 'with -Force over a warm cache'; Prewarm = $true; Options = @{ Force = $true } }
     ) {
         if ($Prewarm) {
             $previous = Get-M365AdminCopilotOverview
-            $global:copilotOverviewTest.Requests.Clear()
-            $global:copilotOverviewTest.SnapshotOffset = 100
+            $requests.Clear()
         }
 
         $result = Get-M365AdminCopilotOverview @Options
-        $requests = $global:copilotOverviewTest.Requests
         $requests.Count | Should -Be 35
         @($requests | Where-Object Method -CNE 'Get').Count | Should -Be 0
         @($requests | Group-Object Uri -CaseSensitive | Where-Object Count -gt 1).Count | Should -Be 0
@@ -52,9 +48,15 @@
             $shared[0].Headers | Should -BeNullOrEmpty
         }
 
+        $result.PSObject.TypeNames[0] | Should -BeExactly 'M365Admin.CopilotOverview'
         ($result.PSObject.Properties.Name -join ',') | Should -BeExactly 'Overview,Security,Usage,About'
         foreach ($name in $result.PSObject.Properties.Name) {
             $result.$name.PSObject.TypeNames[0] | Should -BeExactly "M365Admin.CopilotOverview.$name"
+        }
+        # Similarly named metrics come from different report endpoints.
+        foreach ($metric in 'AdoptionByProducts', 'AdoptionByDate', 'CopilotChatAdoptionByPeriod', 'CopilotChatAdoptionByDate') {
+            $result.Overview.$metric.Uri | Should -Match '/GetReportData\?entityName='
+            $result.Usage.$metric.Uri | Should -Match '/GetSummaryDataV3\?.*&active_view='
         }
         $result.Usage.PinPolicy.Snapshot | Should -Be $result.Overview.PinPolicy.Snapshot
         $result.About.PinPolicy.Snapshot | Should -Be $result.Overview.PinPolicy.Snapshot
@@ -65,12 +67,44 @@
             $result.Overview.PinPolicy.Snapshot | Should -Not -Be $previous.Overview.PinPolicy.Snapshot
         }
 
-        $warm = Get-M365AdminCopilotOverview -Name aLl -Raw
+        $requests.Clear()
+        $warm = Get-M365AdminCopilotOverview
+        $requests.Count | Should -Be 0
         $warm.PSObject.TypeNames[0] | Should -BeExactly 'M365Admin.CopilotOverview'
+        ($warm | ConvertTo-Json -Depth 30) | Should -BeExactly ($result | ConvertTo-Json -Depth 30)
+        $raw = Get-M365AdminCopilotOverview -Name aLl -Raw
+        $raw.PSObject.TypeNames[0] | Should -BeExactly 'M365Admin.CopilotOverview'
         Get-M365AdminCopilotOverview -RawJson | Should -BeExactly ($result | ConvertTo-Json -Depth 30)
         Get-M365AdminCopilotOverview -Name aBoUt -RawJson | Should -BeExactly ($result.About | ConvertTo-Json -Depth 30)
-        $warm.About.PinPolicy.Snapshot | Should -Be $result.Overview.PinPolicy.Snapshot
-        $global:copilotOverviewTest.Requests.Count | Should -Be 35
+        $raw.About.PinPolicy.Snapshot | Should -Be $result.Overview.PinPolicy.Snapshot
+        $requests.Count | Should -Be 0
+    }
+
+    It 'keeps the 31-day Purview window until the 15-minute cache expires or Force refreshes it' {
+        $now = [datetime]::new(2026, 3, 1, 12, 0, 0, [DateTimeKind]::Utc)
+        Mock -ModuleName M365Internals Get-Date { $now }
+
+        $initial = Get-M365AdminCopilotOverview -Name Security
+        $requests.Clear()
+        $now = $now.AddMinutes(15).AddSeconds(-1)
+        $warm = Get-M365AdminCopilotOverview -Name Security
+        $requests.Count | Should -Be 0
+        $warm.OversharingRecommendation.Uri | Should -BeExactly $initial.OversharingRecommendation.Uri
+
+        $now = $now.AddSeconds(1)
+        foreach ($refresh in $false, $true) {
+            $requests.Clear()
+            $security = Get-M365AdminCopilotOverview -Name Security -Force:$refresh
+            $requests.Count | Should -Be 9
+            $scenarios = @{ OversharingRecommendation = 13; ComplianceRecommendation = 14; DataLeakRecommendation = 15 }
+            foreach ($name in $scenarios.Keys) {
+                $query = [System.Web.HttpUtility]::ParseQueryString(([uri]$security.$name.Uri).Query)
+                $query['filter'] | Should -Match "P4AIAdhocQuery$($scenarios[$name])"
+                $query['startTime'] | Should -BeExactly $now.AddDays(-31).ToString('o')
+                $query['endTime'] | Should -BeExactly $now.ToString('o')
+            }
+            $now = $now.AddMinutes(1)
+        }
     }
 
     It 'shares the warm cache when <Name> prewarms All and a standalone Force refreshes it' -ForEach @(
@@ -79,10 +113,10 @@
         @{ Name = 'About'; RemainingReads = 29 }
     ) {
         $prewarm = Get-M365AdminCopilotOverview -Name $Name
-        $global:copilotOverviewTest.Requests.Clear()
+        $requests.Clear()
 
         $result = Get-M365AdminCopilotOverview -Name All
-        $global:copilotOverviewTest.Requests.Count | Should -Be $RemainingReads
+        $requests.Count | Should -Be $RemainingReads
         $result.Overview.PinPolicy.Snapshot | Should -Be $prewarm.PinPolicy.Snapshot
         $result.About.LicenseAssignmentDate.Snapshot | Should -Be $prewarm.LicenseAssignmentDate.Snapshot
         if ($Name -ne 'Usage') {
@@ -96,13 +130,13 @@
         $warmUsage.PinPolicy.Snapshot | Should -Be $fresh.PinPolicy.Snapshot
         $warmOverview.LicenseAssignmentDate.Snapshot | Should -Be $fresh.LicenseAssignmentDate.Snapshot
         $warmOverview.SubscribedSkus.Snapshot | Should -Be $fresh.SubscribedSkus.Snapshot
-        $global:copilotOverviewTest.Requests.Count | Should -Be ($RemainingReads + 6)
+        $requests.Count | Should -Be ($RemainingReads + 6)
     }
 
     It 'retries a null read later and shares the first successful value even with Force' {
         Mock -ModuleName M365Internals Invoke-M365PortalRequest {
-            $global:copilotOverviewTest.Requests.Add($Uri)
-            if ($global:copilotOverviewTest.Requests.Count -gt 1) {
+            $requests.Add($Uri)
+            if ($requests.Count -gt 1) {
                 [pscustomobject]@{ Value = 'assigned' }
             }
         } -ParameterFilter { $Uri -clike '*/getcopilotlicenseassignmentdate' }

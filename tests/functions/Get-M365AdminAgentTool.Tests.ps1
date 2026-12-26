@@ -1,13 +1,54 @@
 ﻿Describe 'Get-M365AdminAgentTool' {
-    It 'reads only MCP servers by default' {
-        Mock -ModuleName M365Internals Get-M365AdminPortalData { [pscustomobject]@{} }
+    It 'reads only MCP servers and preserves the output shape for <Mode>' -ForEach @(
+        @{ Mode = 'default'; Arguments = @{} }
+        @{ Mode = 'All'; Arguments = @{ Name = 'All'; Force = $true } }
+        @{ Mode = 'All raw'; Arguments = @{ Name = 'All'; Raw = $true } }
+        @{ Mode = 'All JSON'; Arguments = @{ Name = 'All'; RawJson = $true } }
+        @{ Mode = 'McpServers'; Arguments = @{ Name = 'McpServers' } }
+        @{ Mode = 'McpServers raw'; Arguments = @{ Name = 'McpServers'; Raw = $true } }
+        @{ Mode = 'McpServers JSON'; Arguments = @{ Name = 'McpServers'; RawJson = $true } }
+    ) {
+        Mock -ModuleName M365Internals Get-M365AdminPortalData {
+            [pscustomobject]@{ servers = @([pscustomobject]@{ displayName = 'Synthetic MCP server' }) }
+        }
 
-        $null = Get-M365AdminAgentTool
+        $result = Get-M365AdminAgentTool @Arguments
+        if ($Arguments.RawJson) {
+            $result | Should -BeOfType ([string])
+            $result = $result | ConvertFrom-Json
+        }
 
+        if ($Arguments.Name -ne 'McpServers') {
+            $result.PSObject.Properties.Name | Should -BeExactly 'McpServers'
+            if (-not $Arguments.RawJson) {
+                $expectedType = if ($Arguments.Raw) { 'M365Admin.AgentTool.Raw' } else { 'M365Admin.AgentTool' }
+                $result.PSTypeNames[0] | Should -BeExactly $expectedType
+            }
+            $result = $result.McpServers
+        }
+
+        $result.PSObject.Properties.Name | Should -BeExactly 'servers'
+        $result.servers.GetType().IsArray | Should -BeTrue
+        $result.servers[0].displayName | Should -BeExactly 'Synthetic MCP server'
+        $expectedForce = [bool]$Arguments.Force
         Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly
         Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
-            $Path -eq '/admin/api/agentssettings/mcpservers'
+            $Path -ceq '/admin/api/agentssettings/mcpservers' -and
+            $CacheKey -ceq 'M365AdminAgentTool:McpServers' -and [bool]$Force -eq $expectedForce
         }
+    }
+
+    It 'rejects control characters in <View> cursors before requesting portal data' -ForEach @(
+        @{ View = 'Registry' }
+        @{ View = 'PendingRequests' }
+    ) {
+        Mock -ModuleName M365Internals Get-M365AdminPortalData {}
+
+        foreach ($cursor in "a`0b", "a`tb", "a`rb", "a`n", "a`u{7f}b", "a`u{85}b") {
+            { Get-M365AdminAgentTool -Name $View -ContinuationToken $cursor } |
+                Should -Throw '*ContinuationToken*control characters*'
+        }
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 0 -Exactly
     }
 
     It 'uses the observed Plugins query and preserves the registry envelope and opaque continuation' {
@@ -95,12 +136,10 @@
         }
     }
 
-    It 'reads only the selected <Name> counter and preserves zero' -TestCases @(
+    It 'reads only the selected <Name> counter and preserves zero' -ForEach @(
         @{ Name = 'PendingRequestCount'; Route = '/admin/api/agentssettings/titles/requests/pending/count' }
         @{ Name = 'ConnectorCount'; Route = '/admin/api/agentssettings/connectors/count' }
     ) {
-        param($Name, $Route)
-
         Mock -ModuleName M365Internals Get-M365AdminPortalData { [pscustomobject]@{ count = 0 } }
 
         $result = Get-M365AdminAgentTool -Name $Name -Force -RawJson | ConvertFrom-Json
