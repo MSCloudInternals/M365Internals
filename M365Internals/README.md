@@ -1,12 +1,10 @@
-﻿![](../images/m365internals-banner.jpg "M365Internals")
-
-# M365Internals
+﻿# M365Internals
 
 Welcome to the M365Internals module folder. This is the PowerShell implementation behind the repository, containing the exported cmdlets, internal helpers, manifest, format definitions, and session plumbing used to interact with the Microsoft 365 admin center.
 
 ## Description
 
-This folder contains the actual M365Internals PowerShell module. The implementation is specific to `admin.cloud.microsoft` and includes connection handling, read-only admin-center cmdlets, Graph-proxy helpers, REST utilities, cache support, and shared portal request/session logic.
+This folder contains the actual M365Internals PowerShell module. The implementation is specific to `admin.cloud.microsoft` and includes connection handling, admin-center reads, settings changes with confirmation support, Graph-proxy helpers, REST utilities, cache support, and shared portal request/session logic.
 
 ## Disclaimer
 

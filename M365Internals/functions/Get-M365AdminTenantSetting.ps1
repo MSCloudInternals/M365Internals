@@ -12,7 +12,7 @@
         whether any objects have directory sync errors. DirectorySyncManagement returns
         directory sync status and support links. UnifiedStorageQuotaEligibility reports
         eligibility and over-quota status for unified SharePoint and OneDrive storage.
-        ReportsPrivacyEnabled returns the reporting privacy flag. Its raw output
+        ReportsPrivacyEnabled returns the reporting privacy flag. Its default and raw output
         preserves unexpected arrays so callers can validate the Boolean response.
 
     .PARAMETER Force
@@ -95,9 +95,9 @@
 
         $rawResult = Get-M365AdminPortalData -Path $path -Method Get @request
         $typeName = "M365Admin.TenantSetting.$itemName"
-        # Keep a malformed array distinct from a scalar Boolean for strict raw consumers.
+        # Keep a malformed array distinct from a scalar Boolean for strict consumers.
         if ($Name -eq 'ReportsPrivacyEnabled' -and $rawResult -is [array]) {
-            if ($Raw -and -not $RawJson) {
+            if (-not $RawJson) {
                 $PSCmdlet.WriteObject($rawResult, $false)
                 return
             }

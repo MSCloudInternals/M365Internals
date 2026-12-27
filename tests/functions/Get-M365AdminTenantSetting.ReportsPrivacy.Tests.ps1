@@ -36,6 +36,9 @@ InModuleScope M365Internals {
             $script:privacyJson = $Json
             $fresh = Get-M365AdminTenantSetting -Name ReportsPrivacyEnabled -Force -Raw
             $warm = Get-M365AdminTenantSetting -Name ReportsPrivacyEnabled -Raw
+            $default = Get-M365AdminTenantSetting -Name ReportsPrivacyEnabled
+            ($default -is [array]) | Should -Be $Array
+            (ConvertTo-Json -InputObject $default -Compress) | Should -BeExactly $Json
             ($fresh -is [array]) | Should -Be $Array
             ($warm -is [array]) | Should -Be $Array
             (ConvertTo-Json -InputObject $fresh -Compress) | Should -BeExactly $Json
