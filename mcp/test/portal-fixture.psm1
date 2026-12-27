@@ -196,7 +196,7 @@ function Get-M365AdminHealth {
             16 { $health.StatusText="healthy`nfixture-secret" }
             17 { $health.StatusText="healthy`u{0085}" }
             18 { $health.StatusText="`u{FEFF}" }
-            19 { $health.StatusText='正常 👩‍💻' }
+            19 { $health.StatusText="`u{6b63}`u{5e38} `u{1f469}`u{200d}`u{1f4bb}" }
         }
         return $health
     }
@@ -259,7 +259,7 @@ function Get-M365AdminMicrosoft365BackupSetting {
         26 { $state.disableReason="Policy`tcanary" }
         27 { $state.disableReason="Policy`u{007f}" }
         28 { $state.disableReason="Policy`u{0080}" }
-        29 { $state.status='Désactivé'; $state.disableReason='策略 🔒' }
+        29 { $state.status="D`u{e9}sactiv`u{e9}"; $state.disableReason="`u{7b56}`u{7565} `u{1f512}" }
         30 { $script:m365PortalSession = New-FixtureSession m365 }
     }
     $report
