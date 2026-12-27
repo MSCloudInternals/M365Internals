@@ -50,3 +50,21 @@ Each supplied non-null toggle has its own confirmation. No baseline is fetched. 
 | LetUsersAutoClaimLicenses | POST `/fd/m365licensing/v1/policies/autoclaim` | Only `policyValue`, either `Enabled` or `Disabled` |
 
 The setter discards individual responses. After one or more successes it clears the tenant cache once. A completed update with `-PassThru` then returns the forced grouped getter result. A first-write failure propagates without clearing. Failure on write two or three reports the earlier success and the original error, clears once and skips remaining writes and readback. Earlier changes remain in place. Tests compare the ordered requests through the failed attempt under both Stop and SilentlyContinue.
+
+## Maintainer validation of live writes
+
+The [settings write validator](../build/live-validate-settings-write-cmdlets.ps1) stops before any reads, writes or artifact changes unless invoked directly with `-AllowLiveWrites`. Use it only in an authorized test tenant. It suppresses confirmation prompts. Even the 15 unchanged writes send real requests. Each requires an available, non-null baseline property and checks both the setter’s `-PassThru` result and a separate `-Force` read against that baseline. JSON object key order may vary. Array order, shape, string case and JSON types must match.
+
+The other three checks temporarily reverse Bing data collection consent, name pronunciation and pronouns. Each requires a Boolean baseline and verifies the changed and restored values with forced reads. Once a change is attempted, the validator tries to restore the original value in `finally`, even if the setter throws. Any error or mismatch stops the run. If restoration fails or cannot be verified, check the tenant immediately and recover the original setting.
+
+An opted-in run removes the previous `TestResults/Artifacts/settings-write-validation.json` before the first read and writes a new summary only after all 18 checks pass. The summary and new entries in the shared `live-admin-write-expansion-log.md` omit tenant values. The [offline tests](../tests/general/SettingsWriteValidation.Tests.ps1) use synthetic commands and temporary paths. They provide no evidence of live service behavior.
+
+## Selector coverage and related live scripts
+
+At `ff179e3`, the [offline selector tests](../tests/functions/Set-M365AdminSelectorParity.Tests.ps1) cover 68 writable names including aliases across App, Company, Security, People and Microsoft 365 Group settings. They also verify that setters reject 26 getter-only cases at parameter binding. A pending read-only Security view is outside this count.
+
+These three build scripts also require `-AllowLiveWrites`. Use them only in an authorized test tenant.
+
+- [Route discovery](../build/live-discover-settings-write-routes.ps1) replays full payloads as live writes and can overwrite concurrent edits. Protect the JSON output and shared log because payloads and response previews may expose tenant data.
+- [Frontier and Copilot validation](../build/live-validate-agent-copilot-writes.ps1) accepts only integer `0` or `1`, toggles each policy and attempts restoration in `finally`. Restoration can fail and leave the policy changed. Check the tenant immediately if verification fails.
+- [Copilot pin baseline restore](../build/restore-copilot-pin-policy-baseline.ps1) hardcodes the target to `1`. **It is not a general rollback.** Use it only when `1` is the intended policy.

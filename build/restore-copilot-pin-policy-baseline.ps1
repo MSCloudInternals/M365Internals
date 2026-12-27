@@ -1,4 +1,12 @@
-﻿param ()
+﻿# WARNING: Restoration can overwrite the live tenant Copilot pin policy.
+[CmdletBinding()]
+param (
+    [switch]$AllowLiveWrites
+)
+
+if (-not $AllowLiveWrites) {
+    throw 'Live tenant writes require -AllowLiveWrites.'
+}
 
 $artifactRoot = Join-Path (Join-Path $PSScriptRoot '..\TestResults') 'Artifacts'
 $logPath = Join-Path $artifactRoot 'live-admin-write-expansion-log.md'
@@ -21,19 +29,37 @@ if ($identity.AccountVerification -ne 'Verified' -or $identity.ResourceTenantVer
     throw 'Unable to verify the portal account and tenant.'
 }
 
-$current = Get-M365AdminCopilotPinPolicy -Force
-Add-RunLog ("- Copilot pin policy before explicit baseline restore: {0}" -f (($current | ConvertTo-Json -Compress -Depth 10)))
+$ErrorActionPreference = 'Stop'
 
-if ([int]$current.CopilotPinningPolicy -ne 1) {
-    Set-M365AdminCopilotPinPolicy -Settings @{ CopilotPinningPolicy = 1 } -Confirm:$false | Out-Null
-    Start-Sleep -Seconds 5
-    $current = Get-M365AdminCopilotPinPolicy -Force
+function Get-VerifiedPinPolicy {
+    $policy = Get-M365AdminCopilotPinPolicy -Force
+    $value = $policy.CopilotPinningPolicy
+    if ($policy -is [array] -or $policy.PSObject.TypeNames -contains 'M365Admin.UnavailableResult' -or
+        ($value -isnot [int] -and $value -isnot [long]) -or $value -notin 0, 1) {
+        throw 'Invalid Copilot pin policy.'
+    }
+    return $value
 }
 
-Add-RunLog ("- Copilot pin policy explicit restore to original baseline (1): {0}" -f (($current | ConvertTo-Json -Compress -Depth 10)))
-
-if ([int]$current.CopilotPinningPolicy -ne 1) {
-    throw 'Copilot pin policy did not restore to the original baseline value of 1.'
+try {
+    $current = Get-VerifiedPinPolicy
+}
+catch {
+    throw 'Copilot pin policy requires an integer baseline of 0 or 1.'
 }
 
-$current | ConvertTo-Json -Depth 10
+if ($current -eq 0) {
+    try {
+        $null = Set-M365AdminCopilotPinPolicy -Settings @{ CopilotPinningPolicy = 1 } -Confirm:$false
+        Start-Sleep -Seconds 5
+        if ((Get-VerifiedPinPolicy) -ne 1) {
+            throw 'Unexpected restoration readback.'
+        }
+    }
+    catch {
+        throw 'Copilot pin policy restoration failed or could not be verified. Check the tenant immediately.'
+    }
+}
+
+Add-RunLog '- Copilot pin policy baseline verified.'
+[pscustomobject]@{ CopilotVerified = $true } | ConvertTo-Json

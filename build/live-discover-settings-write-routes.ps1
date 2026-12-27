@@ -1,4 +1,12 @@
-﻿param ()
+﻿# WARNING: Route probes submit live tenant writes, even with unchanged settings.
+[CmdletBinding()]
+param (
+    [switch]$AllowLiveWrites
+)
+
+if (-not $AllowLiveWrites) {
+    throw 'Live tenant writes require -AllowLiveWrites.'
+}
 
 $artifactRoot = Join-Path (Join-Path $PSScriptRoot '..\TestResults') 'Artifacts'
 $logPath = Join-Path $artifactRoot 'live-admin-write-expansion-log.md'
