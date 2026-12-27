@@ -1,10 +1,10 @@
 ﻿# M365Internals
 
-Welcome to the M365Internals module folder. This is the PowerShell implementation behind the repository, containing the exported cmdlets, internal helpers, manifest, format definitions, and session plumbing used to interact with the Microsoft 365 admin center.
+Use PowerShell 7.6 or later to inspect Microsoft 365 tenant settings, licensing, service health and reports. You can also [preview settings changes](#preview-settings-changes) before applying them.
 
 ## Description
 
-This folder contains the actual M365Internals PowerShell module. The implementation is specific to `admin.cloud.microsoft` and includes connection handling, admin-center reads, settings changes with confirmation support, Graph-proxy helpers, REST utilities, cache support, and shared portal request/session logic.
+M365Internals connects to the Microsoft 365 admin center at `admin.cloud.microsoft`. Available data and settings depend on your tenant, licenses and permissions. Start with [installation](#installation), then [explore the commands offline](#explore-the-commands-offline).
 
 ## Disclaimer
 
@@ -223,30 +223,34 @@ Low-level REST access helpers for authenticated admin-center requests.
 
 ### From the PowerShell Gallery
 
-`M365Internals` is not published to the PowerShell Gallery yet. Once it is published, installation will look like this:
+After the [Gallery release](https://github.com/MSCloudInternals/M365Internals/issues/10) is available, install it for your account from PowerShell 7.6 or later.
 
 ```powershell
-# Install the module from the PowerShell Gallery
-Install-Module M365Internals
-
-# Import the module
-Import-Module M365Internals
+Install-PSResource -Name M365Internals -Repository PSGallery -Scope CurrentUser
+Import-Module M365Internals -ErrorAction Stop
+Get-Module M365Internals | Select-Object Name, Version, Path
 ```
 
 ### From GitHub
 
+The source checkout is unsigned. From the root of a trusted clone, import the manifest directly.
+
 ```powershell
-# Import the module directly from the repository root
-Import-Module .\M365Internals\M365Internals.psd1
+Import-Module ./M365Internals/M365Internals.psd1 -ErrorAction Stop
 ```
 
 ## Usage
 
-### Import the module locally
+### Explore the commands offline
+
+You can browse the catalog and inspect examples before signing in.
 
 ```powershell
-Import-Module .\M365Internals.psd1
+Get-M365AdminCommandCatalog -Group TenantUsersAndRelationships
+Get-Help Get-M365AdminCompanySetting -Examples
 ```
+
+For a first tenant read, follow the [account and tenant verification example](https://github.com/MSCloudInternals/M365Internals#first-read).
 
 ### Authentication examples
 
@@ -395,6 +399,8 @@ Verify the account and tenant with `Test-M365PortalIdentity` first. These
 examples use `-WhatIf`. They can read the current configuration but do
 not save changes. To apply an intended change, review the values, replace
 `-WhatIf` with `-Confirm` and add `-PassThru` for the refreshed result.
+
+When changing several user-owned app settings, each update is separate. If a later update fails, check which earlier changes took effect before retrying.
 
 ```powershell
 # Preview changes to the company Help Desk payload

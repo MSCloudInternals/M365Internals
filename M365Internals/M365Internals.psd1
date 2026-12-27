@@ -2,7 +2,7 @@
 
     RootModule        = 'M365Internals.psm1'
 
-    ModuleVersion     = '0.0.1'
+    ModuleVersion     = '0.1.0'
 
     PowerShellVersion = '7.6'
 
@@ -14,7 +14,7 @@
 
     Copyright         = 'Copyright (c) 2025 Fabian & Nathan, 2026 MSCloudInternals. MIT license.'
 
-    Description       = 'The unofficial PowerShell module for interacting with the Microsoft 365 admin center.'
+    Description       = 'Inspect Microsoft 365 tenant settings, service health, licensing and reports, and preview supported configuration changes. Uses unofficial Microsoft 365 admin center APIs.'
 
     FormatsToProcess  = @('M365Internals.Format.ps1xml')
     CmdletsToExport   = @()
@@ -113,7 +113,7 @@
 
             ProjectUri   = 'https://github.com/MSCloudInternals/M365Internals'
 
-            ReleaseNotes = 'Initial release for PowerShell 7.6 or later. Explore the 80 public commands with Get-M365AdminCommandCatalog. Verify tenant identity with Test-M365PortalIdentity before reading or changing settings. The module uses unofficial Microsoft 365 admin center APIs. Availability depends on tenant features and permissions. Review Get-Help and use -WhatIf on supported settings commands before writing changes.'
+            ReleaseNotes = 'Version 0.1.0 requires PowerShell 7.6 or later. Browse all 80 commands offline with Get-M365AdminCommandCatalog. Connect with Connect-M365Portal and verify the account and tenant with Test-M365PortalIdentity. Preview settings changes with -WhatIf. Multi-step updates can leave earlier changes in place if a later step fails. The module uses undocumented APIs that can change without notice. Availability varies by tenant and permissions.'
 
         }
 
