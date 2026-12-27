@@ -9,13 +9,13 @@
         # Only accept a switch declaration and a literal throw as the entire executable prefix.
         $pattern = @'
 (?sx)\A\s*(?:(?>\#[^\r\n]*|<\#.*?\#>)\s*)*
-\[CmdletBinding\(\)\]\s*param\s*\(\s*\[switch\]\$AllowLiveWrites\s*\)\s*
-if\s*\(\s*-not\s+\$AllowLiveWrites\s*\)\s*\{\s*throw\s+'[^']*-AllowLiveWrites[^']*'\s*\}
+(?<guard>\[CmdletBinding\(\)\]\s*param\s*\(\s*\[switch\]\$AllowLiveWrites\s*\)\s*
+if\s*\(\s*-not\s+\$AllowLiveWrites\s*\)\s*\{\s*throw\s+'[^']*-AllowLiveWrites[^']*'\s*\})
 '@
         $prefix = [regex]::Match($source, $pattern)
         $prefix.Success | Should -BeTrue
         $fixture = Join-Path $TestDrive 'guard.ps1'
-        Set-Content -LiteralPath $fixture -Value ($prefix.Value + "`n" + '$sentinel.Reached = $true')
+        Set-Content -LiteralPath $fixture -Value ($prefix.Groups['guard'].Value + "`n" + '$sentinel.Reached = $true')
     }
 
     It 'throws before the body when omitted' {
@@ -54,7 +54,19 @@ Describe 'Offline Frontier and Copilot policy checks' {
                 Replace('Get-M365AdminCopilotPinPolicy', 'Get-FixturePolicy CopilotPinningPolicy').
                 Replace('Set-M365AdminCopilotPinPolicy', 'Invoke-FixtureWrite CopilotPinningPolicy').
                 Replace('Start-Sleep -Seconds 5', '# No delay in fixtures')
-            $body | Should -Not -Match '\w+-M365|Import-Module|Start-Sleep'
+            $allowed = @(
+                'Get-FixturePolicy', 'Invoke-FixtureWrite', 'Add-RunLog', 'ConvertTo-Json',
+                'Invoke-PolicyValidation', 'Get-VerifiedPinPolicy', '$Getter', '$Setter', '$validateValue'
+            )
+            $commands = [scriptblock]::Create($body).Ast.FindAll({
+                param ($Node)
+                $Node -is [System.Management.Automation.Language.CommandAst]
+            }, $true)
+            foreach ($command in $commands) {
+                if ($command.CommandElements[0].Extent.Text -notin $allowed) {
+                    throw 'Unexpected command in offline policy fixture.'
+                }
+            }
             Set-Content -LiteralPath $Path -Value $body
         }
 
@@ -86,6 +98,7 @@ Describe 'Offline Frontier and Copilot policy checks' {
 
         function Invoke-FixtureWrite {
             [CmdletBinding(SupportsShouldProcess)]
+            [OutputType([string])]
             param ($Property, $Settings)
 
             if (-not $PSBoundParameters.ContainsKey('Confirm') -or $PSBoundParameters['Confirm'] -or
@@ -119,10 +132,18 @@ Describe 'Offline Frontier and Copilot policy checks' {
         $state.Log.Count | Should -Be 0
     }
 
-    It 'restores Frontier and stops before Copilot on <Case>' -ForEach @(
+    It 'stops before the Copilot write if its own baseline is missing' {
+        $state.OverrideAt = 4
+        $state.Response = @{}
+        { & $validate } | Should -Throw 'CopilotPinningPolicy requires an integer baseline*'
+        $state.Writes -join ',' | Should -Be 'FrontierPolicy=1,FrontierPolicy=0'
+    }
+
+    It 'attempts Frontier restoration and stops before Copilot on <Case>' -ForEach @(
         @{ Case = 'update mismatch'; Read = 2; Value = 0; Write = 0; Stage = 'update' }
         @{ Case = 'noninteger update'; Read = 2; Value = '1'; Write = 0; Stage = 'update' }
         @{ Case = 'ambiguous update'; Read = 0; Value = $null; Write = 1; Stage = 'update' }
+        @{ Case = 'ambiguous update and failed restoration check'; Read = 2; Value = 1; Write = 1; Stage = 'restoration' }
         @{ Case = 'restoration mismatch'; Read = 3; Value = 1; Write = 0; Stage = 'restoration' }
         @{ Case = 'missing restoration'; Read = 3; Value = $null; Write = 0; Stage = 'restoration' }
         @{ Case = 'restoration exception'; Read = 0; Value = $null; Write = 2; Stage = 'restoration' }
