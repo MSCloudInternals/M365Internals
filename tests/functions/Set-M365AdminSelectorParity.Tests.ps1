@@ -12,7 +12,8 @@
             App = 'All', 'Briefing', 'Microsoft365Groups', 'OfficeOnTheWebPolicies', 'TeamsProvisioningCustomization'
             Company = 'All', 'DataLocation', 'KeyboardShortcuts', 'SharePointInternalTenantSettings',
                 'SharePointSiteCreationSources', 'SupportIntegration'
-            Security = 'ActivityBasedTimeout', 'CloudAppDiscoveryUploadedStreams', 'HelpAndSupportQueryCollection',
+            Security = 'ActivityBasedTimeout', 'CloudAppDiscoveryAggregatedAppsDetails',
+                'CloudAppDiscoveryUploadedStreams', 'HelpAndSupportQueryCollection',
                 'IdleSessionTimeout', 'MicrosoftGraphDataConnectApplications', 'MultiFactorAuth', 'SecuritySettings',
                 'SecuritySettingsOptIn', 'SecuritySettingsStatus', 'SelfServicePasswordReset'
             People = 'ConnectorProperties', 'PersonInfoOnProfileCards', 'ProfileCardProperties'

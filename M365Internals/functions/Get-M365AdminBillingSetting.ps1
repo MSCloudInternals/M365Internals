@@ -7,12 +7,25 @@
         Reads one view per call. PurchaseServiceFieldLedFlag reads a capability flag.
         This command makes no purchases or changes to subscriptions.
 
-        CloudLicensingAllotments returns only the first page. The response retains
-        the value array and any @odata.nextLink. The command does not follow that link.
+        CloudLicensingAllotments and LicensedProductAllotments return only the first page.
+        The response retains the value array and any @odata.nextLink. The command does
+        not follow that link.
 
     .PARAMETER Name
-        Selects BillingModel (the default), CloudLicensingAllotments, LicenseRequestSummary,
-        PurchaseServiceFieldLedFlag, or MarketplaceOfferRecommendation.
+        Selects BillingModel (the default), CloudLicensingAllotments, LicensedProductAllotments,
+        LicenseRequestSummary, PurchaseServiceFieldLedFlag, or MarketplaceOfferRecommendation.
+
+    .PARAMETER ProductId
+        Unencoded licensed product identifier. Required only for LicensedProductAllotments.
+
+    .PARAMETER AllotmentSourceOwnerType
+        Optional owner type filter for LicensedProductAllotments.
+
+    .PARAMETER AllotmentSourceState
+        Optional state filter for LicensedProductAllotments.
+
+    .PARAMETER AllotmentSourceType
+        Optional source type filter for LicensedProductAllotments.
 
     .PARAMETER Force
         Bypasses the cached response for the selected view.
@@ -34,6 +47,11 @@
         Retrieves the first page of cloud licensing allotments with any continuation link.
 
     .EXAMPLE
+        Get-M365AdminBillingSetting -Name LicensedProductAllotments -ProductId $productId
+
+        Retrieves the first page of allotments for one licensed product.
+
+    .EXAMPLE
         Get-M365AdminBillingSetting -Name MarketplaceOfferRecommendation -Raw
 
         Retrieves the original marketplace recommendation payload.
@@ -50,21 +68,39 @@
         System.String
         Formatted JSON when RawJson is specified.
     #>
-    [CmdletBinding()]
+    [CmdletBinding(PositionalBinding = $false)]
     param (
-        [ValidateSet('BillingModel', 'CloudLicensingAllotments', 'LicenseRequestSummary',
+        [Parameter(Position = 0)]
+        [ValidateSet('BillingModel', 'CloudLicensingAllotments', 'LicensedProductAllotments', 'LicenseRequestSummary',
             'PurchaseServiceFieldLedFlag', 'MarketplaceOfferRecommendation')]
         [string]$Name = 'BillingModel',
 
         [switch]$Force,
         [switch]$Raw,
-        [switch]$RawJson
+        [switch]$RawJson,
+
+        [ValidateNotNullOrWhiteSpace()]
+        [ValidateScript({ $_ -eq $_.Trim() -and $_ -notin '.', '..' -and $_ -notmatch '[/\\%?#\p{Cc}]' })]
+        [string]$ProductId,
+
+        [ValidateNotNullOrWhiteSpace()]
+        [ValidatePattern('\A[^\p{Cc}]+\z')]
+        [string]$AllotmentSourceOwnerType,
+
+        [ValidateNotNullOrWhiteSpace()]
+        [ValidatePattern('\A[^\p{Cc}]+\z')]
+        [string]$AllotmentSourceState,
+
+        [ValidateNotNullOrWhiteSpace()]
+        [ValidatePattern('\A[^\p{Cc}]+\z')]
+        [string]$AllotmentSourceType
     )
 
     process {
         $views = @{
             BillingModel                   = '/admin/api/billing/BillingModel'
             CloudLicensingAllotments       = '/fd/MSGraph/beta/admin/cloudLicensing/allotments'
+            LicensedProductAllotments      = '/fd/m365licensing/v3/licensedProducts/{0}/allotments'
             LicenseRequestSummary          = '/admin/api/licenses/requests/summary'
             PurchaseServiceFieldLedFlag    = '/fd/commerceapi/my-org/purchaseService.isFieldLedDeschutes'
             MarketplaceOfferRecommendation = '/admin/api/offerrec/marketplaceoffer'
@@ -72,6 +108,34 @@
         $view = ($views.Keys -eq $Name)[0]
         $path = $views[$view]
         $cacheKey = "M365AdminBillingSetting:$view"
+
+        if ($view -eq 'LicensedProductAllotments') {
+            if (-not $ProductId) {
+                throw 'ProductId is required for LicensedProductAllotments.'
+            }
+
+            $path = $path -f [uri]::EscapeDataString($ProductId)
+            $query = @(
+                if ($AllotmentSourceOwnerType) {
+                    'allotmentSourceOwnerType={0}' -f [uri]::EscapeDataString($AllotmentSourceOwnerType)
+                }
+                if ($AllotmentSourceState) {
+                    'allotmentSourceState={0}' -f [uri]::EscapeDataString($AllotmentSourceState)
+                }
+                if ($AllotmentSourceType) {
+                    'allotmentSourceType={0}' -f [uri]::EscapeDataString($AllotmentSourceType)
+                }
+            )
+            if ($query.Count) {
+                $path += '?' + ($query -join '&')
+            }
+            # Keep case-sensitive identifiers and queries distinct in the case-insensitive cache.
+            $pathBytes = [Text.Encoding]::UTF8.GetBytes($path)
+            $cacheKey += ':' + [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($pathBytes))
+        }
+        elseif ($ProductId -or $AllotmentSourceOwnerType -or $AllotmentSourceState -or $AllotmentSourceType) {
+            throw 'ProductId and allotment source filters are supported only for LicensedProductAllotments.'
+        }
 
         $payload = Get-M365AdminPortalData -Path $path -Method Get -CacheKey $cacheKey -Force:$Force
         $result = ConvertTo-M365AdminResult -InputObject $payload -TypeName "M365Admin.BillingSetting.$view" -Category 'Billing' -ItemName $view -Endpoint $path

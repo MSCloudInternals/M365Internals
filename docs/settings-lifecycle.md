@@ -61,7 +61,7 @@ An opted-in run removes the previous `TestResults/Artifacts/settings-write-valid
 
 ## Selector coverage and related live scripts
 
-At `ff179e3`, the [offline selector tests](../tests/functions/Set-M365AdminSelectorParity.Tests.ps1) cover 68 writable names including aliases across App, Company, Security, People and Microsoft 365 Group settings. They also verify that setters reject 26 getter-only cases at parameter binding. A pending read-only Security view is outside this count.
+The [offline selector tests](../tests/functions/Set-M365AdminSelectorParity.Tests.ps1) cover 68 writable names including aliases across App, Company, Security, People and Microsoft 365 Group settings. They also verify that setters reject 27 getter-only names at parameter binding, including `CloudAppDiscoveryAggregatedAppsDetails` in Security.
 
 These three build scripts also require `-AllowLiveWrites`. Use them only in an authorized test tenant.
 

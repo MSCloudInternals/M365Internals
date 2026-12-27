@@ -129,6 +129,17 @@ Group and AgentTool append `:Page:` plus the SHA-256 hex digest of the UTF-8 cur
 
 Agent RegistryInventory and BillingSetting CloudLicensingAllotments return continuation links as metadata only. NeptuneCreditRequest Top and ReportSetting OverviewMetrics Limit bound a request and contribute to its cache key. Neither advances a cursor. AgentOverview's four `pagesize=100` reports also stop after one page each.
 
+### First-page reads by ID
+
+Two [ID-based GETs](nodoc-coverage.md#id-based-reads) reuse existing portal call sites. Both return the first response envelope with its `value` array and any `@odata.nextLink`. Neither follows the link or accepts a cursor. These contracts were checked offline only.
+
+| View | Required ID and optional filters | Default output |
+| --- | --- | --- |
+| [BillingSetting](../M365Internals/functions/Get-M365AdminBillingSetting.ps1) `LicensedProductAllotments` | Supply `-ProductId` for a licensed product. Optionally set `-AllotmentSourceOwnerType`, `-AllotmentSourceState` and `-AllotmentSourceType` independently. | A typed wrapper with the envelope in `RawData`. |
+| [SecuritySetting](../M365Internals/functions/Get-M365AdminSecuritySetting.ps1) `CloudAppDiscoveryAggregatedAppsDetails` | Supply `-StreamId` for an uploaded stream. The period is fixed at `P90D`. Optional `-Filter` takes the OData expression without `$filter=`. | A copy of the envelope with a type name. |
+
+Pass IDs and filter values unencoded. Each getter encodes them once and appends the SHA-256 hex digest of the full UTF-8 request path, including the query, to its view cache key. This keeps case-sensitive IDs and filters distinct. `-Force` refreshes only that combination. Use `-Raw` for the original envelope or `-RawJson` for its JSON representation.
+
 ## Platform metadata and historical measurements
 
 HomeData and ShellInfo had the same cache lookup, expiry check, Force clear, Homepage headers (including `x-adminapp-request` set to `/homepage`), request, cache write, conversion and error handling. Get-M365AdminPlatformMetadataResult now owns that sequence. The two public functions retain their parameters and begin blocks. Across the pair including the helper, request sites fell from 2 to 1, cache write sites from 2 to 1 and conversion sites from 4 to 2. Keeping separate hit and miss conversions preserves the original catch boundary. The broader portal helper would change error wrapping, null handling and request construction.

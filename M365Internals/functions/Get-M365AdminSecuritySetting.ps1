@@ -8,8 +8,16 @@
 
     .PARAMETER Name
         The security settings payload to retrieve. CloudAppDiscoveryUploadedStreams
-        returns the first page of configured Cloud App Discovery feeds for read-only
-        review. It preserves the response envelope and does not follow next links.
+        lists configured feeds. CloudAppDiscoveryAggregatedAppsDetails reads app details
+        for one feed over the fixed 90-day period. Both preserve the first response
+        envelope without following next links.
+
+    .PARAMETER StreamId
+        Unencoded uploaded stream identifier. Required only for CloudAppDiscoveryAggregatedAppsDetails.
+
+    .PARAMETER Filter
+        Optional OData expression for CloudAppDiscoveryAggregatedAppsDetails.
+        Supply the unencoded expression without the $filter prefix.
 
     .PARAMETER Force
         Bypasses the cache and forces a fresh retrieval.
@@ -31,14 +39,19 @@
         Retrieves the latest first page without using the cache. Check each entry in
         value for lastDataReceivedDateTime, which can be null.
 
+    .EXAMPLE
+        Get-M365AdminSecuritySetting -Name CloudAppDiscoveryAggregatedAppsDetails -StreamId $streamId
+
+        Retrieves the first page of 90-day aggregated app details for one uploaded stream.
+
     .OUTPUTS
         Object
         Returns the selected security settings payload.
     #>
-    [CmdletBinding()]
+    [CmdletBinding(PositionalBinding = $false)]
     param (
-        [Parameter(Mandatory)]
-        [ValidateSet('ActivityBasedTimeout', 'BaselineSecurityMode', 'BingDataCollection', 'CloudAppDiscoveryUploadedStreams', 'CustomerLockbox', 'DataAccess', 'GuestUserPolicy', 'HelpAndSupportQueryCollection', 'IdleSessionTimeout', 'MicrosoftGraphDataConnectApplications', 'MultiFactorAuth', 'NamePronunciation', 'O365GuestUser', 'PasswordExpirationPolicy', 'PasswordPolicy', 'PrivacyPolicy', 'PrivacyProfile', 'PrivilegedAccess', 'Pronouns', 'SecurityDefaults', 'SecuritySettings', 'SecuritySettingsOptIn', 'SecuritySettingsStatus', 'SelfServicePasswordReset', 'Sharing', 'TenantLockbox')]
+        [Parameter(Mandatory, Position = 0)]
+        [ValidateSet('ActivityBasedTimeout', 'BaselineSecurityMode', 'BingDataCollection', 'CloudAppDiscoveryAggregatedAppsDetails', 'CloudAppDiscoveryUploadedStreams', 'CustomerLockbox', 'DataAccess', 'GuestUserPolicy', 'HelpAndSupportQueryCollection', 'IdleSessionTimeout', 'MicrosoftGraphDataConnectApplications', 'MultiFactorAuth', 'NamePronunciation', 'O365GuestUser', 'PasswordExpirationPolicy', 'PasswordPolicy', 'PrivacyPolicy', 'PrivacyProfile', 'PrivilegedAccess', 'Pronouns', 'SecurityDefaults', 'SecuritySettings', 'SecuritySettingsOptIn', 'SecuritySettingsStatus', 'SelfServicePasswordReset', 'Sharing', 'TenantLockbox')]
         [string]$Name,
 
         [Parameter()]
@@ -48,7 +61,15 @@
         [switch]$Raw,
 
         [Parameter()]
-        [switch]$RawJson
+        [switch]$RawJson,
+
+        [ValidateNotNullOrWhiteSpace()]
+        [ValidateScript({ $_ -eq $_.Trim() -and $_ -notin '.', '..' -and $_ -notmatch '[/\\%?#\p{Cc}]' })]
+        [string]$StreamId,
+
+        [ValidateNotNullOrWhiteSpace()]
+        [ValidatePattern('\A[^\p{Cc}]+\z')]
+        [string]$Filter
     )
 
     process {
@@ -66,6 +87,14 @@
             }
 
             return $InputObject
+        }
+
+        $isAggregatedApps = $Name -eq 'CloudAppDiscoveryAggregatedAppsDetails'
+        if ($isAggregatedApps -and -not $StreamId) {
+            throw 'StreamId is required for CloudAppDiscoveryAggregatedAppsDetails.'
+        }
+        if (-not $isAggregatedApps -and ($StreamId -or $Filter)) {
+            throw 'StreamId and Filter are supported only for CloudAppDiscoveryAggregatedAppsDetails.'
         }
 
         if ($Name -in @('NamePronunciation', 'Pronouns')) {
@@ -86,6 +115,9 @@
             'ActivityBasedTimeout' { '/admin/api/settings/security/activitybasedtimeout' }
             'BaselineSecurityMode' { '/admin/api/identitysecurity/securitydefaults' }
             'BingDataCollection' { '/admin/api/settings/security/bingdatacollection' }
+            'CloudAppDiscoveryAggregatedAppsDetails' {
+                "/fd/MsGraph/beta/security/dataDiscovery/cloudAppDiscovery/uploadedStreams/{0}/microsoft.graph.security.aggregatedAppsDetails(period=duration'P90D')" -f [uri]::EscapeDataString($StreamId)
+            }
             'CloudAppDiscoveryUploadedStreams' { '/fd/MsGraph/beta/security/dataDiscovery/cloudAppDiscovery/uploadedStreams' }
             'CustomerLockbox' { '/admin/api/Settings/security/tenantLockbox' }
             'DataAccess' { '/admin/api/settings/security/dataaccess' }
@@ -110,9 +142,25 @@
         }
 
         $isUploadedStreams = $Name -eq 'CloudAppDiscoveryUploadedStreams'
-        $sectionName = if ($isUploadedStreams) { 'CloudAppDiscoveryUploadedStreams' } else { $Name }
-        $result = Get-M365AdminPortalData -Path $path -Method Get -CacheKey "M365AdminSecuritySetting:$sectionName" -Force:$Force
-        if ($isUploadedStreams) {
+        $sectionName = if ($isUploadedStreams) {
+            'CloudAppDiscoveryUploadedStreams'
+        }
+        elseif ($isAggregatedApps) {
+            'CloudAppDiscoveryAggregatedAppsDetails'
+        }
+        else {
+            $Name
+        }
+        $cacheKey = "M365AdminSecuritySetting:$sectionName"
+        if ($isAggregatedApps) {
+            if ($Filter) {
+                $path += '?$filter={0}' -f [uri]::EscapeDataString($Filter)
+            }
+            $pathBytes = [Text.Encoding]::UTF8.GetBytes($path)
+            $cacheKey += ':' + [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($pathBytes))
+        }
+        $result = Get-M365AdminPortalData -Path $path -Method Get -CacheKey $cacheKey -Force:$Force
+        if ($isUploadedStreams -or $isAggregatedApps) {
             if ($Raw -or $RawJson -or $null -eq $result) {
                 return Resolve-M365AdminOutput -RawValue $result -Raw:$Raw -RawJson:$RawJson
             }
