@@ -102,7 +102,7 @@ function Get-M365AdminUserSetting {
     if ($Name -cne 'CurrentUser' -or -not $Raw) { throw 'unexpected user setting' }
     # The actual M365 module republishes metadata during normal refresh.
     $script:m365PortalConnection = @{TenantId=$script:m365PortalConnection.TenantId}
-    @{ UserInfo=@{ObjectId='fixture-admin';UserPrincipalName='admin@example.test';DisplayName=("A𠮷B`n" + ("x" * 194) + "𠮷");Raw='fixture-secret'} }
+    @{ UserInfo=@{ObjectId='fixture-admin';UserPrincipalName='admin@example.test';DisplayName=("A`u{20bb7}B`n" + ("x" * 194) + "`u{20bb7}");Raw='fixture-secret'} }
 }
 function Get-M365AdminReportSetting {
     [CmdletBinding()]

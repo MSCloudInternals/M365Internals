@@ -25,7 +25,9 @@
 
     .PARAMETER PassThru
         Returns a freshly retrieved connector record after a successful update or when the
-        requested state already matches. A pending change under -WhatIf skips this read.
+        requested state already matches. If the original connection cannot be verified,
+        returns the confirmed write response, or nothing for an unchanged connector.
+        A pending change under -WhatIf skips this read.
 
     .PARAMETER WhatIf
         Shows what would happen if the cmdlet runs without submitting the update.
@@ -220,26 +222,22 @@
             return $gallery.ToJsonString()
         }
 
-        function Get-RefreshedConnectorRecord {
-            param(
-                [Parameter(Mandatory)]
-                [string]$TargetConnectionId
-            )
-
-            $connectionsResult = Get-M365AdminCopilotConnector -Name Connections -Force
-            return Resolve-TargetConnector -ConnectionsPayload $connectionsResult -LookupValue $TargetConnectionId -LookupMode ById
-        }
-
         if ($Force) {
             Write-Verbose 'Force is accepted for compatibility. Connector preflight reads always bypass the local cache.'
         }
-        $connectionGeneration = $script:m365PortalConnectionGeneration
+        # Keep the generation check for preflight even if the tenant has not been resolved.
+        $expectedConnection = if ($script:m365PortalConnection.TenantId) {
+            Get-M365AdminSettingsWriteContext
+        }
+        else {
+            @{ Generation = $script:m365PortalConnectionGeneration }
+        }
         $connectionsPayload = Get-M365AdminCopilotConnector -Name Connections -Force -Raw -ErrorAction Stop
-        Assert-M365PortalConnectionGeneration -Generation $connectionGeneration
+        Assert-M365PortalConnectionGeneration @expectedConnection
         $lookupValue = if ($PSCmdlet.ParameterSetName -eq 'ById') { $ConnectionId } else { $ConnectionName }
         $targetConnector = Resolve-TargetConnector -ConnectionsPayload $connectionsPayload -LookupValue $lookupValue -LookupMode $PSCmdlet.ParameterSetName
         $gallerySettings = Get-M365AdminCopilotConnector -Name GallerySettings -Force -Raw -ErrorAction Stop
-        Assert-M365PortalConnectionGeneration -Generation $connectionGeneration
+        Assert-M365PortalConnectionGeneration @expectedConnection
         try {
             $updatedPayloadJson = Get-UpdatedConnectorGallerySettingsPayload -SettingsRecord $gallerySettings -TargetConnectionId $targetConnector.connectionId -DesiredEnabledState $Enabled
         }
@@ -247,35 +245,40 @@
             # JsonNode materializes case-insensitive property dictionaries on first access.
             throw 'The Copilot connector gallery contains invalid or ambiguous JSON properties.'
         }
-        if ($null -eq $updatedPayloadJson) {
-            if ($PassThru) {
-                return Get-RefreshedConnectorRecord -TargetConnectionId $targetConnector.connectionId
+        $result = $null
+        if ($null -ne $updatedPayloadJson) {
+            $action = if ($Enabled) { 'Enable' } else { 'Disable' }
+            $targetLabel = '{0} ({1})' -f ([string]$targetConnector.connectionName), $targetConnector.connectionId
+            if (-not $PSCmdlet.ShouldProcess($targetLabel, "$action Copilot connector visibility")) {
+                return
             }
 
-            return
-        }
-
-        $path = "/fd/ssms/api/v1.0/'MSS'/Collection('VT')/Settings"
-        $writeBody = [ordered]@{
-            LogicalId = 'ALL'
-            Path      = ':'
-            Payload   = $updatedPayloadJson
-        }
-
-        $action = if ($Enabled) { 'Enable' } else { 'Disable' }
-        $targetLabel = '{0} ({1})' -f ([string]$targetConnector.connectionName), $targetConnector.connectionId
-        if ($PSCmdlet.ShouldProcess($targetLabel, "$action Copilot connector visibility")) {
-            Assert-M365PortalConnectionGeneration -Generation $connectionGeneration
-            $result = Invoke-M365AdminRestMethod -Path $path -Method Post -Body $writeBody -ErrorAction Stop
-            Clear-M365Cache -TenantId (Get-M365PortalTenantId)
-
-            if ($PassThru) {
-                return Get-RefreshedConnectorRecord -TargetConnectionId $targetConnector.connectionId
+            Assert-M365PortalConnectionGeneration @expectedConnection
+            if (-not $expectedConnection.TenantId) {
+                throw 'The Copilot connector preflight could not verify the original tenant. Run Connect-M365Portal first.'
             }
+            $path = "/fd/ssms/api/v1.0/'MSS'/Collection('VT')/Settings"
+            $writeBody = [ordered]@{
+                LogicalId = 'ALL'
+                Path      = ':'
+                Payload   = $updatedPayloadJson
+            }
+            $result = Invoke-M365AdminRestMethod -Path $path -Method Post -Body $writeBody -ExpectedConnection $expectedConnection -ErrorAction Stop
+            Clear-M365Cache -TenantId $expectedConnection.TenantId
+        }
 
+        if ($PassThru -and $expectedConnection.TenantId) {
+            $readPaths = @(
+                '/fd/mssearchconnectors/v1.0/admin/connections/v2?filterActive=false&useCachedRead=true&includeFederatedConnections=true'
+                "/fd/ssms/api/v1.0/'MSS'/Collection('VT')/Settings(Path='',LogicalId='all')"
+            )
+            Invoke-M365AdminSettingsReadback -ExpectedConnection $expectedConnection -RequestPath $readPaths -WriteResult $result -Readback {
+                $connectionsResult = Get-M365AdminCopilotConnector -Name Connections -Force
+                Resolve-TargetConnector -ConnectionsPayload $connectionsResult -LookupValue $targetConnector.connectionId -LookupMode ById
+            }
+        }
+        elseif ($null -ne $result) {
             return $result
         }
     }
 }
-
-

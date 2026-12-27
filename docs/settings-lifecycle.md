@@ -37,7 +37,7 @@ Visibility depends on whether the selected ID occurs in External's ExcludedConte
 
 Disabling appends `{"Id":"LSEGMCP01","Name":""}` for the example connector. Enabling removes only the selected exclusion. Removing the last exclusion drops External only when it has no content sources or extra fields. The JSON edit preserves unrelated values and array order.
 
-A pending change prompts for the connector name and ID. POST to `/fd/ssms/api/v1.0/'MSS'/Collection('VT')/Settings` with `LogicalId` set to `ALL`, `Path` set to `:` and `Payload` containing the updated gallery as a JSON string. After tenant invalidation, return the REST result or the forced connector readback with `-PassThru`. A mocked HTTP 302 throws an unconfirmed-write error before tenant invalidation or readback. Forced reads bypass local cache but cannot prevent concurrent edits between preflight and POST.
+A pending change prompts for the connector name and ID. POST to `/fd/ssms/api/v1.0/'MSS'/Collection('VT')/Settings` with `LogicalId` set to `ALL`, `Path` set to `:` and `Payload` containing the updated gallery as a JSON string. After a successful write, clear the original tenant’s cache and return the REST result or the forced connector readback with `-PassThru`. If the original connection cannot be verified for both read paths, skip readback and return the confirmed write response, or nothing for an unchanged connector. A mocked HTTP 302 throws an unconfirmed-write error before tenant invalidation or readback. Forced reads bypass local cache but cannot prevent concurrent edits between preflight and POST.
 
 ## [UserOwnedAppSetting](../tests/functions/Set-M365AdminUserOwnedAppSetting.Tests.ps1)
 

@@ -200,8 +200,9 @@ Describe 'Settings write baseline transport' {
         }
         Mock -ModuleName M365Internals Invoke-WebRequest { $script:baselineResponse }
 
+        $expected = if ($ContentType -eq 'text/html') { '*admin HTML shell*' } else { '*current settings payload*' }
         { Set-M365AdminAppSetting -Name Bookings -Settings @{ Enabled = $true } -WhatIf -ErrorAction SilentlyContinue } |
-            Should -Throw '*current settings payload*'
+            Should -Throw $expected
 
         Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 0 -Exactly
         Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 0 -Exactly
