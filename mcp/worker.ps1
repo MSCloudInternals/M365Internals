@@ -14,7 +14,7 @@ $allowedReads = if ($service -ceq 'purview') {
 }
 elseif ($service -ceq 'm365') {
     @('domains', 'current_user', 'directory_count', 'enhanced_restore_status',
-        'service_health', 'message_center_summary', 'backup_service_status')
+        'directory_sync_status', 'service_health', 'message_center_summary', 'backup_service_status')
 }
 else { exit 1 }
 
@@ -198,8 +198,10 @@ function Assert-PortalObject($Value, [string[]]$Required) {
     }
 }
 
-function Assert-StatusText($Value, [int]$Limit) {
-    if ($Value -isnot [string] -or $Value.Length -gt $Limit -or [string]::IsNullOrWhiteSpace($Value)) {
+function Assert-StatusText($Value, [int]$Limit, [switch]$AllowBlank) {
+    # JavaScript also treats U+FEFF as whitespace in the nonblank check.
+    if ($Value -isnot [string] -or $Value.Length -gt $Limit -or $Value -match '\p{Cc}' -or
+        (-not $AllowBlank -and $Value -notmatch '[^\s\uFEFF]')) {
         throw 'response_invalid'
     }
 }
@@ -360,6 +362,19 @@ function Invoke-PortalRead([string]$Operation, $Arguments) {
             else { throw 'invalid_request' }
             @{ resource = $resource; count = Get-DirectoryCount $report $resource }
         }
+        'directory_sync_status' {
+            if ($Arguments.psbase.Count -ne 0) { throw 'invalid_request' }
+            $sync = Get-M365AdminTenantSetting -Name DirectorySyncManagement -Force -Raw
+            $flags = @('IsDirSyncEnabled', 'IsSyncNormal', 'IsPasswordSyncEnabled', 'IsPasswordSyncNormal', 'IsDirSyncObjectErrors')
+            Assert-PortalObject $sync $flags
+            $status = @{}
+            foreach ($name in $flags) {
+                $value = $sync.$name
+                if ($value -isnot [bool]) { throw 'response_invalid' }
+                $status['i' + $name.Substring(1)] = $value
+            }
+            $status
+        }
         'service_health' {
             if ($Arguments.psbase.Count -ne 0) { throw 'invalid_request' }
             $health = Get-M365AdminHealth -Name ServiceHealthActiveCM -Force -Raw
@@ -388,9 +403,7 @@ function Invoke-PortalRead([string]$Operation, $Arguments) {
             Assert-PortalObject $state @('status', 'disableReason')
             Assert-StatusText $state.status 100
             $reason = $state.disableReason
-            if ($null -ne $reason -and ($reason -isnot [string] -or $reason.Length -gt 200)) {
-                throw 'response_invalid'
-            }
+            if ($null -ne $reason) { Assert-StatusText $reason 200 -AllowBlank }
             @{ status = $state.status; disableReason = $reason }
         }
         'enhanced_restore_status' {

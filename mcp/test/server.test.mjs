@@ -41,12 +41,12 @@ async function start(t, env = {}) {
 
 const call = (client, name, args = {}) => client.callTool({ name, arguments: args });
 const verified = { connected: true, accountVerification: 'Verified', resourceTenantVerification: 'Verified' };
-const summaryReads = ['service_health', 'message_center_summary', 'backup_service_status'];
+const summaryReads = ['directory_sync_status', 'service_health', 'message_center_summary', 'backup_service_status'];
 
 test('lists schemas without importing modules or starting sign-in', async (t) => {
   const client = await start(t, { MSCI_M365_MODULE: '/unavailable/module.psd1' });
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 10);
+  assert.equal(tools.length, 11);
   assert.ok(tools.every(({ name }) => name.startsWith('m365_')));
   const directory = tools.find(({ name }) => name === 'm365_directory_count');
   const restore = tools.find(({ name }) => name === 'm365_enhanced_restore_status');
@@ -65,11 +65,21 @@ test('lists schemas without importing modules or starting sign-in', async (t) =>
   assert.deepEqual(restore.inputSchema.properties, {});
   assert.deepEqual(restore.outputSchema.required, ['siteOffboardingCount', 'driveOffboardingCount', 'mailboxOffboardingCount']);
   const safeCount = { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER };
+  const noControls = { type: 'string', pattern: '^[^\\u0000-\\u001f\\u007f-\\u009f]*$' };
+  const statusText = (maxLength) => ({
+    type: 'string', maxLength, allOf: [noControls, { type: 'string', pattern: '\\S' }],
+  });
   const shapes = [
-    { statusText: { type: 'string', maxLength: 500, pattern: '\\S' }, serviceCount: safeCount },
+    {
+      isDirSyncEnabled: { type: 'boolean' },
+      isSyncNormal: { type: 'boolean' },
+      isPasswordSyncEnabled: { type: 'boolean' },
+      isPasswordSyncNormal: { type: 'boolean' },
+      isDirSyncObjectErrors: { type: 'boolean' },
+    },
+    { statusText: statusText(500), serviceCount: safeCount },
     { unreadMessageCount: safeCount },
-    { status: { type: 'string', maxLength: 100, pattern: '\\S' },
-      disableReason: { anyOf: [{ type: 'string', maxLength: 200 }, { type: 'null' }] } },
+    { status: statusText(100), disableReason: { anyOf: [{ ...noControls, maxLength: 200 }, { type: 'null' }] } },
   ];
   for (const [index, tool] of summaries.entries()) {
     assert.deepEqual(tool.inputSchema.properties, {});
@@ -156,30 +166,64 @@ async function rejectsMalformed(read, cases) {
   }
 }
 
+async function checkSummary(read, expected) {
+  const result = await read();
+  assert.ok(!result.isError);
+  assert.deepEqual(result.structuredContent, expected);
+  assert.deepEqual(result.content, [{ type: 'text', text: JSON.stringify(result.structuredContent) }]);
+  assert.doesNotMatch(JSON.stringify(result), /fixture.secret|canary/);
+}
+
+test('M365 directory sync exposes only Boolean flags and withholds results on drift over stdio', async (t) => {
+  const client = await start(t, { MSCI_M365_MODULE: fixture });
+  const sync = () => call(client, 'm365_directory_sync_status');
+  assert.equal(JSON.parse((await sync()).content[0].text).code, 'not_connected');
+  assert.deepEqual((await call(client, 'm365_connect')).structuredContent, verified);
+  await checkSummary(sync, {
+    isDirSyncEnabled: true, isSyncNormal: false, isPasswordSyncEnabled: true,
+    isPasswordSyncNormal: false, isDirSyncObjectErrors: true,
+  });
+  await checkSummary(sync, {
+    isDirSyncEnabled: false, isSyncNormal: false, isPasswordSyncEnabled: false,
+    isPasswordSyncNormal: false, isDirSyncObjectErrors: false,
+  });
+  await rejectsMalformed(sync, [
+    'null envelope', 'singleton array envelope', 'multiple results', 'missing flag', 'wrong case',
+    'null flag', 'string flag', 'numeric flag', 'singleton array flag', 'multiple flag values', 'object flag',
+  ]);
+  const failure = await sync();
+  assert.equal(failure.isError, true);
+  assert.equal(failure.structuredContent, undefined);
+  assert.equal(JSON.parse(failure.content[0].text).code, 'request_failed');
+  assert.doesNotMatch(JSON.stringify(failure), /fixture.secret|canary/);
+  const drift = await sync();
+  assert.equal(drift.isError, true);
+  assert.equal(drift.structuredContent, undefined);
+  assert.equal(JSON.parse(drift.content[0].text).code, 'identity_unverified');
+  assert.doesNotMatch(JSON.stringify(drift), /fixture.secret|canary|isDirSyncEnabled/);
+  assert.equal((await call(client, 'm365_status')).structuredContent.connected, false);
+  assert.equal(JSON.parse((await sync()).content[0].text).code, 'not_connected');
+});
+
 test('M365 summaries expose only validated fields over stdio', async (t) => {
   const client = await start(t, { MSCI_M365_MODULE: fixture });
   assert.deepEqual((await call(client, 'm365_connect')).structuredContent, verified);
   const health = () => call(client, 'm365_service_health');
   const messages = () => call(client, 'm365_message_center_summary');
   const backup = () => call(client, 'm365_backup_service_status');
-  async function check(read, expected) {
-    const result = await read();
-    assert.ok(!result.isError);
-    assert.deepEqual(result.structuredContent, expected);
-    assert.deepEqual(result.content, [{ type: 'text', text: JSON.stringify(result.structuredContent) }]);
-    assert.doesNotMatch(JSON.stringify(result), /fixture.secret|canary/);
-  }
 
-  await check(health, { statusText: 'Service healthy', serviceCount: 31 });
-  await check(health, { statusText: 'x'.repeat(500), serviceCount: 0 });
-  await check(health, { statusText: 'Service healthy', serviceCount: 1 });
+  await checkSummary(health, { statusText: 'Service healthy', serviceCount: 31 });
+  await checkSummary(health, { statusText: 'x'.repeat(500), serviceCount: 0 });
+  await checkSummary(health, { statusText: 'Service healthy', serviceCount: 1 });
   await rejectsMalformed(health, [
     'null envelope', 'array envelope', 'missing text', 'null text', 'blank text', 'long text', 'array text',
     'numeric text', 'missing services', 'null services', 'object services', 'string services',
+    'embedded newline', 'C1 control in text', 'BOM-only text',
   ]);
+  await checkSummary(health, { statusText: '正常 👩‍💻', serviceCount: 31 });
 
   for (const unreadMessageCount of [4294967296, 0, Number.MAX_SAFE_INTEGER]) {
-    await check(messages, { unreadMessageCount });
+    await checkSummary(messages, { unreadMessageCount });
   }
   await rejectsMalformed(messages, [
     'null envelope', 'array envelope', 'missing count', 'null count', 'negative Int64', 'unsafe integer',
@@ -193,16 +237,18 @@ test('M365 summaries expose only validated fields over stdio', async (t) => {
   });
   assert.doesNotMatch(JSON.stringify(failure), /fixture.secret|canary/);
 
-  await check(backup, { status: 'disabled', disableReason: 'Policy' });
-  await check(backup, { status: 'enabled', disableReason: null });
-  await check(backup, { status: 'x'.repeat(100), disableReason: 'y'.repeat(200) });
-  await check(backup, { status: 'disabled', disableReason: '' });
+  await checkSummary(backup, { status: 'disabled', disableReason: 'Policy' });
+  await checkSummary(backup, { status: 'enabled', disableReason: null });
+  await checkSummary(backup, { status: 'x'.repeat(100), disableReason: 'y'.repeat(200) });
+  await checkSummary(backup, { status: 'disabled', disableReason: '' });
   await rejectsMalformed(backup, [
     'null wrapper', 'array wrapper', 'missing serviceStatus', 'null serviceStatus', 'array serviceStatus',
     'missing status', 'null status', 'blank status', 'long status', 'array status', 'boolean status',
     'missing reason', 'long reason', 'array reason', 'numeric reason', 'object reason',
     'missing RawData', 'null RawData', 'array RawData',
+    'NUL in status', 'C1 control in status', 'tab in reason', 'DEL in reason', 'C1 control in reason',
   ]);
+  await checkSummary(backup, { status: 'Désactivé', disableReason: '策略 🔒' });
   const drift = await backup();
   assert.equal(JSON.parse(drift.content[0].text).code, 'identity_unverified');
   assert.equal(drift.structuredContent, undefined);
@@ -271,7 +317,7 @@ test('isolates services, opaque cursors, failed reconnects and session drift ove
     MSCI_PURVIEW_MODULE: fixture, MSCI_PURVIEW_PROFILE: fail,
   });
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 16);
+  assert.equal(tools.length, 17);
   assert.ok(tools.find(({ name }) => name === 'purview_audit_history').inputSchema.properties.cursor);
   assert.equal((await call(client, 'm365_connect', { key: 'client-supplied' })).isError, true);
   assert.deepEqual((await call(client, 'm365_connect')).structuredContent, verified);

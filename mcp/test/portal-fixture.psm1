@@ -134,6 +134,41 @@ function Get-M365AdminReportSetting {
         15 { return [pscustomobject]@{ Value=7; RawData='9223372036854775808' } }
     }
 }
+function Get-M365AdminTenantSetting {
+    [CmdletBinding()]
+    [OutputType([pscustomobject], [object[]])]
+    param([string]$Name,[switch]$Force,[switch]$Raw)
+    if ($Name -cne 'DirectorySyncManagement' -or -not $Force -or -not $Raw -or $PSBoundParameters.Count -ne 3) {
+        throw 'unexpected directory sync query'
+    }
+    $sync = [pscustomobject]@{
+        IsDirSyncEnabled=$true; IsSyncNormal=$false
+        IsPasswordSyncEnabled=$true; IsPasswordSyncNormal=$false; IsDirSyncObjectErrors=$true
+        MachineName='fixture-machine-canary'; AccountName='fixture-account-canary'
+        SupportLink='https://fixture.invalid/canary'; Details=@{ id='fixture-secret' }
+    }
+    $script:fixtureSyncReads++
+    switch ($script:fixtureSyncReads) {
+        2 { $sync.IsDirSyncEnabled=$false; $sync.IsPasswordSyncEnabled=$false; $sync.IsDirSyncObjectErrors=$false }
+        3 { return $null }
+        4 { return ,@($sync) }
+        5 { return $sync, $sync }
+        6 { $sync.PSObject.Properties.Remove('IsSyncNormal') }
+        7 {
+            $sync.PSObject.Properties.Remove('IsDirSyncEnabled')
+            $sync | Add-Member -NotePropertyName isDirSyncEnabled -NotePropertyValue $true
+        }
+        8 { $sync.IsDirSyncEnabled=$null }
+        9 { $sync.IsSyncNormal='false' }
+        10 { $sync.IsPasswordSyncEnabled=1 }
+        11 { $sync.IsPasswordSyncNormal=@($false) }
+        12 { $sync.IsDirSyncObjectErrors=@($true, $false) }
+        13 { $sync.IsDirSyncObjectErrors=[pscustomobject]@{ Value=$true } }
+        14 { throw 'fixture sync error canary' }
+        15 { $script:m365PortalSession = New-FixtureSession m365 }
+    }
+    $sync
+}
 function Get-M365AdminHealth {
     [CmdletBinding()]
     [OutputType([pscustomobject], [object[]])]
@@ -158,6 +193,10 @@ function Get-M365AdminHealth {
             13 { $health.ServiceStatus=$null }
             14 { $health.ServiceStatus=$service }
             15 { $health.ServiceStatus='fixture-secret' }
+            16 { $health.StatusText="healthy`nfixture-secret" }
+            17 { $health.StatusText="healthy`u{0085}" }
+            18 { $health.StatusText="`u{FEFF}" }
+            19 { $health.StatusText="`u{6b63}`u{5e38} `u{1f469}`u{200d}`u{1f4bb}" }
         }
         return $health
     }
@@ -215,7 +254,13 @@ function Get-M365AdminMicrosoft365BackupSetting {
         21 { return $backup }
         22 { $report.RawData=$null }
         23 { $report.RawData=@($backup) }
-        24 { $script:m365PortalSession = New-FixtureSession m365 }
+        24 { $state.status="dis`0abled" }
+        25 { $state.status="disabled`u{009f}" }
+        26 { $state.disableReason="Policy`tcanary" }
+        27 { $state.disableReason="Policy`u{007f}" }
+        28 { $state.disableReason="Policy`u{0080}" }
+        29 { $state.status="D`u{e9}sactiv`u{e9}"; $state.disableReason="`u{7b56}`u{7565} `u{1f512}" }
+        30 { $script:m365PortalSession = New-FixtureSession m365 }
     }
     $report
 }
