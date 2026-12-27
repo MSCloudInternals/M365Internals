@@ -118,7 +118,9 @@
         function Get-UserSettingView {
             param (
                 [Parameter(Mandatory)]
-                [string]$RequestedName
+                [string]$RequestedName,
+
+                $CurrentUser
             )
 
             $cacheKey = switch ($RequestedName) {
@@ -158,14 +160,16 @@
                 }
                 'Roles' {
                     $path = '/admin/api/users/getuserroles'
-                    $currentUser = Get-M365AdminUserSetting -Name CurrentUser -Force:$forceRequested -Raw
+                    if ($null -eq $CurrentUser) {
+                        $CurrentUser = Get-M365AdminUserSetting -Name CurrentUser -Force:$forceRequested -Raw
+                    }
                     $principalId = $null
-                    if ($null -ne $currentUser) {
-                        if ($currentUser.PSObject.Properties.Match('UserInfo').Count -gt 0 -and $null -ne $currentUser.UserInfo) {
-                            $principalId = $currentUser.UserInfo.ObjectId
+                    if ($null -ne $CurrentUser) {
+                        if ($CurrentUser.PSObject.Properties.Match('UserInfo').Count -gt 0 -and $null -ne $CurrentUser.UserInfo) {
+                            $principalId = $CurrentUser.UserInfo.ObjectId
                         }
-                        elseif ($currentUser.PSObject.Properties.Match('ObjectId').Count -gt 0) {
-                            $principalId = $currentUser.ObjectId
+                        elseif ($CurrentUser.PSObject.Properties.Match('ObjectId').Count -gt 0) {
+                            $principalId = $CurrentUser.ObjectId
                         }
                     }
 
@@ -237,8 +241,12 @@
             $rawResults = [ordered]@{}
             $defaultResults = [ordered]@{}
 
+            $generation = $script:m365PortalConnectionGeneration
             foreach ($itemName in $allNames) {
-                $view = Get-UserSettingView -RequestedName $itemName
+                $view = Get-UserSettingView -RequestedName $itemName -CurrentUser $rawResults['CurrentUser']
+                if ($generation -ne $script:m365PortalConnectionGeneration) {
+                    throw 'The portal connection changed while reading user settings. Run the command again.'
+                }
                 $rawResults[$itemName] = $view.Raw
                 $defaultResults[$itemName] = $view.Default
             }
