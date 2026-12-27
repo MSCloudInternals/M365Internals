@@ -99,3 +99,7 @@ For Purview, set `MSCI_LIVE_REQUIRE_AUDIT_CONTINUATION=1` in a lab with enough e
 Directory counts, directory sync status, tenant flags, restore, service health, Message Center and backup status have offline coverage using synthetic portal responses over stdio. The lab run below did not exercise these reads.
 
 The Linux stdio smoke run used M365 software-passkey authentication and the established Purview Edge profile. Both providers verified the account and tenant on the sessions used for their reads. M365 returned its current principal and three domains. Purview returned five device counters, two eDiscovery cases and two distinct audit job IDs across a live continuation. The smoke output recorded counts and verdicts only. Windows SSO and cold browser sign-in remain unqualified for the MCP.
+
+### Timing a live smoke run
+
+Set `MSCI_LIVE_TIMINGS=1` before running `npm run test:live` to log each phase and its elapsed milliseconds to standard error. The timing records include no response data. A completed call can still return a tool error. Use the error records and exit status to evaluate the run. A lost identity ends access to the session. Start a new verified connection before another run.

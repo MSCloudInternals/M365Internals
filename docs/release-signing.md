@@ -107,3 +107,24 @@ On Linux with a custom `XDG_DATA_HOME`, the local feed rehearsal installed under
 `$XDG_DATA_HOME/powershell/Modules`. If import by name fails, check
 `$env:PSModulePath` and the installed location. Import the trusted installed
 manifest by full path, including its version directory, before reinstalling.
+
+### Rehearse the package locally
+
+Run this from a clean checkout in a disposable PowerShell 7.6 or later profile.
+The staging command uses committed files and requires a new destination.
+
+```powershell
+$stage = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
+$commit = git rev-parse HEAD
+./build/Stage-M365Release.ps1 -Commit $commit -Destination $stage
+./build/Stage-M365Release.ps1 -Commit $commit -Destination $stage -VerifyOnly
+./build/Test-M365LocalPackage.ps1 -ModulePath (Join-Path $stage 'M365Internals')
+```
+
+The rehearsal registers a temporary local file feed, packages the module there,
+saves the exact version to an isolated directory and compares every staged file
+by hash. A fresh process checks the exports, full command catalog and help.
+The script removes its feed and saved copy. The staged directory remains for inspection.
+No Gallery key is needed. Use the signed artifact from protected main for release.
+The older version-build script copies the source module alone and omits the
+staged registry.
