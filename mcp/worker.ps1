@@ -13,7 +13,8 @@ $allowedReads = if ($service -ceq 'purview') {
     @('device_health', 'audit_history', 'ediscovery_cases')
 }
 elseif ($service -ceq 'm365') {
-    @('domains', 'current_user', 'directory_count', 'enhanced_restore_status')
+    @('domains', 'current_user', 'directory_count', 'enhanced_restore_status',
+        'service_health', 'message_center_summary', 'backup_service_status')
 }
 else { exit 1 }
 
@@ -187,6 +188,22 @@ function Get-DirectoryCount($Report, [string]$Resource) {
     return $value
 }
 
+function Assert-PortalObject($Value, [string[]]$Required) {
+    # Check the envelope before member access can project fields across an array.
+    if ($null -eq $Value -or $Value.GetType() -ne [System.Management.Automation.PSCustomObject]) {
+        throw 'response_invalid'
+    }
+    foreach ($name in $Required) {
+        if ($Value.PSObject.Properties[$name].Name -cne $name) { throw 'response_invalid' }
+    }
+}
+
+function Assert-StatusText($Value, [int]$Limit) {
+    if ($Value -isnot [string] -or $Value.Length -gt $Limit -or [string]::IsNullOrWhiteSpace($Value)) {
+        throw 'response_invalid'
+    }
+}
+
 function Get-Limit($Arguments, [int]$Maximum) {
     if (-not $Arguments.Contains('limit')) { return $Maximum }
     $value = $Arguments.limit
@@ -342,6 +359,39 @@ function Invoke-PortalRead([string]$Operation, $Arguments) {
             }
             else { throw 'invalid_request' }
             @{ resource = $resource; count = Get-DirectoryCount $report $resource }
+        }
+        'service_health' {
+            if ($Arguments.psbase.Count -ne 0) { throw 'invalid_request' }
+            $health = Get-M365AdminHealth -Name ServiceHealthActiveCM -Force -Raw
+            Assert-PortalObject $health @('StatusText', 'ServiceStatus')
+            Assert-StatusText $health.StatusText 500
+            if ($health.ServiceStatus -isnot [array]) { throw 'response_invalid' }
+            @{ statusText = $health.StatusText; serviceCount = $health.ServiceStatus.Length }
+        }
+        'message_center_summary' {
+            if ($Arguments.psbase.Count -ne 0) { throw 'invalid_request' }
+            $summary = Get-M365AdminHealth -Name MessageCenterMessages -Top 1 -Force -Raw
+            Assert-PortalObject $summary @('UnreadMessageCount')
+            $unread = $summary.UnreadMessageCount
+            if (($unread -isnot [int] -and $unread -isnot [long]) -or $unread -lt 0 -or $unread -gt 9007199254740991L) {
+                throw 'response_invalid'
+            }
+            @{ unreadMessageCount = $unread }
+        }
+        'backup_service_status' {
+            if ($Arguments.psbase.Count -ne 0) { throw 'invalid_request' }
+            # The plain -Raw pipeline can unwrap a singleton array.
+            $backup = Get-M365AdminMicrosoft365BackupSetting -Name BackupRestoreSolution -Force
+            Assert-PortalObject $backup @('RawData')
+            Assert-PortalObject $backup.RawData @('serviceStatus')
+            $state = $backup.RawData.serviceStatus
+            Assert-PortalObject $state @('status', 'disableReason')
+            Assert-StatusText $state.status 100
+            $reason = $state.disableReason
+            if ($null -ne $reason -and ($reason -isnot [string] -or $reason.Length -gt 200)) {
+                throw 'response_invalid'
+            }
+            @{ status = $state.status; disableReason = $reason }
         }
         'enhanced_restore_status' {
             if ($Arguments.psbase.Count -ne 0) { throw 'invalid_request' }

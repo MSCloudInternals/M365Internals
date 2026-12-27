@@ -53,13 +53,19 @@ async function smoke() {
   try {
     await client.connect(transport);
     const { tools } = await client.listTools();
-    assert.ok(tools.every(({ name }) => name.startsWith('m365_')));
-    assert.ok(tools.some(({ name }) => name === 'm365_domains'));
+    assert.deepEqual(tools.map(({ name }) => name).sort(), [
+      'm365_backup_service_status', 'm365_connect', 'm365_current_user', 'm365_directory_count',
+      'm365_disconnect', 'm365_domains', 'm365_enhanced_restore_status', 'm365_message_center_summary',
+      'm365_service_health', 'm365_status',
+    ]);
     await check('m365_status', disconnected);
 
     installFixture();
     await check('m365_connect', { connected: true, accountVerification: 'Verified', resourceTenantVerification: 'Verified' });
     await check('m365_domains', { items: [{ name: 'example.test' }], truncated: false });
+    await check('m365_service_health', { statusText: 'Service healthy', serviceCount: 31 });
+    await check('m365_message_center_summary', { unreadMessageCount: 4294967296 });
+    await check('m365_backup_service_status', { status: 'disabled', disableReason: 'Policy' });
     await check('m365_disconnect', disconnected);
     await check('m365_status', disconnected);
   } finally {

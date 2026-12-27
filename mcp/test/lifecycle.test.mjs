@@ -68,6 +68,10 @@ test('listing and disconnected status start no workers for either provider', asy
     assert.ok(tools.some(({ name }) => name === product + '_connect'));
     assert.deepEqual((await call(product + '_status')).structuredContent, disconnected);
   }
+  for (const operation of ['service_health', 'message_center_summary', 'backup_service_status']) {
+    assert.ok(!tools.some(({ name }) => name === 'purview_' + operation));
+    assertError(await call('m365_' + operation), 'not_connected');
+  }
   assert.equal(workers.length, 0);
 });
 

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { z } from 'zod';
 
 const wantM365 = Boolean(process.env.MSCI_M365_AUTH && process.env.MSCI_M365_AUTH !== 'off');
 const wantPurview = Boolean(process.env.MSCI_PURVIEW_MODULE);
@@ -22,6 +23,12 @@ let phase = 'initialize';
 
 class ToolError extends Error {}
 
+const safeCodes = new Set([
+  'busy', 'cancelled', 'configuration_error', 'connection_failed', 'count_unavailable',
+  'cursor_expired', 'identity_unverified', 'invalid_request', 'not_connected', 'request_failed',
+  'response_invalid', 'timeout', 'worker_unavailable',
+]);
+
 async function call(name, args = {}) {
   phase = name === 'm365_directory_count' ? `${name}.${args.resource}` : name;
   const result = await client.callTool({ name, arguments: args }, undefined, { timeout: 165000 });
@@ -29,7 +36,7 @@ async function call(name, args = {}) {
     const code = (() => {
       try {
         const value = JSON.parse(result.content[0]?.text ?? '{}').code;
-        return typeof value === 'string' && /^[a-z_]{1,40}$/.test(value) ? value : 'tool_error';
+        return safeCodes.has(value) ? value : 'tool_error';
       } catch { return 'tool_error'; }
     })();
     throw new ToolError(code);
@@ -68,6 +75,34 @@ async function restoreCounts() {
   return counts;
 }
 
+const count = z.int().nonnegative();
+const nonblank = (max) => z.string().max(max).regex(/\S/);
+
+async function serviceCount() {
+  const result = await call('m365_service_health');
+  return z.strictObject({ statusText: nonblank(500), serviceCount: count }).parse(result).serviceCount;
+}
+
+async function unreadMessageCount() {
+  const result = await call('m365_message_center_summary');
+  return z.strictObject({ unreadMessageCount: count }).parse(result).unreadMessageCount;
+}
+
+async function backupServiceStatusCheck() {
+  const result = await call('m365_backup_service_status');
+  z.strictObject({ status: nonblank(100), disableReason: z.string().max(200).nullable() }).parse(result);
+  return 'passed';
+}
+
+async function checkRead(read) {
+  try {
+    return await read();
+  } catch (error) {
+    reportFailure(error);
+    return 'failed';
+  }
+}
+
 const verify = (status) => {
   assert.equal(status.connected, true);
   assert.equal(status.accountVerification, 'Verified');
@@ -89,12 +124,10 @@ try {
     for (const resource of ['users', 'devices', 'unlicensedUsers']) {
       receipt.m365.directoryCounts[resource] = await directoryCount(resource);
     }
-    try {
-      receipt.m365.restoreCounts = await restoreCounts();
-    } catch (error) {
-      receipt.m365.restoreCounts = 'failed';
-      reportFailure(error);
-    }
+    receipt.m365.restoreCounts = await checkRead(restoreCounts);
+    receipt.m365.serviceCount = await checkRead(serviceCount);
+    receipt.m365.unreadMessageCount = await checkRead(unreadMessageCount);
+    receipt.m365.backupServiceStatusCheck = await checkRead(backupServiceStatusCheck);
     verify(await call('m365_status'));
     const disconnected = { connected: false, accountVerification: 'Unknown', resourceTenantVerification: 'Unknown' };
     assert.deepEqual(await call('m365_disconnect'), disconnected);

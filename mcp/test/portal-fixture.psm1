@@ -134,6 +134,91 @@ function Get-M365AdminReportSetting {
         15 { return [pscustomobject]@{ Value=7; RawData='9223372036854775808' } }
     }
 }
+function Get-M365AdminHealth {
+    [CmdletBinding()]
+    [OutputType([pscustomobject], [object[]])]
+    param($Name,$Top,[switch]$Force,[switch]$Raw)
+    if (-not $Force -or -not $Raw) { throw 'expected fresh raw health data' }
+    if ($Name -ceq 'ServiceHealthActiveCM' -and -not $PSBoundParameters.ContainsKey('Top')) {
+        $service = [pscustomobject]@{ Incidents=@('fixture-secret') }
+        $health = [pscustomobject]@{ StatusText='Service healthy'; ServiceStatus=@($service) * 31 }
+        $script:fixtureHealthReads++
+        switch ($script:fixtureHealthReads) {
+            2 { $health.StatusText='x' * 500; $health.ServiceStatus=@() }
+            3 { $health.ServiceStatus=@($service) }
+            4 { return $null }
+            5 { return ,@($health) }
+            6 { return [pscustomobject]@{ ServiceStatus=@() } }
+            7 { $health.StatusText=$null }
+            8 { $health.StatusText=" `t" }
+            9 { $health.StatusText='x' * 501 }
+            10 { $health.StatusText=@('healthy') }
+            11 { $health.StatusText=1 }
+            12 { return [pscustomobject]@{ StatusText='healthy' } }
+            13 { $health.ServiceStatus=$null }
+            14 { $health.ServiceStatus=$service }
+            15 { $health.ServiceStatus='fixture-secret' }
+        }
+        return $health
+    }
+    if ($Name -cne 'MessageCenterMessages' -or $Top -isnot [int] -or $Top -ne 1) { throw 'unexpected health query' }
+    # The portal can ignore Top. No message content should reach the client.
+    $summary = [pscustomobject]@{ UnreadMessageCount=4294967296L; Messages=@([pscustomobject]@{ Body='fixture-secret' }) * 721 }
+    $script:fixtureMessageReads++
+    switch ($script:fixtureMessageReads) {
+        2 { $summary.UnreadMessageCount=0 }
+        3 { $summary.UnreadMessageCount=9007199254740991L }
+        4 { return $null }
+        5 { return ,@($summary) }
+        6 { return [pscustomobject]@{ Messages=@() } }
+        7 { $summary.UnreadMessageCount=$null }
+        8 { $summary.UnreadMessageCount=-1L }
+        9 { $summary.UnreadMessageCount=9007199254740992L }
+        10 { $summary.UnreadMessageCount=-1 }
+        11 { $summary.UnreadMessageCount=1.0 }
+        12 { $summary.UnreadMessageCount='1' }
+        13 { $summary.UnreadMessageCount=$true }
+        14 { $summary.UnreadMessageCount=@(1L) }
+        15 { throw 'fixture message error canary' }
+    }
+    $summary
+}
+function Get-M365AdminMicrosoft365BackupSetting {
+    [CmdletBinding()]
+    [OutputType([pscustomobject], [object[]])]
+    param($Name,[switch]$Force)
+    if ($Name -cne 'BackupRestoreSolution' -or -not $Force) { throw 'unexpected backup query' }
+    $state = [pscustomobject]@{ status='disabled'; disableReason='Policy'; lastModifiedBy=@{ id='fixture-secret' } }
+    $backup = [pscustomobject]@{ serviceStatus=$state; activeConsumer='fixture-secret' }
+    $report = [pscustomobject]@{ RawData=$backup; serviceStatus=$state }
+    $script:fixtureBackupReads++
+    switch ($script:fixtureBackupReads) {
+        2 { $state.status='enabled'; $state.disableReason=$null }
+        3 { $state.status='x' * 100; $state.disableReason='y' * 200 }
+        4 { $state.disableReason='' }
+        5 { return $null }
+        6 { return ,@($report) }
+        7 { $report.RawData=$state }
+        8 { $backup.serviceStatus=$null }
+        9 { $backup.serviceStatus=@($state) }
+        10 { $backup.serviceStatus=[pscustomobject]@{ disableReason=$null } }
+        11 { $state.status=$null }
+        12 { $state.status=' ' }
+        13 { $state.status='x' * 101 }
+        14 { $state.status=@('enabled') }
+        15 { $state.status=$false }
+        16 { $backup.serviceStatus=[pscustomobject]@{ status='enabled' } }
+        17 { $state.disableReason='y' * 201 }
+        18 { $state.disableReason=@('Policy') }
+        19 { $state.disableReason=0 }
+        20 { $state.disableReason=[pscustomobject]@{ id='fixture-secret' } }
+        21 { return $backup }
+        22 { $report.RawData=$null }
+        23 { $report.RawData=@($backup) }
+        24 { $script:m365PortalSession = New-FixtureSession m365 }
+    }
+    $report
+}
 function Get-M365AdminEnhancedRestoreStatus {
     [CmdletBinding()]
     param([switch]$Force)
