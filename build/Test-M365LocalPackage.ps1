@@ -23,12 +23,19 @@ try {
         throw 'Expected the temporary local package feed.'
     }
 
-    Publish-PSResource -Path $source -Repository $repository
-    Save-PSResource -Name M365Internals -Version $version -Repository $repository -Path $modules -Quiet
+    # End the PSResourceGet process before cleanup so Windows releases the .nupkg handle.
+    $pwsh = (Get-Process -Id $PID).Path
+    $package = {
+        param($source, $repository, $version, $modules)
+        $ErrorActionPreference = 'Stop'
+        Publish-PSResource -Path $source -Repository $repository
+        Save-PSResource -Name M365Internals -Version $version -Repository $repository -Path $modules -Quiet
+    }
+    & $pwsh -NoProfile -NonInteractive -CommandWithArgs $package.ToString() $source $repository $version $modules
+    if ($LASTEXITCODE -ne 0) { throw 'Local package round trip failed.' }
     $installed = Join-Path $modules "M365Internals/$version"
     Push-Location -LiteralPath $root
     try {
-        $pwsh = (Get-Process -Id $PID).Path
         & $pwsh -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot 'Test-M365ReleaseImport.ps1') -ModulePath $installed -ExpectedModulePath $source
         if ($LASTEXITCODE -ne 0) { throw 'Packaged module failed clean import.' }
     }
