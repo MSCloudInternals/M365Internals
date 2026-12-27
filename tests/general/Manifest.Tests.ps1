@@ -41,10 +41,11 @@
 			$snippet | Should -Not -BeNullOrEmpty
 
 			$clone = Join-Path $TestDrive 'trusted clone'
+			$unrelated = Join-Path $TestDrive 'unrelated directory'
 			$userRoot = Join-Path $TestDrive 'temporary user'
 			$modules = Join-Path $userRoot ($IsWindows ? 'Documents/PowerShell/Modules' : 'powershell/Modules')
 			$destination = Join-Path $modules 'M365Internals'
-			$null = New-Item -ItemType Directory -Path $clone
+			$null = New-Item -ItemType Directory -Path $clone, $unrelated
 			Copy-Item -LiteralPath $moduleRoot -Destination $clone -Recurse
 
 			$install = {
@@ -65,24 +66,23 @@
 			}
 			$output = & $pwsh -NoProfile -NonInteractive -WorkingDirectory $clone -CommandWithArgs $install.ToString() $userRoot $modules $snippet 2>&1
 			$LASTEXITCODE | Should -Be 0 -Because ($output -join [Environment]::NewLine)
-			$output | Should -BeLike 'DirectoryExist,*'
+			$output | Should -BeExactly 'DirectoryExist,Microsoft.PowerShell.Commands.NewItemCommand'
 			Get-Content -LiteralPath (Join-Path $destination 'README.md') | Should -BeExactly 'keep this edit'
 			Test-Path -LiteralPath (Join-Path $destination 'M365Internals') | Should -BeFalse
 
 			$probe = {
 				$ErrorActionPreference = 'Stop'
 				$env:PSModulePath = $args[0], (Join-Path $PSHOME 'Modules') -join [IO.Path]::PathSeparator
-				$available = Get-Module -Name M365Internals -ListAvailable
 				$module = Import-Module -Name M365Internals -PassThru
 				@{
-					Manifest = $available.Path
+					Manifest = (Get-Module -Name M365Internals -ListAvailable).Path
 					Root = $module.Path
 					Commands = @($module.ExportedCommands.Keys)
 					Functions = @($module.ExportedFunctions.Keys)
 					Variables = $module.ExportedVariables.Count
 				} | ConvertTo-Json -Compress
 			}
-			$output = & $pwsh -NoProfile -NonInteractive -WorkingDirectory $TestDrive -CommandWithArgs $probe.ToString() $modules 2>&1
+			$output = & $pwsh -NoProfile -NonInteractive -WorkingDirectory $unrelated -CommandWithArgs $probe.ToString() $modules 2>&1
 			$LASTEXITCODE | Should -Be 0 -Because ($output -join [Environment]::NewLine)
 			$loaded = $output | ConvertFrom-Json
 			$loaded.Manifest | Should -BeExactly (Join-Path $destination 'M365Internals.psd1')

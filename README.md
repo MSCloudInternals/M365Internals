@@ -323,7 +323,7 @@ Import-Module ./M365Internals/M365Internals.psd1
 
 ### Optional current-user installation
 
-From the clone root, run this once to copy only the module directory into your user Modules folder on `$env:PSModulePath`. It stops if the destination already exists or the copy fails.
+From the clone root, run this once to copy only `M365Internals/` into your user Modules folder on `$env:PSModulePath`. PowerShell uses `Documents\PowerShell\Modules` on Windows and defaults to `~/.local/share/powershell/Modules` on Linux and macOS.
 
 ```powershell
 & {
@@ -345,7 +345,7 @@ From the clone root, run this once to copy only the module directory into your u
 }
 ```
 
-In a new `pwsh` session, run `Import-Module M365Internals` from any directory.
+The snippet refuses to overwrite an existing directory. If copying fails, inspect the partial directory before retrying. After a successful install, run `Import-Module M365Internals` from any directory in a new `pwsh` session.
 
 See the [roadmap](docs/roadmap.md) and the [maintainer validation handoff](docs/milestone-1-validation.md).
 
