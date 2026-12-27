@@ -132,6 +132,15 @@
             Should -Invoke Invoke-M365AdminGraphRequest -Times 0
         }
 
+        It 'keeps the existing array handling for <Section>' -ForEach @(
+            @{ Section = 'AzureSubscriptions' }
+            @{ Section = 'BillingFeature' }
+            @{ Section = 'EnhancedRestoreFeature' }
+        ) {
+            $null = Get-M365AdminMicrosoft365BackupSetting -Name $Section
+            Should -Invoke Get-M365AdminPortalData -Exactly -Times 1 -ParameterFilter { -not $PreserveJsonArray }
+        }
+
         It 'uses one forced batch and skips null subscriptions and BackupRestoreSolution for <Selection>' -ForEach @(
             @{ Selection = 'default'; Arguments = @{} }
             @{ Selection = 'All'; Arguments = @{ Name = 'All' } }
@@ -190,6 +199,68 @@
             $raw.EnhancedRestoreStatus.marker | Should -Be 'original'
             Should -Invoke Get-M365AdminPortalData -Times 1 -Exactly -ParameterFilter { $Path -like '*/permissions' -and $Force }
             Should -Invoke Invoke-M365AdminGraphRequest -Times 1 -Exactly
+        }
+    }
+
+    Describe 'BackupRestoreSolution transport and cache' {
+        BeforeEach {
+            $previous = @{}
+            $previous.Session = $script:m365PortalSession
+            $previous.Headers = $script:m365PortalHeaders
+            $previous.Cache = $script:m365CacheStore
+            $script:m365PortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+            $script:m365PortalHeaders = @{}
+            $script:m365CacheStore = @{}
+            Mock Update-M365PortalConnectionSettings {}
+            Mock Test-M365PortalConnectionNeedsRefresh { $false }
+            Mock Invoke-WebRequest {
+                [pscustomobject]@{
+                    StatusCode = 200
+                    Headers    = @{ 'Content-Type' = 'application/json' }
+                    Content    = $Payload
+                }
+            }
+        }
+
+        AfterEach {
+            $script:m365PortalSession = $previous.Session
+            $script:m365PortalHeaders = $previous.Headers
+            $script:m365CacheStore = $previous.Cache
+        }
+
+        It 'preserves <Payload> in <View> output on cold, forced and warm reads' -ForEach @(
+            foreach ($view in 'typed', 'JSON', 'raw') {
+                @{ View = $view; Payload = '[{"serviceStatus":{"status":"enabled"}}]' }
+                @{ View = $view; Payload = '[]' }
+                @{ View = $view; Payload = '{"serviceStatus":{"status":"enabled"}}' }
+            }
+        ) {
+            foreach ($read in 'cold', 'forced', 'warm') {
+                $refresh = $read -eq 'forced'
+                if ($View -eq 'typed') {
+                    $result = Get-M365AdminMicrosoft365BackupSetting -Name BackupRestoreSolution -Force:$refresh
+                    $result.PSObject.TypeNames[0] | Should -BeExactly 'M365Admin.Microsoft365BackupSetting.BackupRestoreSolution'
+                    ($result.RawData -is [array]) | Should -Be $Payload.StartsWith('[')
+                    ConvertTo-Json -InputObject $result.RawData -Compress | Should -BeExactly $Payload
+                }
+                elseif ($View -eq 'JSON') {
+                    $json = Get-M365AdminMicrosoft365BackupSetting -Name BackupRestoreSolution -Force:$refresh -RawJson
+                    $json | Should -BeOfType ([string])
+                    $decoded = ConvertFrom-Json -InputObject $json -NoEnumerate
+                    ConvertTo-Json -InputObject $decoded -Compress | Should -BeExactly $Payload
+                }
+                else {
+                    $rows = @(Get-M365AdminMicrosoft365BackupSetting -Name BackupRestoreSolution -Force:$refresh -Raw)
+                    $expected = if ($Payload.StartsWith('[')) { $Payload } else { "[$Payload]" }
+                    ConvertTo-Json -InputObject $rows -Compress | Should -BeExactly $expected
+                }
+
+                $requests = if ($read -eq 'cold') { 1 } else { 2 }
+                Should -Invoke Invoke-WebRequest -Exactly -Times $requests
+            }
+            Should -Invoke Invoke-WebRequest -Exactly -Times 2 -ParameterFilter {
+                $Uri.OriginalString -ceq 'https://admin.cloud.microsoft/fd/msgraph/beta/solutions/backupRestore' -and $Method -eq 'Get'
+            }
         }
     }
 }

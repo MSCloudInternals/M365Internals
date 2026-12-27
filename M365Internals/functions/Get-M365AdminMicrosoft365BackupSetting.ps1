@@ -116,7 +116,7 @@
             'EnhancedRestoreFeature' { '/fd/enhancedRestorev2/v1/featureSetting' }
         }
 
-        $rawResult = Get-M365AdminPortalData -Path $path -CacheKey "M365AdminMicrosoft365BackupSetting:$Name" -Headers $backupHeaders -Force:$Force
+        $rawResult = Get-M365AdminPortalData -Path $path -CacheKey "M365AdminMicrosoft365BackupSetting:$Name" -Headers $backupHeaders -Force:$Force -PreserveJsonArray:($Name -eq 'BackupRestoreSolution')
         $result = ConvertTo-M365AdminResult -InputObject $rawResult -TypeName ("M365Admin.Microsoft365BackupSetting.{0}" -f $Name) -Category 'Microsoft 365 Backup' -ItemName $Name -Endpoint $path
         return Resolve-M365AdminOutput -DefaultValue $result -RawValue $rawResult -Raw:$Raw -RawJson:$RawJson
     }

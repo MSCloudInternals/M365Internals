@@ -41,15 +41,17 @@ async function start(t, env = {}) {
 
 const call = (client, name, args = {}) => client.callTool({ name, arguments: args });
 const verified = { connected: true, accountVerification: 'Verified', resourceTenantVerification: 'Verified' };
+const summaryReads = ['service_health', 'message_center_summary', 'backup_service_status'];
 
 test('lists schemas without importing modules or starting sign-in', async (t) => {
   const client = await start(t, { MSCI_M365_MODULE: '/unavailable/module.psd1' });
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 7);
+  assert.equal(tools.length, 10);
   assert.ok(tools.every(({ name }) => name.startsWith('m365_')));
   const directory = tools.find(({ name }) => name === 'm365_directory_count');
   const restore = tools.find(({ name }) => name === 'm365_enhanced_restore_status');
-  for (const tool of [directory, restore]) {
+  const summaries = summaryReads.map((operation) => tools.find(({ name }) => name === 'm365_' + operation));
+  for (const tool of [directory, restore, ...summaries]) {
     assert.equal(tool.annotations.readOnlyHint, true);
     assert.equal(tool.inputSchema.additionalProperties, false);
     assert.equal(tool.outputSchema.additionalProperties, false);
@@ -62,6 +64,18 @@ test('lists schemas without importing modules or starting sign-in', async (t) =>
   assert.equal(directory.outputSchema.properties.count.maximum, Number.MAX_SAFE_INTEGER);
   assert.deepEqual(restore.inputSchema.properties, {});
   assert.deepEqual(restore.outputSchema.required, ['siteOffboardingCount', 'driveOffboardingCount', 'mailboxOffboardingCount']);
+  const safeCount = { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER };
+  const shapes = [
+    { statusText: { type: 'string', maxLength: 500, pattern: '\\S' }, serviceCount: safeCount },
+    { unreadMessageCount: safeCount },
+    { status: { type: 'string', maxLength: 100, pattern: '\\S' },
+      disableReason: { anyOf: [{ type: 'string', maxLength: 200 }, { type: 'null' }] } },
+  ];
+  for (const [index, tool] of summaries.entries()) {
+    assert.deepEqual(tool.inputSchema.properties, {});
+    assert.deepEqual(tool.outputSchema.properties, shapes[index]);
+    assert.deepEqual(tool.outputSchema.required, Object.keys(shapes[index]));
+  }
   assert.deepEqual((await call(client, 'm365_status')).structuredContent, {
     connected: false, accountVerification: 'Unknown', resourceTenantVerification: 'Unknown',
   });
@@ -102,9 +116,15 @@ const invalidReads = [
   ['directory_count', { resource: ['users'] }],
   ['directory_count', { resource: 'users', raw: true }],
   ['enhanced_restore_status', { raw: true }],
+  ...summaryReads.flatMap((operation) => [
+    [operation, { raw: true }],
+    [operation, { name: 'CurrentUser' }],
+    [operation, { top: 1 }],
+    [operation, { keys: [] }],
+  ]),
 ];
 
-test('M365 count reads reject invalid arguments independently in PowerShell', async (t) => {
+test('M365 reads reject invalid arguments independently in PowerShell', async (t) => {
   const worker = new Worker('m365', { pwsh, module: fixture, auth: 'browser' });
   t.after(() => worker.close());
   const request = (operation, args) => worker.request(operation, args, z.unknown(), 5000);
@@ -112,6 +132,81 @@ test('M365 count reads reject invalid arguments independently in PowerShell', as
   for (const [operation, args] of invalidReads) {
     await assert.rejects(request(operation, args), /^Error: invalid_request$/);
   }
+});
+
+test('Purview worker rejects M365 summary operations even with a shared fixture', async (t) => {
+  const worker = new Worker('purview', { pwsh, module: fixture, auth: 'browser' });
+  t.after(() => worker.close());
+  const request = (operation) => worker.request(operation, {}, z.unknown(), 5000);
+  assert.deepEqual(await request('connect'), verified);
+  for (const operation of summaryReads) {
+    await assert.rejects(request(operation), /^Error: invalid_request$/);
+  }
+});
+
+async function rejectsMalformed(read, cases) {
+  for (const reason of cases) {
+    const result = await read();
+    assert.equal(result.isError, true, reason);
+    assert.equal(result.structuredContent, undefined, reason);
+    assert.deepEqual(result.content, [{ type: 'text', text: JSON.stringify({
+      code: 'response_invalid', message: 'The portal response did not match the expected shape.',
+    }) }], reason);
+    assert.doesNotMatch(JSON.stringify(result), /fixture.secret|canary/);
+  }
+}
+
+test('M365 summaries expose only validated fields over stdio', async (t) => {
+  const client = await start(t, { MSCI_M365_MODULE: fixture });
+  assert.deepEqual((await call(client, 'm365_connect')).structuredContent, verified);
+  const health = () => call(client, 'm365_service_health');
+  const messages = () => call(client, 'm365_message_center_summary');
+  const backup = () => call(client, 'm365_backup_service_status');
+  async function check(read, expected) {
+    const result = await read();
+    assert.ok(!result.isError);
+    assert.deepEqual(result.structuredContent, expected);
+    assert.deepEqual(result.content, [{ type: 'text', text: JSON.stringify(result.structuredContent) }]);
+    assert.doesNotMatch(JSON.stringify(result), /fixture.secret|canary/);
+  }
+
+  await check(health, { statusText: 'Service healthy', serviceCount: 31 });
+  await check(health, { statusText: 'x'.repeat(500), serviceCount: 0 });
+  await check(health, { statusText: 'Service healthy', serviceCount: 1 });
+  await rejectsMalformed(health, [
+    'null envelope', 'array envelope', 'missing text', 'null text', 'blank text', 'long text', 'array text',
+    'numeric text', 'missing services', 'null services', 'object services', 'string services',
+  ]);
+
+  for (const unreadMessageCount of [4294967296, 0, Number.MAX_SAFE_INTEGER]) {
+    await check(messages, { unreadMessageCount });
+  }
+  await rejectsMalformed(messages, [
+    'null envelope', 'array envelope', 'missing count', 'null count', 'negative Int64', 'unsafe integer',
+    'negative Int32', 'double', 'string', 'boolean', 'singleton array',
+  ]);
+  const failure = await messages();
+  assert.equal(failure.isError, true);
+  assert.equal(failure.structuredContent, undefined);
+  assert.deepEqual(JSON.parse(failure.content[0].text), {
+    code: 'request_failed', message: 'The portal operation could not be completed.',
+  });
+  assert.doesNotMatch(JSON.stringify(failure), /fixture.secret|canary/);
+
+  await check(backup, { status: 'disabled', disableReason: 'Policy' });
+  await check(backup, { status: 'enabled', disableReason: null });
+  await check(backup, { status: 'x'.repeat(100), disableReason: 'y'.repeat(200) });
+  await check(backup, { status: 'disabled', disableReason: '' });
+  await rejectsMalformed(backup, [
+    'null wrapper', 'array wrapper', 'missing serviceStatus', 'null serviceStatus', 'array serviceStatus',
+    'missing status', 'null status', 'blank status', 'long status', 'array status', 'boolean status',
+    'missing reason', 'long reason', 'array reason', 'numeric reason', 'object reason',
+    'missing RawData', 'null RawData', 'array RawData',
+  ]);
+  const drift = await backup();
+  assert.equal(JSON.parse(drift.content[0].text).code, 'identity_unverified');
+  assert.equal(drift.structuredContent, undefined);
+  assert.equal((await call(client, 'm365_status')).structuredContent.connected, false);
 });
 
 test('M365 count reads reject malformed results and withhold data on session drift over stdio', async (t) => {
@@ -133,15 +228,6 @@ test('M365 count reads reject malformed results and withhold data on session dri
   assert.deepEqual((await restore()).structuredContent, {
     siteOffboardingCount: 0, driveOffboardingCount: 2147483647, mailboxOffboardingCount: 7,
   });
-  async function rejectsMalformed(read, cases) {
-    for (const reason of cases) {
-      const result = await read();
-      assert.equal(result.isError, true, reason);
-      assert.equal(result.structuredContent, undefined, reason);
-      assert.equal(JSON.parse(result.content[0].text).code, 'response_invalid', reason);
-      assert.doesNotMatch(JSON.stringify(result), /fixture.secret|canary/);
-    }
-  }
   await rejectsMalformed(users, [
     'null report', 'missing raw', 'missing value', 'object with Value', 'singleton array', 'decimal text',
     'inconsistent value', 'negative', 'boolean', 'fraction', 'unsafe integer', 'string value', 'Int64 overflow',
@@ -185,7 +271,7 @@ test('isolates services, opaque cursors, failed reconnects and session drift ove
     MSCI_PURVIEW_MODULE: fixture, MSCI_PURVIEW_PROFILE: fail,
   });
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 13);
+  assert.equal(tools.length, 16);
   assert.ok(tools.find(({ name }) => name === 'purview_audit_history').inputSchema.properties.cursor);
   assert.equal((await call(client, 'm365_connect', { key: 'client-supplied' })).isError, true);
   assert.deepEqual((await call(client, 'm365_connect')).structuredContent, verified);
