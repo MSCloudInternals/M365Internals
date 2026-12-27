@@ -18,7 +18,8 @@
         Controls whether users can auto-claim licenses.
 
     .PARAMETER PassThru
-        Retrieves and returns the grouped user-owned apps payload after the writes succeed.
+        Retrieves and returns the grouped user-owned apps payload after the writes succeed
+        if the original connection can still be verified.
 
     .PARAMETER WhatIf
         Shows what would happen if the cmdlet runs without submitting the updates.
@@ -57,13 +58,18 @@
             throw 'At least one user-owned apps setting value must be provided.'
         }
 
+        if (-not $WhatIfPreference) {
+            $writeContext = Get-M365AdminSettingsWriteContext
+        }
+
         try {
             if ($null -ne $LetUsersAccessOfficeStore) {
                 $storePath = Get-M365AdminAppSettingPath -Name StoreAccess
                 if ($PSCmdlet.ShouldProcess('User-owned apps Office Store access', "POST $storePath")) {
+                    Assert-M365PortalConnectionGeneration @writeContext
                     $null = Invoke-M365AdminRestMethod -Path $storePath -Method Post -Body @{
                         Enabled = $LetUsersAccessOfficeStore
-                    } -ErrorAction Stop
+                    } -ExpectedConnection $writeContext -ErrorAction Stop
                     $didUpdate = $true
                 }
             }
@@ -72,7 +78,8 @@
                 $trialState = $LetUsersStartTrials.ToString().ToLowerInvariant()
                 $trialPath = "/admin/api/storesettings/iwpurchase/{0}" -f $trialState
                 if ($PSCmdlet.ShouldProcess('User-owned apps in-app purchases and trials', "PUT $trialPath")) {
-                    $null = Invoke-M365AdminRestMethod -Path $trialPath -Method Put -ErrorAction Stop
+                    Assert-M365PortalConnectionGeneration @writeContext
+                    $null = Invoke-M365AdminRestMethod -Path $trialPath -Method Put -ExpectedConnection $writeContext -ErrorAction Stop
                     $didUpdate = $true
                 }
             }
@@ -80,9 +87,10 @@
             if ($null -ne $LetUsersAutoClaimLicenses) {
                 $autoClaimPath = Get-M365AdminAppSettingPath -Name AutoClaimPolicy
                 if ($PSCmdlet.ShouldProcess('User-owned apps auto-claim licensing policy', "POST $autoClaimPath")) {
+                    Assert-M365PortalConnectionGeneration @writeContext
                     $null = Invoke-M365AdminRestMethod -Path $autoClaimPath -Method Post -Body @{
                         policyValue = if ($LetUsersAutoClaimLicenses) { 'Enabled' } else { 'Disabled' }
-                    } -ErrorAction Stop
+                    } -ExpectedConnection $writeContext -ErrorAction Stop
                     $didUpdate = $true
                 }
             }
@@ -95,7 +103,7 @@
         }
         finally {
             if ($didUpdate) {
-                Clear-M365Cache -TenantId (Get-M365PortalTenantId)
+                Clear-M365Cache -TenantId $writeContext.TenantId
             }
         }
 
@@ -104,7 +112,14 @@
         }
 
         if ($PassThru) {
-            return Get-M365AdminUserOwnedAppSetting -Force
+            $readPaths = @(
+                Get-M365AdminAppSettingPath -Name StoreAccess
+                Get-M365AdminAppSettingPath -Name InAppPurchasesAllowed
+                Get-M365AdminAppSettingPath -Name AutoClaimPolicy
+            )
+            Invoke-M365AdminSettingsReadback -ExpectedConnection $writeContext -RequestPath $readPaths -Readback {
+                Get-M365AdminUserOwnedAppSetting -Force
+            }
         }
     }
 }

@@ -390,6 +390,93 @@
         }
     }
 
+    Context 'connection guards' {
+        BeforeEach {
+            Mock -ModuleName M365Internals Update-M365PortalConnectionSettings {}
+            Mock -ModuleName M365Internals Invoke-RestMethod { [pscustomobject]@{ Success = $true } }
+        }
+
+        It 'stops before POST if refresh replaces the connection at dispatch' {
+            Mock -ModuleName M365Internals Update-M365PortalConnectionSettings {
+                InModuleScope M365Internals { $script:m365PortalConnectionGeneration = [guid]::NewGuid() }
+            }
+
+            { Set-M365AdminCopilotConnector -ConnectionId LSEGMCP01 -Enabled $false -PassThru -Confirm:$false } |
+                Should -Throw '*connection changed*'
+            Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Times 0 -Exactly
+            Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 0 -Exactly
+        }
+
+        It 'clears the original tenant and returns the write result after a reconnect during POST' {
+            Mock -ModuleName M365Internals Invoke-RestMethod {
+                InModuleScope M365Internals {
+                    $script:m365PortalConnectionGeneration = [guid]::NewGuid()
+                    $script:m365PortalConnection.TenantId = 'replacement'
+                }
+                [pscustomobject]@{ Success = $true }
+            }
+            Mock -ModuleName M365Internals Get-M365PortalTenantId { InModuleScope M365Internals { $script:m365PortalConnection.TenantId } }
+
+            $result = Set-M365AdminCopilotConnector -ConnectionId LSEGMCP01 -Enabled $false -PassThru -Confirm:$false
+
+            Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $TenantId -eq 'tenant-1234' }
+            Should -Invoke Get-M365AdminCopilotConnector -ModuleName M365Internals -Times 0 -Exactly -ParameterFilter { -not $Raw }
+            $result.Success | Should -BeTrue
+        }
+
+        It 'skips no-op readback if the connection changes while evaluating the gallery' {
+            $script:gallerySettingsRawPayload = [pscustomobject]@{ LogicalId = 'all' }
+            $script:gallerySettingsRawPayload | Add-Member -MemberType ScriptProperty -Name Payload -Value {
+                InModuleScope M365Internals { $script:m365PortalConnectionGeneration = [guid]::NewGuid() }
+                '{"Entities":[]}'
+            }
+
+            $result = Set-M365AdminCopilotConnector -ConnectionId LSEGMCP01 -Enabled $true -PassThru -WhatIf
+
+            $result | Should -BeNullOrEmpty
+            Should -Invoke Get-M365AdminCopilotConnector -ModuleName M365Internals -Times 0 -Exactly -ParameterFilter { -not $Raw }
+            Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Times 0 -Exactly
+            Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 0 -Exactly
+        }
+
+        It 'checks the <Endpoint> cookie scope before requesting a refreshed record' -ForEach @(
+            @{ Endpoint = 'inventory'; Scope = '/fd/mssearchconnectors/v1.0/admin/connections/v2' }
+            @{ Endpoint = 'gallery'; Scope = "/fd/ssms/api/v1.0/'MSS'/Collection('VT')/" }
+        ) {
+            InModuleScope M365Internals -Parameters @{ CookiePath = $Scope } {
+                $script:m365PortalSession.Cookies.Add([net.cookie]::new('s.UserTenantId', [guid]::NewGuid().ToString(), $CookiePath, 'admin.cloud.microsoft'))
+            }
+
+            $result = Set-M365AdminCopilotConnector -ConnectionId LSEGMCP01 -Enabled $true -PassThru -Confirm:$false
+
+            $result | Should -BeNullOrEmpty
+            Should -Invoke Get-M365AdminCopilotConnector -ModuleName M365Internals -Times 0 -Exactly -ParameterFilter { -not $Raw }
+        }
+
+        It 'allows preview but prevents a write when the original tenant is unknown' {
+            InModuleScope M365Internals { $script:m365PortalConnection.TenantId = $null }
+
+            Set-M365AdminCopilotConnector -ConnectionId LSEGMCP01 -Enabled $false -WhatIf -PassThru | Should -BeNullOrEmpty
+            { Set-M365AdminCopilotConnector -ConnectionId LSEGMCP01 -Enabled $false -Confirm:$false } | Should -Throw '*original tenant*'
+
+            Should -Invoke Get-M365AdminCopilotConnector -ModuleName M365Internals -Times 4 -Exactly -ParameterFilter { $Raw -and $Force }
+            Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Times 0 -Exactly
+            Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 0 -Exactly
+        }
+
+        It 'preserves the generation check when preflight starts without a tenant' {
+            InModuleScope M365Internals { $script:m365PortalConnection.TenantId = $null }
+            Mock -ModuleName M365Internals Get-M365AdminCopilotConnector -ParameterFilter { $Name -eq 'Connections' -and $Raw } {
+                InModuleScope M365Internals { $script:m365PortalConnectionGeneration = [guid]::NewGuid() }
+                $script:connectionsRawPayload
+            }
+
+            { Set-M365AdminCopilotConnector -ConnectionId LSEGMCP01 -Enabled $false -Confirm:$false } | Should -Throw '*connection changed*'
+            Should -Invoke Get-M365AdminCopilotConnector -ModuleName M365Internals -Times 1 -Exactly
+            Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Times 0 -Exactly
+        }
+    }
+
     It 'stops before cache invalidation and readback after a redirected connector write' {
         InModuleScope M365Internals {
             $script:m365PortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()

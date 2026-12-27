@@ -24,6 +24,42 @@
         }
     }
 
+    It 'uses the same current user for roles on a forced <Selection> read' -ForEach @(
+        @{ Selection = 'All'; Count = 12 }
+        @{ Selection = 'Roles'; Count = 2 }
+    ) {
+        $null = Get-M365AdminUserSetting -Name $Selection -Force -Raw
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times $Count -Exactly -ParameterFilter { $Force }
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
+            $Path -eq '/admin/api/users/currentUser'
+        }
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
+            $Path -eq '/admin/api/users/getuserroles' -and $Body.PrincipalId -ceq 'user-1'
+        }
+    }
+
+    It 'stops <Selection> before sending a role principal from a previous connection' -ForEach @(
+        @{ Selection = 'All'; SwitchPath = '/admin/api/users/products' }
+        @{ Selection = 'Roles'; SwitchPath = '/admin/api/users/currentUser' }
+    ) {
+        InModuleScope M365Internals -Parameters @{ ViewName = $Selection; ChangeAt = $SwitchPath } {
+            $original = $script:m365PortalConnectionGeneration
+            try {
+                Mock Get-M365AdminPortalData {
+                    if ($Path -eq $ChangeAt) {
+                        $script:m365PortalConnectionGeneration = [guid]::NewGuid()
+                    }
+                    [pscustomobject]@{ ObjectId = 'user-1' }
+                }
+                { Get-M365AdminUserSetting -Name $ViewName -Force -Raw } | Should -Throw '*connection changed*'
+                Should -Invoke Get-M365AdminPortalData -Times 0 -Exactly -ParameterFilter {
+                    $Path -eq '/admin/api/users/getuserroles'
+                }
+            }
+            finally { $script:m365PortalConnectionGeneration = $original }
+        }
+    }
+
     It 'keeps opt-in settings out of the <Selection> bundle' -ForEach @(
         @{ Selection = 'default'; Arguments = @{} }
         @{ Selection = 'All'; Arguments = @{ Name = 'All' } }
@@ -39,7 +75,7 @@
             'DashboardLayout', 'GccTenant', 'ListUsers', 'Products', 'Roles', 'SvInfo',
             'TeamsSettingsInfo', 'TokenWithExpiry'
         )
-        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 13 -Exactly
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 12 -Exactly
         Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 0 -Exactly -ParameterFilter {
             $Path -in '/admin/api/Users/getunlicenseduserscount', '/admin/api/rememberpreferences',
                 '/admin/api/navigation/darkmode', '/admin/api/rbac/adminunit/customization', '/admin/api/rbac/roles/customization'

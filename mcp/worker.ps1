@@ -147,8 +147,23 @@ function Connect-Portal {
 
 function Get-Text($Value, [int]$Limit = 200) {
     if ($Value -isnot [string] -or [string]::IsNullOrWhiteSpace($Value)) { return $null }
-    $plain = $Value -replace '\p{C}', ' '
-    $plain.Substring(0, [Math]::Min($plain.Length, $Limit))
+    if ($Value -notmatch '[\uD800-\uDFFF]') {
+        return $Value.Substring(0, [Math]::Min($Value.Length, $Limit)) -replace '\p{C}', ' '
+    }
+    # Bound output in UTF-16 code units without splitting supplementary characters.
+    $plain = [Text.StringBuilder]::new()
+    for ($i = 0; $i -lt $Value.Length -and $plain.Length -lt $Limit; $i += $width) {
+        $width = if ([char]::IsSurrogatePair($Value, $i)) { 2 } else { 1 }
+        $category = [Globalization.CharUnicodeInfo]::GetUnicodeCategory($Value, $i)
+        if ($category -in 'Control', 'Format', 'Surrogate', 'PrivateUse', 'OtherNotAssigned') {
+            [void]$plain.Append(' ')
+        }
+        elseif ($plain.Length + $width -le $Limit) {
+            [void]$plain.Append($Value, $i, $width)
+        }
+        else { break }
+    }
+    $plain.ToString()
 }
 
 function Get-Number($Value) {

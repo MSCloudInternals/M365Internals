@@ -37,6 +37,51 @@ const streamUrl = 'https://admin.cloud.microsoft/fd/MsGraph/beta/security/dataDi
     "uploadedStreams/{StreamId}/microsoft.graph.security.aggregatedAppsDetails(period=duration'P90D')";
 
 for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
+    test(packageName + ' maps only the complete EnhancedRestoreStatus batch', async () => {
+        const panel = await loadPanel(packageName);
+        const url = 'https://admin.cloud.microsoft/fd/msgraph/beta/$batch';
+        const cmdlet = 'Get-M365AdminEnhancedRestoreStatus';
+        const requests = ['Site', 'Drive', 'Mailbox'].map(unit => ({
+            method: 'GET',
+            url: 'solutions/backupRestore/protectionUnits/microsoft.graph.' + unit.toLowerCase()
+                + 'ProtectionUnit/$count?$filter=offboardRequestedDateTime gt 0001-01-01',
+            id: 'GetOffboarding' + unit + 'ProtectionUnits'
+        }));
+        function match(body, endpoint = url, method = 'POST') {
+            const data = panel.readRequestBody({ text: JSON.stringify(body), mimeType: 'application/json' });
+            return panel.findCmdletMatch({ ...data, url: endpoint, method }).cmdlet;
+        }
+        assert.equal(match({ requests: [...requests].reverse() }), cmdlet);
+        assert.equal(match({ requests: requests.map(r => ({ ...r, url: r.url.replaceAll(' ', '%20') })) }), cmdlet);
+
+        const [site, drive, mailbox] = requests;
+        for (const [label, body] of [
+            ['unfiltered counts', { requests: requests.map(r => ({ ...r, url: r.url.split('?')[0] })) }],
+            ['missing request', { requests: [site, drive] }],
+            ['extra request', { requests: [...requests, site] }],
+            ['duplicate request', { requests: [site, drive, drive] }],
+            ['unstructured text', JSON.stringify({ requests })],
+            ['extra batch property', { requests, extra: true }],
+            ['non-array requests', { requests: { site, drive, mailbox } }],
+            ['null request', { requests: [site, drive, null] }]
+        ]) {
+            assert.equal(match(body), fallback, label);
+        }
+        for (const replacement of [
+            { ...site, method: 'POST' }, { url: site.url, id: site.id }, { ...site, id: drive.id },
+            { ...site, headers: { Prefer: 'synthetic' } },
+            { ...site, url: site.url.replace(' gt ', ' lt ') },
+            { ...site, url: site.url.replace('0001-01-01', '2025-01-01') },
+            { ...site, url: site.url + '&$top=1' }, { ...site, url: 'other/' + site.url }
+        ]) {
+            assert.equal(match({ requests: [replacement, drive, mailbox] }), fallback, JSON.stringify(replacement));
+        }
+        assert.equal(match({ requests }, url.replace('/beta/', '/v1.0/')), fallback);
+        assert.equal(match({ requests }, url.replace('admin.cloud.microsoft', 'example.invalid')), fallback);
+        assert.equal(match({ requests }, url + '#other'), fallback);
+        assert.equal(match({ requests }, url, 'GET'), fallback);
+    });
+
     test(packageName + ' exports bound IDs and optional query strings without scalar coercion', async () => {
         const panel = await loadPanel(packageName);
         const billing = "Get-M365AdminBillingSetting -Name 'LicensedProductAllotments'";

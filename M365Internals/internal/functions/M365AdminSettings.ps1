@@ -132,7 +132,7 @@ function Get-M365AdminSettingsWriteBaseline {
 
     # Preserve the response shape so even a one-element array is rejected by the setter.
     # Keep the baseline out of the public cache while the write is being prepared.
-    $result = Invoke-M365PortalRequest -Uri "https://admin.cloud.microsoft$Path" -Method Get -Headers $Headers -PreserveJsonArray -ErrorAction Stop
+    $result = Invoke-M365PortalRequest -Uri "https://admin.cloud.microsoft$Path" -Method Get -Headers $Headers -PreserveJsonArray -DateKind String -ErrorAction Stop
     $PSCmdlet.WriteObject($result, $false)
 }
 
@@ -191,7 +191,7 @@ function Merge-M365AdminSettingsPayload {
         }
 
         $body = ConvertTo-Json -InputObject $CurrentSettings -Depth 30 -WarningAction Stop -ErrorAction Stop |
-            ConvertFrom-Json -Depth 30 -NoEnumerate -ErrorAction Stop
+            ConvertFrom-Json -Depth 30 -DateKind String -NoEnumerate -ErrorAction Stop
         if ($body.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject]) {
             throw 'The current settings payload must serialize to a JSON object.'
         }

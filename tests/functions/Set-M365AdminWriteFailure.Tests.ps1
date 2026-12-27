@@ -197,3 +197,31 @@ Describe 'Full-object settings writes' -ForEach @(
         Should -Invoke $getter -ModuleName M365Internals -Times 0 -Exactly
     }
 }
+
+InModuleScope M365Internals {
+    Describe 'Settings baseline fidelity' {
+        It 'keeps unedited ISO timestamp strings byte-for-byte through parsing and merge' {
+            $previous = $script:m365PortalSession
+            try {
+                $script:m365PortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+                Mock Update-M365PortalConnectionSettings {}
+                Mock Test-M365PortalConnectionNeedsRefresh { $false }
+                Mock Invoke-WebRequest {
+                    [pscustomobject]@{
+                        Headers = @{ 'Content-Type' = 'application/json' }
+                        StatusCode = 200
+                        Content = '{"Enabled":false,"Nested":{"Label":"2026-05-01T12:34:56+05:30"}}'
+                    }
+                }
+                $baseline = Get-M365AdminSettingsWriteBaseline -Path '/admin/api/sample'
+                $baseline.Nested.Label | Should -BeOfType [string]
+                $body = Merge-M365AdminSettingsPayload -CurrentSettings $baseline -Settings @{ Enabled = $true }
+                $body.Nested.Label | Should -BeOfType [string]
+                $body.Nested.Label | Should -BeExactly '2026-05-01T12:34:56+05:30'
+                $body.Enabled | Should -BeTrue
+                $baseline.Enabled | Should -BeFalse
+            }
+            finally { $script:m365PortalSession = $previous }
+        }
+    }
+}

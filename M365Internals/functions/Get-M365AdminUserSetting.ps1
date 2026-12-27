@@ -100,6 +100,7 @@
         $cultureValue = $Culture
         $tokenAudienceValue = $TokenAudience
         $forceRequested = $Force
+        $generation = $script:m365PortalConnectionGeneration
         $allNames = @(
             'AdministrativeUnits',
             'CommonDvPreferences',
@@ -118,7 +119,9 @@
         function Get-UserSettingView {
             param (
                 [Parameter(Mandatory)]
-                [string]$RequestedName
+                [string]$RequestedName,
+
+                $CurrentUser
             )
 
             $cacheKey = switch ($RequestedName) {
@@ -158,14 +161,16 @@
                 }
                 'Roles' {
                     $path = '/admin/api/users/getuserroles'
-                    $currentUser = Get-M365AdminUserSetting -Name CurrentUser -Force:$forceRequested -Raw
+                    if ($null -eq $CurrentUser) {
+                        $CurrentUser = (Get-UserSettingView -RequestedName CurrentUser).Raw
+                    }
                     $principalId = $null
-                    if ($null -ne $currentUser) {
-                        if ($currentUser.PSObject.Properties.Match('UserInfo').Count -gt 0 -and $null -ne $currentUser.UserInfo) {
-                            $principalId = $currentUser.UserInfo.ObjectId
+                    if ($null -ne $CurrentUser) {
+                        if ($CurrentUser.PSObject.Properties.Match('UserInfo').Count -gt 0 -and $null -ne $CurrentUser.UserInfo) {
+                            $principalId = $CurrentUser.UserInfo.ObjectId
                         }
-                        elseif ($currentUser.PSObject.Properties.Match('ObjectId').Count -gt 0) {
-                            $principalId = $currentUser.ObjectId
+                        elseif ($CurrentUser.PSObject.Properties.Match('ObjectId').Count -gt 0) {
+                            $principalId = $CurrentUser.ObjectId
                         }
                     }
 
@@ -220,6 +225,10 @@
                 }
             }
 
+            # Check nested CurrentUser reads before Roles can use their principal.
+            if ($generation -ne $script:m365PortalConnectionGeneration) {
+                throw 'The portal connection changed while reading user settings. Run the command again.'
+            }
             if ($RequestedName -eq 'UnlicensedUserCount') {
                 $additionalProperties.Value = $rawResult
             }
@@ -238,7 +247,7 @@
             $defaultResults = [ordered]@{}
 
             foreach ($itemName in $allNames) {
-                $view = Get-UserSettingView -RequestedName $itemName
+                $view = Get-UserSettingView -RequestedName $itemName -CurrentUser $rawResults['CurrentUser']
                 $rawResults[$itemName] = $view.Raw
                 $defaultResults[$itemName] = $view.Default
             }

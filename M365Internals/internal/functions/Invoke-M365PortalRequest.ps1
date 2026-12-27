@@ -46,6 +46,9 @@
     .PARAMETER RawResponse
         Returns the full web response object instead of parsed content.
 
+    .PARAMETER DateKind
+        Use String for settings baselines to preserve the exact text of timestamp fields.
+
     .PARAMETER PreserveJsonArray
         Keeps a top-level JSON array intact, including empty and single-item arrays.
 
@@ -83,7 +86,10 @@
 
         [switch]$RawResponse,
 
-        [switch]$PreserveJsonArray
+        [switch]$PreserveJsonArray,
+
+        [ValidateSet('Default', 'String')]
+        [string]$DateKind = 'Default'
     )
 
     $resolvedSession = if ($WebSession) { $WebSession } else { $script:m365PortalSession }
@@ -306,9 +312,14 @@
             return
         }
 
-        if ($attempt -lt $maxAttempts -and (Test-M365PortalUnexpectedHtmlShell -Content $response.Content) -and (Invoke-PortalRequestSelfHeal)) {
-            Write-Verbose 'The portal request returned the admin HTML shell instead of the expected payload. Retrying once after refreshing the portal session state.'
-            continue
+        if (($attempt -lt $maxAttempts -or -not $RawResponse) -and (Test-M365PortalUnexpectedHtmlShell -Content $response.Content)) {
+            if ($attempt -lt $maxAttempts -and (Invoke-PortalRequestSelfHeal)) {
+                Write-Verbose 'The portal request returned the admin HTML shell instead of the expected payload. Retrying once after refreshing the portal session state.'
+                continue
+            }
+            if (-not $RawResponse) {
+                throw "Portal request failed ($Method). Received the admin HTML shell instead of the expected payload."
+            }
         }
 
         break
@@ -321,7 +332,7 @@
     $responseContentType = $response.Headers['Content-Type']
     if ($responseContentType -match 'json' -and -not [string]::IsNullOrWhiteSpace($response.Content)) {
         try {
-            return $response.Content | ConvertFrom-Json -Depth 20 -NoEnumerate:$PreserveJsonArray
+            return $response.Content | ConvertFrom-Json -Depth 20 -NoEnumerate:$PreserveJsonArray -DateKind $DateKind
         }
         catch {
             return $response.Content

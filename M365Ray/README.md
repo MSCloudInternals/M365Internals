@@ -7,7 +7,7 @@ M365Ray is a DevTools extension for the Microsoft 365 admin portal that watches 
 - Captures `admin.cloud.microsoft` requests across the registry-backed tracked prefixes in `TrackedRequestPrefixes.json`.
 - Maps recognized requests to the exported `M365Internals` cmdlets by using `CmdletApiMapping.json`.
 - Falls back to `Invoke-M365AdminRestMethod` when no native cmdlet match is available.
-- Stores request bodies through the background script so payloads remain visible in the panel.
+- Reads request bodies from each finished DevTools network entry. If the body is unavailable, review the request before running the generated command. The panel never substitutes a body from another request to the same URL.
 - Provides guarded access to the admin portal cookies required by `Connect-M365Portal`.
 
 ## Installation

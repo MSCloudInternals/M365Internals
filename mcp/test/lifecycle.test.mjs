@@ -126,6 +126,21 @@ test('a pending read blocks only its provider and failure allows a retry', async
   assert.deepEqual((await call('m365_domains')).structuredContent, domains);
 });
 
+test('a failed initial M365 connection is discarded before retry', async (t) => {
+  const { workers, call, hold } = await start(t);
+  for (const code of ['connection_failed', 'identity_unverified']) {
+    const attempt = await hold('m365_connect');
+    attempt.fail(code);
+    assertError(await attempt.pending, code);
+    assert.equal(workers.at(-1).closed, true);
+    assert.deepEqual((await call('m365_status')).structuredContent, disconnected);
+  }
+  assert.deepEqual((await call('m365_connect')).structuredContent, verified);
+  assert.equal(workers.length, 3);
+  assert.deepEqual((await call('m365_domains')).structuredContent, domains);
+  assert.deepEqual(workers[2].calls, ['connect', 'domains']);
+});
+
 test('failed reconnect preserves the active worker until a verified replacement takes over', async (t) => {
   const { workers, call, hold } = await start(t);
   assert.deepEqual((await call('purview_connect')).structuredContent, verified);
