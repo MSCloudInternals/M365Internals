@@ -26,9 +26,9 @@
         Prompts for confirmation before submitting the update.
 
     .EXAMPLE
-        Set-M365AdminSecuritySetting -Name BingDataCollection -Settings @{ IsBingDataCollectionConsented = $false } -Confirm:$false
+        Set-M365AdminSecuritySetting -Name BingDataCollection -Settings @{ IsBingDataCollectionConsented = $false } -WhatIf
 
-        Updates the Bing data collection security settings payload.
+        Previews changes to the Bing data collection security settings payload.
 
     .OUTPUTS
         Object

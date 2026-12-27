@@ -34,14 +34,14 @@
         Prompts for confirmation before submitting the update.
 
     .EXAMPLE
-        Set-M365AdminCopilotConnector -ConnectionId 'LSEGMCP01' -Enabled $false -Confirm:$false
+        Set-M365AdminCopilotConnector -ConnectionId 'LSEGMCP01' -Enabled $false -WhatIf
 
-        Disables the LSEG connector for users.
+        Previews disabling the LSEG connector for users.
 
     .EXAMPLE
-        Set-M365AdminCopilotConnector -ConnectionName 'Google Contacts' -Enabled $true -PassThru -Confirm:$false
+        Set-M365AdminCopilotConnector -ConnectionName 'Google Contacts' -Enabled $true -WhatIf
 
-        Enables the Google Contacts connector for users and returns the refreshed inventory record.
+        Previews enabling the Google Contacts connector for users. To apply after confirmation and return the refreshed result, replace -WhatIf with -Confirm -PassThru.
 
     .OUTPUTS
         Object

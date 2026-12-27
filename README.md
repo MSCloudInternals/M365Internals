@@ -451,12 +451,6 @@ Get-M365AdminFeature -Name Agent365Config
 # Retrieve the company profile settings payload
 Get-M365AdminCompanySetting -Name Profile
 
-# Update the company Help Desk payload
-Set-M365AdminCompanySetting -Name HelpDesk -Settings @{ CustomSupportEnabled = $true } -Confirm:$false
-
-# Update only one company profile field and return the refreshed payload
-Set-M365AdminCompanySetting -Name Profile -Settings @{ Name = 'Contoso' } -PassThru -Confirm:$false
-
 # Retrieve the Copilot overview payloads
 Get-M365AdminCopilotOverview
 
@@ -483,12 +477,6 @@ Get-M365AdminCopilotPinPolicy
 
 # Retrieve the current Agents Frontier access policy
 Get-M365AdminAgentFrontierAccess
-
-# Update the Copilot pin policy
-Set-M365AdminCopilotPinPolicy -Settings @{ CopilotPinningPolicy = 1 } -Confirm:$false
-
-# Update the Agents Frontier access policy
-Set-M365AdminAgentFrontierAccess -Settings @{ FrontierPolicy = 1 } -Confirm:$false
 
 # Retrieve the raw Copilot settings payload bundle
 Get-M365AdminCopilotSetting -Raw
@@ -528,12 +516,6 @@ Get-M365AdminBookingsSetting -Raw
 # Retrieve People settings org data
 Get-M365AdminPeopleSetting
 
-# Update Bing data collection consent
-Set-M365AdminSecuritySetting -Name BingDataCollection -Settings @{ IsBingDataCollectionConsented = $false } -Confirm:$false
-
-# Update the People pronouns toggle
-Set-M365AdminPeopleSetting -Name Pronouns -Settings @{ isEnabledInOrganization = $true } -Confirm:$false
-
 # Retrieve the canonical service view; legacy aliases such as MicrosoftToDo still resolve here
 Get-M365AdminService -Name Todo
 
@@ -555,23 +537,14 @@ Get-M365AdminDomain -Dependencies -DomainName 'contoso.com' -DependencyKind 1
 # Retrieve Microsoft 365 Groups org settings
 Get-M365AdminMicrosoft365GroupSetting
 
-# Update the Microsoft 365 Groups guest user policy payload
-Set-M365AdminMicrosoft365GroupSetting -Name GuestUserPolicy -Settings @{ AllowGuestInvitations = $false } -Confirm:$false
-
 # Retrieve Microsoft 365 installation options
 Get-M365AdminMicrosoft365InstallationOption
 
 # Retrieve Project settings
 Get-M365AdminAppSetting -Name Project
 
-# Update Project settings and return the refreshed payload
-Set-M365AdminAppSetting -Name Project -Settings @{ IsRoadmapEnabled = $false } -PassThru -Confirm:$false
-
 # Retrieve grouped user-owned apps and services settings
 Get-M365AdminUserOwnedAppSetting
-
-# Disable trials while leaving the other user-owned app settings unchanged
-Set-M365AdminUserOwnedAppSetting -LetUsersStartTrials $false -PassThru -Confirm:$false
 
 # Retrieve pay-as-you-go service settings
 Get-M365AdminPayAsYouGoService
@@ -602,6 +575,42 @@ Get-M365AdminShellInfo -Force
 
 # Invoke a direct authenticated request to the admin center
 Invoke-M365AdminRestMethod -Path '/admin/api/coordinatedbootstrap/shellinfo'
+```
+
+## Preview settings changes
+
+Verify the account and tenant with `Test-M365PortalIdentity` first. These
+examples use `-WhatIf`. They can read the current configuration but do
+not save changes. To apply an intended change, review the values, replace
+`-WhatIf` with `-Confirm` and add `-PassThru` for the refreshed result.
+
+```powershell
+# Preview changes to the company Help Desk payload
+Set-M365AdminCompanySetting -Name HelpDesk -Settings @{ CustomSupportEnabled = $true } -WhatIf
+
+# Preview changes to only one company profile field
+Set-M365AdminCompanySetting -Name Profile -Settings @{ Name = 'Contoso' } -WhatIf
+
+# Preview changes to the Copilot pin policy
+Set-M365AdminCopilotPinPolicy -Settings @{ CopilotPinningPolicy = 1 } -WhatIf
+
+# Preview changes to the Agents Frontier access policy
+Set-M365AdminAgentFrontierAccess -Settings @{ FrontierPolicy = 1 } -WhatIf
+
+# Preview changes to Bing data collection consent
+Set-M365AdminSecuritySetting -Name BingDataCollection -Settings @{ IsBingDataCollectionConsented = $false } -WhatIf
+
+# Preview changes to the People pronouns toggle
+Set-M365AdminPeopleSetting -Name Pronouns -Settings @{ isEnabledInOrganization = $true } -WhatIf
+
+# Preview changes to the Microsoft 365 Groups guest user policy payload
+Set-M365AdminMicrosoft365GroupSetting -Name GuestUserPolicy -Settings @{ AllowGuestInvitations = $false } -WhatIf
+
+# Preview changes to Project settings
+Set-M365AdminAppSetting -Name Project -Settings @{ IsRoadmapEnabled = $false } -WhatIf
+
+# Preview disabling trials
+Set-M365AdminUserOwnedAppSetting -LetUsersStartTrials $false -WhatIf
 ```
 
 ## License

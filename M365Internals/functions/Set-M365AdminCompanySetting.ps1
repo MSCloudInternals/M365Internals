@@ -28,14 +28,14 @@
         Prompts for confirmation before submitting the update.
 
     .EXAMPLE
-        Set-M365AdminCompanySetting -Name HelpDesk -Settings @{ CustomSupportEnabled = $true } -Confirm:$false
+        Set-M365AdminCompanySetting -Name HelpDesk -Settings @{ CustomSupportEnabled = $true } -WhatIf
 
-        Updates the Help Desk company settings payload.
+        Previews changes to the Help Desk company settings payload.
 
     .EXAMPLE
-        Set-M365AdminCompanySetting -Name Profile -Settings @{ Name = 'Contoso' } -PassThru -Confirm:$false
+        Set-M365AdminCompanySetting -Name Profile -Settings @{ Name = 'Contoso' } -WhatIf
 
-        Updates only the supplied Profile keys and returns the refreshed payload.
+        Previews changes to only the supplied Profile keys. To apply after confirmation and return the refreshed result, replace -WhatIf with -Confirm -PassThru.
 
     .OUTPUTS
         Object

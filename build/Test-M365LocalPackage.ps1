@@ -7,6 +7,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $source = (Resolve-Path -LiteralPath $ModulePath).ProviderPath
+if (-not (Test-Path -LiteralPath (Join-Path $source 'metadata/portal-surface-registry.json') -PathType Leaf)) {
+    throw 'The staged metadata registry is required. Run Stage-M365Release.ps1 first.'
+}
 $version = (Import-PowerShellDataFile -LiteralPath (Join-Path $source 'M365Internals.psd1')).ModuleVersion
 $repository = 'M365Local' + [guid]::NewGuid().ToString('N')
 $root = [IO.Directory]::CreateTempSubdirectory('m365-package-').FullName

@@ -23,9 +23,9 @@
         Prompts for confirmation before submitting the update.
 
     .EXAMPLE
-        Set-M365AdminAgentFrontierAccess -Settings @{ FrontierPolicy = 0 } -Confirm:$false
+        Set-M365AdminAgentFrontierAccess -Settings @{ FrontierPolicy = 0 } -WhatIf
 
-        Updates the Agents Frontier access policy.
+        Previews changes to the Agents Frontier access policy.
 
     .OUTPUTS
         Object

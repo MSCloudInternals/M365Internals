@@ -47,6 +47,13 @@ Describe 'M365Internals release staging' {
         }
     }
 
+    It 'refuses a source-only package before creating a feed' {
+        $source = Join-Path $TestDrive 'unstaged'
+        $null = New-Item -ItemType Directory -Path $source
+        $scriptPath = Join-Path $repository 'build/Test-M365LocalPackage.ps1'
+        { & $scriptPath -ModulePath $source } | Should -Throw '*staged metadata registry is required*'
+    }
+
     It 'rejects altered staged metadata' {
         $path = Join-Path $modulePath 'metadata/portal-surface-registry.json'
         $original = [IO.File]::ReadAllBytes($path)

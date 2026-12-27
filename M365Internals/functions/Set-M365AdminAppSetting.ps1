@@ -26,9 +26,9 @@
         Prompts for confirmation before submitting the update.
 
     .EXAMPLE
-        Set-M365AdminAppSetting -Name OfficeScripts -Settings @{ EnabledOption = 1 } -Confirm:$false
+        Set-M365AdminAppSetting -Name OfficeScripts -Settings @{ EnabledOption = 1 } -WhatIf
 
-        Updates the Office Scripts app settings payload.
+        Previews changes to the Office Scripts app settings payload.
 
     .OUTPUTS
         Object
