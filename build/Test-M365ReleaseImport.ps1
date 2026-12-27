@@ -32,4 +32,4 @@ $entry = $catalog | Where-Object Cmdlet -CEQ 'Get-M365AdminAppSetting'
 if ($entry.GroupKey -cne 'OrgSettingsAndWorkloads') {
     throw 'Expected Get-M365AdminAppSetting in the packaged command catalog under OrgSettingsAndWorkloads.'
 }
-Write-Output "Verified $($catalog.Count) packaged commands, catalog entries and help topics."
+"Verified $($catalog.Count) packaged commands, catalog entries and help topics."
