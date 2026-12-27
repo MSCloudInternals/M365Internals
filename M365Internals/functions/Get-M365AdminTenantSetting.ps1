@@ -95,6 +95,9 @@
 
         $rawResult = Get-M365AdminPortalData -Path $path -Method Get @request
         $typeName = "M365Admin.TenantSetting.$itemName"
+        if ($Name -eq 'ReportsPrivacyEnabled' -and $null -eq $rawResult) {
+            return $null
+        }
         # Keep a malformed array distinct from a scalar Boolean for strict consumers.
         if ($Name -eq 'ReportsPrivacyEnabled' -and $rawResult -is [array]) {
             if (-not $RawJson) {

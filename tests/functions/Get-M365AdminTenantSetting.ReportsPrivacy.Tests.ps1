@@ -26,6 +26,17 @@ InModuleScope M365Internals {
             $script:privacyJson = $null
         }
 
+        It 'passes a missing flag through for validation without caching or inventing false' {
+            $script:privacyJson = 'null'
+            $value = Get-M365AdminTenantSetting -Name ReportsPrivacyEnabled -Force -Raw
+            ($null -eq $value) | Should -BeTrue
+            $script:privacyJson = 'false'
+            $next = Get-M365AdminTenantSetting -Name ReportsPrivacyEnabled -Raw
+            $next | Should -BeOfType [bool]
+            $next | Should -BeFalse
+            Should -Invoke Invoke-WebRequest -Times 2 -Exactly
+        }
+
         It 'preserves <Json> through the portal and cache' -ForEach @(
             @{ Json = 'true'; Array = $false }
             @{ Json = 'false'; Array = $false }
