@@ -33,6 +33,65 @@
 			$exports.JsonSource | Should -Be 'Microsoft.PowerShell.Utility'
 		}
 
+		It "Installs from the README once and imports by name in a fresh shell" -TestCases @{ moduleRoot = $moduleRoot; manifest = $manifest } {
+			$pwsh = Join-Path $PSHOME ($IsWindows ? 'pwsh.exe' : 'pwsh')
+			$readme = Get-Content -LiteralPath (Join-Path (Split-Path $moduleRoot) 'README.md') -Raw
+			$installation = [regex]::Match($readme, '(?ms)^## Installation\r?\n(.*?)(?=^## |\z)').Groups[1].Value
+			$snippet = [regex]::Match($installation, '(?ms)^### Optional current-user installation\r?\n.*?^```powershell\r?\n(.*?)^```\r?$').Groups[1].Value
+			$snippet | Should -Not -BeNullOrEmpty
+
+			$clone = Join-Path $TestDrive 'trusted clone'
+			$unrelated = Join-Path $TestDrive 'unrelated directory'
+			$userRoot = Join-Path $TestDrive 'temporary user'
+			$modules = Join-Path $userRoot ($IsWindows ? 'Documents/PowerShell/Modules' : 'powershell/Modules')
+			$destination = Join-Path $modules 'M365Internals'
+			$null = New-Item -ItemType Directory -Path $clone, $unrelated
+			Copy-Item -LiteralPath $moduleRoot -Destination $clone -Recurse
+
+			$install = {
+				param($userRoot, $modules, $snippet)
+				# Redirect both platform lookups in this child only. Keep a decoy first on PSModulePath.
+				$env:XDG_DATA_HOME = $userRoot
+				$PROFILE.CurrentUserAllHosts = Join-Path $userRoot 'Documents/PowerShell/profile.ps1'
+				$env:PSModulePath = $userRoot, $modules, (Join-Path $PSHOME 'Modules') -join [IO.Path]::PathSeparator
+				$installModule = [scriptblock]::Create($snippet)
+				& $installModule
+				$marker = Join-Path $modules 'M365Internals/README.md'
+				Set-Content -LiteralPath $marker -Value 'keep this edit' -ErrorAction Stop
+				try {
+					& $installModule
+				} catch {
+					$_.FullyQualifiedErrorId
+				}
+			}
+			$output = & $pwsh -NoProfile -NonInteractive -WorkingDirectory $clone -CommandWithArgs $install.ToString() $userRoot $modules $snippet 2>&1
+			$LASTEXITCODE | Should -Be 0 -Because ($output -join [Environment]::NewLine)
+			$output | Should -BeExactly 'DirectoryExist,Microsoft.PowerShell.Commands.NewItemCommand'
+			Get-Content -LiteralPath (Join-Path $destination 'README.md') | Should -BeExactly 'keep this edit'
+			Test-Path -LiteralPath (Join-Path $destination 'M365Internals') | Should -BeFalse
+
+			$probe = {
+				$ErrorActionPreference = 'Stop'
+				$env:PSModulePath = $args[0], (Join-Path $PSHOME 'Modules') -join [IO.Path]::PathSeparator
+				$module = Import-Module -Name M365Internals -PassThru
+				@{
+					Manifest = (Get-Module -Name M365Internals -ListAvailable).Path
+					Root = $module.Path
+					Commands = @($module.ExportedCommands.Keys)
+					Functions = @($module.ExportedFunctions.Keys)
+					Variables = $module.ExportedVariables.Count
+				} | ConvertTo-Json -Compress
+			}
+			$output = & $pwsh -NoProfile -NonInteractive -WorkingDirectory $unrelated -CommandWithArgs $probe.ToString() $modules 2>&1
+			$LASTEXITCODE | Should -Be 0 -Because ($output -join [Environment]::NewLine)
+			$loaded = $output | ConvertFrom-Json
+			$loaded.Manifest | Should -BeExactly (Join-Path $destination 'M365Internals.psd1')
+			$loaded.Root | Should -BeExactly (Join-Path $destination $manifest.RootModule)
+			Compare-Object $manifest.FunctionsToExport $loaded.Commands -CaseSensitive | Should -BeNullOrEmpty
+			Compare-Object $manifest.FunctionsToExport $loaded.Functions -CaseSensitive | Should -BeNullOrEmpty
+			$loaded.Variables | Should -Be 0
+		}
+
 		It "Exports all functions in the public folder" -TestCases @{ moduleRoot = $moduleRoot; manifest = $manifest } {
 			$publicFunctionPath = Join-Path $moduleRoot 'functions'
 			$files = Get-ChildItem $publicFunctionPath -Recurse -File | Where-Object Name -like "*.ps1"
