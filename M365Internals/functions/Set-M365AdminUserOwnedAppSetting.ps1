@@ -27,9 +27,9 @@
         Prompts for confirmation before submitting the updates.
 
     .EXAMPLE
-        Set-M365AdminUserOwnedAppSetting -LetUsersAccessOfficeStore $true -LetUsersStartTrials $false -Confirm:$false
+        Set-M365AdminUserOwnedAppSetting -LetUsersAccessOfficeStore $true -LetUsersStartTrials $false -WhatIf
 
-        Updates the Office Store and trial settings for user-owned apps.
+        Previews changes to the Office Store and trial settings for user-owned apps.
 
     .OUTPUTS
         Object

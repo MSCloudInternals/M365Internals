@@ -33,7 +33,15 @@ async function call(name, args = {}) {
   phase = name;
   if (name === 'm365_directory_count') phase += '.' + args.resource;
   if (name === 'm365_tenant_flag') phase += '.' + args.name;
-  const result = await client.callTool({ name, arguments: args }, undefined, { timeout: 165000 });
+  const started = performance.now();
+  let result;
+  try {
+    result = await client.callTool({ name, arguments: args }, undefined, { timeout: 165000 });
+  } finally {
+    if (process.env.MSCI_LIVE_TIMINGS === '1') {
+      console.error(JSON.stringify({ phase, elapsedMs: Math.round(performance.now() - started) }));
+    }
+  }
   if (result.isError) {
     const code = (() => {
       try {

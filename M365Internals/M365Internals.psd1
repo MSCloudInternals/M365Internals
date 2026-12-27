@@ -12,7 +12,7 @@
 
     CompanyName       = 'Community Contributors'
 
-    Copyright         = '(c) Nathan McNulty. All rights reserved.'
+    Copyright         = 'Copyright (c) 2025 Fabian & Nathan, 2026 MSCloudInternals. MIT license.'
 
     Description       = 'The unofficial PowerShell module for interacting with the Microsoft 365 admin center.'
 
@@ -113,11 +113,10 @@
 
             ProjectUri   = 'https://github.com/MSCloudInternals/M365Internals'
 
-            ReleaseNotes = 'Expanded the Microsoft 365 admin authentication surface with credential, ESTS cookie, Temporary Access Pass, phone sign-in, browser, SSO, and software passkey connection flows, added read-only plus write-capable app-setting, company-setting, security-setting, people-setting, Microsoft 365 Groups-setting, and user-owned app cmdlets, introduced dedicated Agent Frontier access and Copilot pin policy cmdlets, and standardized Settings-family getter output with broad -Raw and -RawJson support.'
+            ReleaseNotes = 'Initial release for PowerShell 7.6 or later. Explore the 80 public commands with Get-M365AdminCommandCatalog. Verify tenant identity with Test-M365PortalIdentity before reading or changing settings. The module uses unofficial Microsoft 365 admin center APIs. Availability depends on tenant features and permissions. Review Get-Help and use -WhatIf on supported settings commands before writing changes.'
 
         }
 
     }
 
 }
-

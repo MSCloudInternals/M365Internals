@@ -19,6 +19,8 @@ Last updated: 2026-03-30
 
 ## Session Reuse And Validation
 
+- In December 2026 a full read-only MCP smoke intermittently returned `request_failed` at service health and `identity_unverified` on the next call. Fresh sessions passed both the focused and complete checks on PowerShell 7.6.6 and 7.7.1. The cause remains unconfirmed. Use `MSCI_LIVE_TIMINGS=1` for phase timings, keep the failure receipt, and start a fresh verified session after identity loss.
+
 - Direct browser-cookie exports have been less reliable for PowerShell reuse than live passkey-backed sessions.
 - `Connect-M365Portal` and `Set-M365PortalConnectionSettings` now accept cookie imports that start without `s.AjaxSessionKey` and let the post-landing bootstrap recover it when the rest of the portal session is valid.
 - Live passkey-backed validation has been the most reliable test path so far for confirming real admin-center reads.

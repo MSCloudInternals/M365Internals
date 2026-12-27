@@ -9,6 +9,9 @@ on:
       - '.github/actions/setup-powershell/action.yml'
       - 'build/Stage-M365Release.ps1'
       - 'build/Test-M365ReleaseImport.ps1'
+      - 'build/Test-M365LocalPackage.ps1'
+      - 'M365Internals/M365Internals.psd1'
+      - 'M365Internals/LICENSE'
 
 permissions: {}
 
@@ -55,3 +58,30 @@ jobs:
       contents: read
     with:
       artifact-name: ${{ needs.stage.outputs.artifact-name }}
+
+  local-package:
+    needs: stage
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2025, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Rehearse packaging in a disposable local repository
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE: ${{ needs.stage.outputs.artifact-name }}
+        run: |
+          $destination = Join-Path $env:RUNNER_TEMP 'candidate'
+          gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY --name $env:CANDIDATE --dir $destination
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item Env:GH_TOKEN
+          ./build/Test-M365LocalPackage.ps1 -ModulePath (Join-Path $destination 'M365Internals')

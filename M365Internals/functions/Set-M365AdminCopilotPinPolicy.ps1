@@ -23,9 +23,9 @@
         Prompts for confirmation before submitting the update.
 
     .EXAMPLE
-        Set-M365AdminCopilotPinPolicy -Settings @{ CopilotPinningPolicy = 0 } -Confirm:$false
+        Set-M365AdminCopilotPinPolicy -Settings @{ CopilotPinningPolicy = 0 } -WhatIf
 
-        Updates the Copilot pin policy.
+        Previews changes to the Copilot pin policy.
 
     .OUTPUTS
         Object

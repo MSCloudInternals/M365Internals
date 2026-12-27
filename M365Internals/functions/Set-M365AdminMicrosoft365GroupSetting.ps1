@@ -26,9 +26,9 @@
         Prompts for confirmation before submitting the update.
 
     .EXAMPLE
-        Set-M365AdminMicrosoft365GroupSetting -Name GuestUserPolicy -Settings @{ AllowGuestInvitations = $false } -Confirm:$false
+        Set-M365AdminMicrosoft365GroupSetting -Name GuestUserPolicy -Settings @{ AllowGuestInvitations = $false } -WhatIf
 
-        Updates the Microsoft 365 Groups guest user policy payload.
+        Previews changes to the Microsoft 365 Groups guest user policy payload.
 
     .OUTPUTS
         Object

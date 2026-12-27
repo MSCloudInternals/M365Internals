@@ -28,14 +28,14 @@
         Prompts for confirmation before submitting the update.
 
     .EXAMPLE
-        Set-M365AdminPeopleSetting -Name Pronouns -Settings @{ isEnabledInOrganization = $true } -Confirm:$false
+        Set-M365AdminPeopleSetting -Name Pronouns -Settings @{ isEnabledInOrganization = $true } -WhatIf
 
-        Updates the People Pronouns settings payload.
+        Previews changes to the People Pronouns settings payload.
 
     .EXAMPLE
-        Set-M365AdminPeopleSetting -Name Pronouns -Settings @{ isEnabledInOrganization = $true } -PassThru -Confirm:$false
+        Set-M365AdminPeopleSetting -Name NamePronunciation -Settings @{ isEnabledInOrganization = $true } -WhatIf
 
-        Updates only the supplied People keys and returns the refreshed payload.
+        Previews changes to the name pronunciation setting. To apply after confirmation and return the refreshed result, replace -WhatIf with -Confirm -PassThru.
 
     .OUTPUTS
         Object
