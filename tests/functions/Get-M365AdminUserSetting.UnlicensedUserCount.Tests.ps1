@@ -48,5 +48,23 @@ InModuleScope M365Internals {
             $typed.RawData | Should -Be 0
             Should -Invoke Invoke-WebRequest -Times 2 -Exactly
         }
+
+        It 'preserves a singleton array through transport and the warm cache' {
+            $script:unlicensedUserCountJson = '[7]'
+            $fresh = Get-M365AdminUserSetting -Name UnlicensedUserCount -Force
+            $script:unlicensedUserCountJson = '0'
+            $cached = Get-M365AdminUserSetting -Name UnlicensedUserCount
+            foreach ($result in $fresh, $cached) {
+                ($result.Value -is [array]) | Should -BeTrue
+                ($result.RawData -is [array]) | Should -BeTrue
+                $result.Value.Count | Should -Be 1
+                $result.RawData.Count | Should -Be 1
+                $result.Value[0] | Should -Be 7
+                $result.RawData[0] | Should -Be 7
+            }
+            $json = Get-M365AdminUserSetting -Name UnlicensedUserCount -RawJson
+            ($json -replace '\s', '') | Should -BeExactly '[7]'
+            Should -Invoke Invoke-WebRequest -Times 1 -Exactly
+        }
     }
 }

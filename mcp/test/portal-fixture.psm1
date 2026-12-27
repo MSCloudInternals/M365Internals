@@ -84,6 +84,9 @@ function Get-M365AdminUserSetting {
         if ($script:fixtureUnlicensedReads -eq 1) {
             return [pscustomobject]@{ Value=5L; RawData=5L; Endpoint='fixture-secret' }
         }
+        if ($script:fixtureUnlicensedReads -eq 3) {
+            return [pscustomobject]@{ Value=@(7L); RawData=@(7L); Endpoint='fixture-secret' }
+        }
         return [pscustomobject]@{ Value=0L; RawData=0L; Endpoint='fixture-secret' }
     }
     if ($Name -cne 'CurrentUser' -or -not $Raw) { throw 'unexpected user setting' }

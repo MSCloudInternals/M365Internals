@@ -143,6 +143,7 @@ test('M365 count reads reject malformed results and withhold data on session dri
     'null report', 'missing raw', 'missing value', 'object with Value', 'singleton array', 'decimal text',
     'inconsistent value', 'negative', 'boolean', 'fraction', 'unsafe integer', 'string value', 'Int64 overflow',
   ]);
+  await rejectsMalformed(() => call(client, 'm365_directory_count', { resource: 'unlicensedUsers' }), ['singleton array']);
   await rejectsMalformed(restore, [
     'null summary', 'missing count', 'array summary', 'negative', 'boolean', 'fraction',
     'string', 'singleton array', 'object', 'Int32 overflow',
