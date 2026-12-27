@@ -68,11 +68,20 @@ test('listing and disconnected status start no workers for either provider', asy
     assert.ok(tools.some(({ name }) => name === product + '_connect'));
     assert.deepEqual((await call(product + '_status')).structuredContent, disconnected);
   }
-  for (const operation of ['service_health', 'message_center_summary', 'backup_service_status']) {
+  for (const operation of ['directory_sync_status', 'service_health', 'message_center_summary', 'backup_service_status']) {
+    assert.ok(tools.some(({ name }) => name === 'm365_' + operation));
     assert.ok(!tools.some(({ name }) => name === 'purview_' + operation));
     assertError(await call('m365_' + operation), 'not_connected');
   }
   assert.equal(workers.length, 0);
+});
+
+test('a verified Purview session cannot authorize directory sync reads', async (t) => {
+  const { workers, call } = await start(t);
+  assert.deepEqual((await call('purview_connect')).structuredContent, verified);
+  assertError(await call('m365_directory_sync_status'), 'not_connected');
+  assert.deepEqual(workers.map((worker) => worker.product), ['purview']);
+  assert.deepEqual(workers[0].calls, ['connect']);
 });
 
 test('a pending read blocks only its provider and failure allows a retry', async (t) => {

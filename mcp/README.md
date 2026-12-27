@@ -52,6 +52,7 @@ A failed reconnect preserves the old worker. Successful reconnect, disconnect an
 | `m365_current_user` | Admin portal principal ID, display name and UPN. |
 | `m365_domains` | Domain names, up to 50. |
 | `m365_directory_count` | Pass `{"resource":"users"}`, `{"resource":"devices"}` or `{"resource":"unlicensedUsers"}` to get `resource` and `count`. Graph totals for users and devices are eventually consistent. The unlicensed user total comes from the admin center. |
+| `m365_directory_sync_status` | Pass only `{}` to get five Booleans named `isDirSyncEnabled`, `isSyncNormal`, `isPasswordSyncEnabled`, `isPasswordSyncNormal` and `isDirSyncObjectErrors`. |
 | `m365_enhanced_restore_status` | Pass `{}` to get `siteOffboardingCount`, `driveOffboardingCount` and `mailboxOffboardingCount`. Each unavailable subread returns `null`. A zero means the read succeeded with no offboarding units. |
 | `m365_service_health` | Pass `{}` to get `statusText` (nonblank, up to 500 characters) and `serviceCount` (length of the `ServiceStatus` array). The read uses no page limit and omits incident details. |
 | `m365_message_center_summary` | Pass `{}` to get only `unreadMessageCount`, the portal's unread total. |
@@ -60,11 +61,13 @@ A failed reconnect preserves the old worker. Successful reconnect, disconnect an
 | `purview_audit_history` | Existing job metadata, up to 25 per page. |
 | `purview_ediscovery_cases` | Case ID, name, status and type, up to 25. |
 
-The directory, restore, service health, Message Center and backup status reads bypass the local cache. Directory, service and unread message counts must be nonnegative JavaScript safe integers. Message Center accepts an Int32 or Int64 unread total from the portal. Restore counts support nonnegative Int32 values or `null`.
+Directory counts, directory sync status, restore, service health, Message Center and backup status reads bypass the local cache. Directory, service and unread message counts must be nonnegative JavaScript safe integers. Message Center accepts an Int32 or Int64 unread total from the portal. Restore counts support nonnegative Int32 values or `null`.
+
+Directory sync status requires a verified M365 session. The worker calls `Get-M365AdminTenantSetting -Name DirectorySyncManagement -Force -Raw` once and lowercases only the initial `I` of each flag name. It preserves `false` and omits machine and account names, support links and all other details. Missing or incorrectly cased flags and non-Boolean values, including arrays, return `response_invalid`.
 
 Message Center may ignore `-Top 1` and send the full message payload to the PowerShell worker. The worker passes only the unread count to the MCP client and excludes all message records and bodies.
 
-The backup read checks `RawData.serviceStatus` on the typed backup result. All three summary reads require the fields listed above, including `disableReason` even when it is `null`. Missing fields, malformed response objects, invalid types and out-of-range values return `response_invalid`.
+The backup read checks `RawData.serviceStatus` on the typed backup result. Service health, Message Center and backup require all fields listed above. Service health `statusText` and backup `status` and `disableReason` accept Unicode text but reject control characters (category `Cc`). The required `disableReason` field may be empty or `null`. Control characters, missing fields, malformed response objects, invalid types and out-of-range values return `response_invalid`.
 
 Only for `unlicensedUsers`, an integer `-1` from the admin center means the total is unavailable. The tool returns the error `count_unavailable` without a total. A string `"-1"`, an integer `-1` for users or devices, other negative counts, missing fields, malformed counts and out-of-range values return `response_invalid`.
 
@@ -74,18 +77,20 @@ For audit history, provide an optional `limit` on the first call. If the result 
 
 Run `npm test` for the offline stdio integration suite. Set `MSCI_PWSH` to the absolute path of the PowerShell executable you want to test. See the [maintainer validation handoff](../docs/milestone-1-validation.md) for the two-runtime commands.
 
-Run `npm run test:installed` after `npm ci` to check the ten-tool M365 inventory and exercise an isolated checkout with a synthetic portal. The test reinstalls production dependencies from the local npm cache.
+Run `npm run test:installed` after `npm ci` to check the eleven-tool M365 inventory and exercise an isolated checkout with a synthetic portal. The test reinstalls production dependencies from the local npm cache.
 
 Run `npm run test:live` with one or both providers explicitly configured for a lab. The auth flow can open a browser. The smoke test reports only counts and verdicts.
 
-With M365 enabled, the smoke test verifies the account and tenant before reading the current principal, domains and all three `m365_directory_count` resources. It records `unlicensedUsers` as `"unavailable"` on `count_unavailable` and continues. Each `m365_enhanced_restore_status` count retains its own value, including `null` for an unavailable read and `0` for a successful empty read.
+With M365 enabled, the smoke test verifies the account and tenant before reading the current principal, domains and all three `m365_directory_count` resources. It records `unlicensedUsers` as `"unavailable"` on `count_unavailable` and continues.
 
-The test then validates service health, Message Center and backup service status. It reports only `serviceCount`, `unreadMessageCount` and a `backupServiceStatusCheck` verdict for these reads. It never prints status text or disable reasons. A failed restore or summary check reports the phase and a fixed error code, sets a nonzero exit status and lets the remaining checks run. The test rechecks the verified M365 session, disconnects and confirms the disconnected status.
+For directory sync, the test checks the exact five keys and their Boolean types. It reports only a `directorySyncStatusCheck` verdict and never prints the flags. Each `m365_enhanced_restore_status` count retains its own value, including `null` for an unavailable read and `0` for a successful empty read.
+
+The test then validates service health, Message Center and backup service status. It reports only `serviceCount`, `unreadMessageCount` and a `backupServiceStatusCheck` verdict for these reads. It never prints status text or disable reasons. A failed sync, restore or summary check reports the phase and a fixed error code, sets a nonzero exit status and lets the remaining checks run. The test rechecks the verified M365 session, disconnects and confirms the disconnected status.
 
 For Purview, set `MSCI_LIVE_REQUIRE_AUDIT_CONTINUATION=1` in a lab with enough existing jobs to require distinct IDs across two pages.
 
 ## Lab qualification
 
-The directory, restore, service health, Message Center and backup status tools have offline coverage using synthetic portal responses over stdio. The lab run below did not exercise these reads.
+Directory counts, directory sync status, restore, service health, Message Center and backup status have offline coverage using synthetic portal responses over stdio. The lab run below did not exercise these reads.
 
 The Linux stdio smoke run used M365 software-passkey authentication and the established Purview Edge profile. Both providers verified the account and tenant on the sessions used for their reads. M365 returned its current principal and three domains. Purview returned five device counters, two eDiscovery cases and two distinct audit job IDs across a live continuation. The smoke output recorded counts and verdicts only. Windows SSO and cold browser sign-in remain unqualified for the MCP.

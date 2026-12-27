@@ -64,6 +64,18 @@ async function directoryCount(resource) {
   }
 }
 
+async function directorySyncStatusCheck() {
+  const result = await call('m365_directory_sync_status');
+  z.strictObject({
+    isDirSyncEnabled: z.boolean(),
+    isSyncNormal: z.boolean(),
+    isPasswordSyncEnabled: z.boolean(),
+    isPasswordSyncNormal: z.boolean(),
+    isDirSyncObjectErrors: z.boolean(),
+  }).parse(result);
+  return 'passed';
+}
+
 async function restoreCounts() {
   const result = await call('m365_enhanced_restore_status');
   const counts = {};
@@ -76,7 +88,8 @@ async function restoreCounts() {
 }
 
 const count = z.int().nonnegative();
-const nonblank = (max) => z.string().max(max).regex(/\S/);
+const healthText = (max) => z.string().max(max).refine((value) => !/\p{Cc}/u.test(value));
+const nonblank = (max) => healthText(max).regex(/\S/);
 
 async function serviceCount() {
   const result = await call('m365_service_health');
@@ -90,7 +103,7 @@ async function unreadMessageCount() {
 
 async function backupServiceStatusCheck() {
   const result = await call('m365_backup_service_status');
-  z.strictObject({ status: nonblank(100), disableReason: z.string().max(200).nullable() }).parse(result);
+  z.strictObject({ status: nonblank(100), disableReason: healthText(200).nullable() }).parse(result);
   return 'passed';
 }
 
@@ -124,6 +137,7 @@ try {
     for (const resource of ['users', 'devices', 'unlicensedUsers']) {
       receipt.m365.directoryCounts[resource] = await directoryCount(resource);
     }
+    receipt.m365.directorySyncStatusCheck = await checkRead(directorySyncStatusCheck);
     receipt.m365.restoreCounts = await checkRead(restoreCounts);
     receipt.m365.serviceCount = await checkRead(serviceCount);
     receipt.m365.unreadMessageCount = await checkRead(unreadMessageCount);
