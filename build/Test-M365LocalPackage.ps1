@@ -41,6 +41,16 @@ finally {
         if ($registered) { Unregister-PSResourceRepository -Name $repository }
     }
     finally {
-        Remove-Item -LiteralPath $root -Recurse -Force
+        # Windows can briefly retain a sharing lock on the saved package.
+        for ($attempt = 1; ; $attempt++) {
+            try {
+                Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction Stop
+                break
+            }
+            catch [System.IO.IOException] {
+                if (-not $IsWindows -or ($_.Exception.HResult -band 0xffff) -ne 32 -or $attempt -ge 6) { throw }
+                Start-Sleep -Milliseconds (200 * $attempt)
+            }
+        }
     }
 }
