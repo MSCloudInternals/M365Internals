@@ -22,8 +22,7 @@
             cookies: {
                 getAll: (details, callback) => wrapPromise(browser.cookies.getAll(details), callback)
             },
-            devtools: browser.devtools,
-            webRequest: browser.webRequest
+            devtools: browser.devtools
         };
 
         Object.defineProperty(window, 'chrome', {

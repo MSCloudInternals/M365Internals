@@ -15,9 +15,7 @@
     },
     "permissions": [
         "cookies",
-        "storage",
-        "clipboardWrite",
-        "webRequest"
+        "clipboardWrite"
     ],
     "host_permissions": [
         "https://admin.cloud.microsoft/*"

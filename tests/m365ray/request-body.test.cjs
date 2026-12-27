@@ -41,9 +41,11 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
             }
             vm.runInContext(read(file), context, { timeout: 500 });
         };
+        const manifest = JSON.parse(read('manifest.json').replace(/^\uFEFF/, ''));
+        for (const permission of ['storage', 'webRequest']) {
+            assert.ok(!manifest.permissions.includes(permission), permission);
+        }
         const onMessage = event();
-        const onBeforeRequest = event();
-        const timers = [];
         let messageCount = 0;
         const runtime = {
             getURL: (file) => file,
@@ -58,7 +60,6 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
         const fetchFile = async (file) => ({ json: async () => JSON.parse(read(file).replace(/^\uFEFF/, '')) });
         const api = {
             runtime,
-            webRequest: { onBeforeRequest },
             cookies: {
                 getAll({ name }, callback) {
                     const cookies = [{ name, value: 'synthetic-cookie' }];
@@ -73,9 +74,7 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
 
         run('background.js', {
             ...browserGlobals(api),
-            fetch: fetchFile,
-            setTimeout: (callback) => timers.push(callback),
-            setInterval: (callback) => timers.push(callback)
+            fetch: fetchFile
         });
 
         function panel(tabId) {
@@ -129,16 +128,6 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
         assert.equal(firstTab.controls.get('clear-btn').disabled, true);
         assert.equal(firstTab.controls.get('save-btn').disabled, true);
         const url = 'https://admin.cloud.microsoft/admin/api/synthetic';
-        const start = (requestId, tabId) => onBeforeRequest.emit({
-            url, method: 'POST', requestId, tabId, requestBody: { formData: { requestId: [requestId] } }
-        });
-        async function assertUnavailable() {
-            const reply = await runtime.sendMessage({ type: 'GET_REQUEST_BODY', url });
-            assert.equal(reply.success, false);
-            assert.match(reply.error, /unavailable/i);
-            assert.equal(Object.hasOwn(reply, 'body'), false);
-        }
-        await assertUnavailable();
         const uxTab = panel(30);
         await new Promise(setImmediate);
         uxTab.finish(url, { text: 'synthetic body' });
@@ -162,9 +151,6 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
         assert.equal(uxTab.controls.get('action-status').textContent, 'Requests cleared.');
         assert.equal(uxTab.controls.get('save-btn').disabled, true);
         assert.equal(uxTab.controls.get('capture-state').focused, true);
-        start('first', 10);
-        start('second', 10);
-        start('other', 20);
 
         firstTab.finish(url, { text: '{"id":"second"}' });
         firstTab.finish(url, { text: '{"id":"first"}' });
@@ -183,11 +169,8 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
         finishRestrictedRequest('https://example.invalid/admin/api/synthetic');
         assert.equal(restrictedBodyReads, 0, 'untracked hosts are ignored before reading postData');
         firstTab.finish('https://admin.cloud.microsoft/untracked', { text: 'out of scope' });
-        assert.equal(messageCount, 1, 'the panels never request a URL-based fallback');
-        await assertUnavailable();
+        assert.equal(messageCount, 0, 'the panels never request a URL-based fallback');
 
-        start('later', 10);
-        assert.equal(timers.length, 0, 'legacy cleanup cannot leave a stale callback');
         firstTab.finish(url, { text: 'later upload' });
         finishRestrictedRequest('http://admin.cloud.microsoft/admin/api/synthetic');
         assert.equal(restrictedBodyReads, 0, 'HTTP rows are rendered without reading postData');
@@ -267,7 +250,7 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
             assert.doesNotMatch(scripts[index], /^Invoke-M365AdminRestMethod\b/m);
             assert.equal(formTab.list.children[index + 1].children[1].children[0].disabled, true);
         }
-        assert.equal(messageCount, 2, 'form rows never request a URL-based fallback');
+        assert.equal(messageCount, 0, 'form rows never request a URL-based fallback');
 
         const cookie = await runtime.sendMessage({ type: 'GET_COOKIE', cookieName: 'TestCookie' });
         assert.equal(cookie.success, true);

@@ -12,9 +12,7 @@
     },
     "permissions": [
         "cookies",
-        "storage",
         "clipboardWrite",
-        "webRequest",
         "https://admin.cloud.microsoft/*"
     ],
     "browser_specific_settings": {
