@@ -1,18 +1,61 @@
-﻿param ()
+﻿<#
+.SYNOPSIS
+    Validates live Microsoft 365 settings writes in an authorized test tenant.
+.DESCRIPTION
+    Writes unchanged settings and checks both PassThru and a separate forced read.
+    Temporarily changes Bing data collection, name pronunciation and pronouns.
+    Attempts restoration even when a change throws. If restoration fails, check
+    the tenant immediately. The JSON summary contains no setting values.
+.PARAMETER AllowLiveWrites
+    Explicitly permits real tenant reads and writes without confirmation prompts.
+    Without this switch the script stops before creating artifacts or calling any getter.
+.EXAMPLE
+    ./build/live-validate-settings-write-cmdlets.ps1 -AllowLiveWrites
 
+    Runs all checks in the connected test tenant and returns JSON only on success.
+#>
+[CmdletBinding()]
+param (
+    [switch]$AllowLiveWrites
+)
+
+if (-not $AllowLiveWrites) {
+    throw 'Live settings validation requires -AllowLiveWrites.'
+}
+
+$ErrorActionPreference = 'Stop'
 $artifactRoot = Join-Path (Join-Path $PSScriptRoot '..\TestResults') 'Artifacts'
 $logPath = Join-Path $artifactRoot 'live-admin-write-expansion-log.md'
 $resultPath = Join-Path $artifactRoot 'settings-write-validation.json'
 
 $null = New-Item -Path $artifactRoot -ItemType Directory -Force
 
-function Add-RunLog {
-    param (
-        [Parameter(Mandatory)]
-        [string]$Message
-    )
+# Only a fully verified run may leave a success summary.
+[System.IO.File]::Delete($resultPath)
 
-    Add-Content -Path $logPath -Value $Message
+function Get-ValidationValue {
+    param ($Response, [string]$PropertyName, [switch]$Toggle)
+
+    if ($null -eq $Response -or $Response.PSObject.TypeNames -contains 'M365Admin.UnavailableResult' -or
+        ($Response.PSObject.BaseObject -isnot [System.Management.Automation.PSCustomObject] -and
+         $Response -isnot [System.Collections.IDictionary])) {
+        throw 'Expected an available settings object.'
+    }
+
+    $value = $Response.$PropertyName
+    if ($null -eq $value -or ($Toggle -and $value -isnot [bool])) {
+        throw 'Missing or invalid setting value.'
+    }
+
+    # Preserve empty and singleton arrays across the PowerShell pipeline.
+    return ,$value
+}
+
+function ConvertTo-ValidationNode {
+    param ($Value)
+
+    $json = ConvertTo-Json -InputObject $Value -Depth 100 -WarningAction Stop -Compress
+    return ,([System.Text.Json.Nodes.JsonNode]::Parse($json))
 }
 
 function Invoke-NoOpValidation {
@@ -30,22 +73,33 @@ function Invoke-NoOpValidation {
         [string]$PropertyName
     )
 
-    $current = & $Getter
-    $value = $current.$PropertyName
+    $stage = 'baseline'
+    try {
+        $value = Get-ValidationValue (& $Getter) $PropertyName
+        $expected = ConvertTo-ValidationNode $value
 
-    Add-RunLog ("- {0} baseline: {1} = {2}" -f $Label, $PropertyName, (ConvertTo-Json $value -Compress -Depth 20))
+        $stage = 'PassThru'
+        $returned = Get-ValidationValue (& $Setter $value) $PropertyName
+        if (-not [System.Text.Json.Nodes.JsonNode]::DeepEquals($expected, (ConvertTo-ValidationNode $returned))) {
+            throw 'Unexpected setter readback.'
+        }
 
-    $passThru = & $Setter $value
+        $stage = 'forced readback'
+        $actual = Get-ValidationValue (& $Getter) $PropertyName
+        if (-not [System.Text.Json.Nodes.JsonNode]::DeepEquals($expected, (ConvertTo-ValidationNode $actual))) {
+            throw 'Unexpected getter readback.'
+        }
+    }
+    catch {
+        # Maintainer tooling can persist exception messages. Keep service details out.
+        throw "$Label.$PropertyName failed during $stage."
+    }
 
-    Add-RunLog ("- {0} no-op validation succeeded: {1} remained {2}" -f $Label, $PropertyName, (ConvertTo-Json $passThru.$PropertyName -Compress -Depth 20))
-
+    Add-Content -LiteralPath $logPath -Value "- $Label.$PropertyName verified unchanged."
     return [pscustomobject]@{
         Label = $Label
         ValidationType = 'NoOp'
         PropertyName = $PropertyName
-        OriginalValue = $value
-        UpdatedValue = $passThru.$PropertyName
-        RestoredValue = $passThru.$PropertyName
     }
 }
 
@@ -66,35 +120,45 @@ function Invoke-ReversibleToggleValidation {
         [int]$SleepSeconds = 5
     )
 
-    $original = & $Getter
-    $originalValue = [bool]$original.$PropertyName
-    $targetValue = -not $originalValue
-    $updated = $null
-    $restored = $null
-
-    Add-RunLog ("- {0} baseline: {1} = {2}" -f $Label, $PropertyName, ($originalValue.ToString().ToLowerInvariant()))
-    Add-RunLog ("- {0} target change: {1} {2} -> {3}" -f $Label, $PropertyName, ($originalValue.ToString().ToLowerInvariant()), ($targetValue.ToString().ToLowerInvariant()))
-
     try {
-        $null = & $Setter $targetValue
+        $original = Get-ValidationValue (& $Getter) $PropertyName -Toggle
+    }
+    catch {
+        throw "$Label.$PropertyName requires an available Boolean baseline."
+    }
+
+    $target = -not $original
+    try {
+        $null = & $Setter $target
         Start-Sleep -Seconds $SleepSeconds
-        $updated = & $Getter
-        Add-RunLog ("- {0} after change: {1} = {2}" -f $Label, $PropertyName, ([bool]$updated.$PropertyName).ToString().ToLowerInvariant())
+        $updated = Get-ValidationValue (& $Getter) $PropertyName -Toggle
+        if ($updated -ne $target) {
+            throw 'Unexpected change readback.'
+        }
+    }
+    catch {
+        throw "$Label.$PropertyName change failed or could not be verified."
     }
     finally {
-        $null = & $Setter $originalValue
-        Start-Sleep -Seconds $SleepSeconds
-        $restored = & $Getter
-        Add-RunLog ("- {0} after restore: {1} = {2}" -f $Label, $PropertyName, ([bool]$restored.$PropertyName).ToString().ToLowerInvariant())
+        # A failed request may already have changed the tenant.
+        try {
+            $null = & $Setter $original
+            Start-Sleep -Seconds $SleepSeconds
+            $restored = Get-ValidationValue (& $Getter) $PropertyName -Toggle
+            if ($restored -ne $original) {
+                throw 'Unexpected restore readback.'
+            }
+        }
+        catch {
+            throw "$Label.$PropertyName restoration failed or could not be verified. Check the tenant immediately."
+        }
     }
 
+    Add-Content -LiteralPath $logPath -Value "- $Label.$PropertyName verified changed and restored."
     return [pscustomobject]@{
         Label = $Label
         ValidationType = 'Toggle'
         PropertyName = $PropertyName
-        OriginalValue = $originalValue
-        UpdatedValue = [bool]$updated.$PropertyName
-        RestoredValue = [bool]$restored.$PropertyName
     }
 }
 
@@ -231,5 +295,6 @@ $summary = [pscustomobject]@{
     Results = $results
 }
 
-$summary | ConvertTo-Json -Depth 20 | Set-Content -Path $resultPath
-$summary | ConvertTo-Json -Depth 10
+$json = $summary | ConvertTo-Json -Depth 10
+Set-Content -LiteralPath $resultPath -Value $json
+$json
