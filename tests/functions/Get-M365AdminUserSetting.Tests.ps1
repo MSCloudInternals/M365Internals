@@ -38,17 +38,20 @@
         }
     }
 
-    It 'stops before reusing the role principal after a connection change' {
-        InModuleScope M365Internals {
+    It 'stops <Selection> before sending a role principal from a previous connection' -ForEach @(
+        @{ Selection = 'All'; SwitchPath = '/admin/api/users/products' }
+        @{ Selection = 'Roles'; SwitchPath = '/admin/api/users/currentUser' }
+    ) {
+        InModuleScope M365Internals -Parameters @{ ViewName = $Selection; ChangeAt = $SwitchPath } {
             $original = $script:m365PortalConnectionGeneration
             try {
                 Mock Get-M365AdminPortalData {
-                    if ($Path -eq '/admin/api/users/products') {
+                    if ($Path -eq $ChangeAt) {
                         $script:m365PortalConnectionGeneration = [guid]::NewGuid()
                     }
                     [pscustomobject]@{ ObjectId = 'user-1' }
                 }
-                { Get-M365AdminUserSetting -Force -Raw } | Should -Throw '*connection changed*'
+                { Get-M365AdminUserSetting -Name $ViewName -Force -Raw } | Should -Throw '*connection changed*'
                 Should -Invoke Get-M365AdminPortalData -Times 0 -Exactly -ParameterFilter {
                     $Path -eq '/admin/api/users/getuserroles'
                 }
