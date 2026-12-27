@@ -8,7 +8,9 @@ import { z } from 'zod';
 
 const workerScript = fileURLToPath(new URL('./worker.ps1', import.meta.url));
 const m365Manifest = fileURLToPath(new URL('../M365Internals/M365Internals.psd1', import.meta.url));
+const maxRequestChars = 16384; // PowerShell ReadLine().Length excludes the newline.
 const maxLineBytes = 256 * 1024;
+const responseDecoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const disconnectStatus = { connected: false, accountVerification: 'Unknown', resourceTenantVerification: 'Unknown' };
 const messages = {
   busy: 'Another operation is already running for this product.',
@@ -84,6 +86,25 @@ const products = {
         input: empty,
         output: z.object({ id: text(64), displayName: text(200), principalName: text(200) }).strict(),
       },
+      directory_count: {
+        title: 'Count Microsoft 365 users, devices or unlicensed users',
+        description: 'Read an eventually consistent Graph total for users or devices, or the admin center total for unlicensedUsers.',
+        input: z.object({ resource: z.enum(['users', 'devices', 'unlicensedUsers']) }).strict(),
+        output: z.object({
+          resource: z.enum(['users', 'devices', 'unlicensedUsers']),
+          count: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+        }).strict(),
+      },
+      enhanced_restore_status: {
+        title: 'Get Microsoft 365 enhanced restore status',
+        description: 'Read site, drive and mailbox offboarding counts. Each unavailable count is null.',
+        input: empty,
+        output: z.object({
+          siteOffboardingCount: count.nullable(),
+          driveOffboardingCount: count.nullable(),
+          mailboxOffboardingCount: count.nullable(),
+        }).strict(),
+      },
     },
   },
 };
@@ -114,6 +135,8 @@ export class Worker {
       detached: process.platform !== 'win32',
     });
     this.child.stdout.on('data', (chunk) => this.receive(chunk));
+    this.child.stdout.on('error', () => this.close('worker_unavailable'));
+    this.child.stdout.on('end', () => this.close('worker_unavailable'));
     this.child.on('error', () => this.close('worker_unavailable'));
     this.child.on('exit', () => this.close('worker_unavailable'));
     this.child.stdin.on('error', () => this.close('worker_unavailable'));
@@ -134,15 +157,16 @@ export class Worker {
     }
     let record;
     try {
-      record = JSON.parse(this.buffer.subarray(0, newline).toString('utf8'));
+      record = JSON.parse(responseDecoder.decode(this.buffer.subarray(0, newline)));
     } catch {
       this.close('response_invalid');
       return;
     }
     this.buffer = Buffer.alloc(0);
     const pending = this.pending;
-    if (!record || record.id !== pending.id || Object.keys(record).length !== 3 ||
-        (record.ok !== true && record.ok !== false)) {
+    if (!record || typeof record !== 'object' || Array.isArray(record) ||
+        record.id !== pending.id || typeof record.ok !== 'boolean' ||
+        Object.keys(record).length !== 3 || !Object.hasOwn(record, record.ok ? 'data' : 'error')) {
       this.close('response_invalid');
       return;
     }
@@ -168,6 +192,16 @@ export class Worker {
     if (this.pending) return Promise.reject(new Error('busy'));
     if (signal?.aborted) return Promise.reject(new Error('cancelled'));
     const id = randomUUID().replaceAll('-', '');
+    let line;
+    try {
+      line = JSON.stringify({ id, operation, arguments: args });
+    } catch {
+      return Promise.reject(new Error('invalid_request'));
+    }
+    if (line.length > maxRequestChars || typeof operation !== 'string' ||
+        !args || typeof args !== 'object' || Array.isArray(args) || typeof args.toJSON === 'function') {
+      return Promise.reject(new Error('invalid_request'));
+    }
     return new Promise((resolve, reject) => {
       const abort = () => this.close('cancelled');
       const timer = setTimeout(() => this.close('timeout'), timeout);
@@ -182,15 +216,20 @@ export class Worker {
         },
       };
       signal?.addEventListener('abort', abort, { once: true });
-      this.child.stdin.write(JSON.stringify({ id, operation, arguments: args }) + '\n', (error) => {
-        if (error) this.close('worker_unavailable');
-      });
+      try {
+        this.child.stdin.write(line + '\n', (error) => {
+          if (error) this.close('worker_unavailable');
+        });
+      } catch {
+        this.close('worker_unavailable');
+      }
     });
   }
 
   close(reason = 'worker_unavailable') {
     if (this.closed) return;
     this.closed = true;
+    this.buffer = Buffer.alloc(0);
     this.pending?.finish(reason);
     this.child.stdin.destroy();
     const pid = this.child.pid;

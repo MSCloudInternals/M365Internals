@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+
+const scratch = mkdtempSync(join(realpathSync(tmpdir()), 'msci-installed-'));
+const checkout = join(scratch, 'checkout with spaces');
+const mcp = join(checkout, 'mcp');
+const disconnected = { connected: false, accountVerification: 'Unknown', resourceTenantVerification: 'Unknown' };
+
+function installFixture() {
+  const module = join(checkout, 'M365Internals');
+  const bridge = 'internal/functions/M365McpBridge.ps1';
+  // Keep the fixture two directories below the checkout so its relative bridge import works.
+  mkdirSync(join(module, 'test'), { recursive: true });
+  mkdirSync(join(module, 'internal/functions'), { recursive: true });
+  copyFileSync(new URL('./portal-fixture.psm1', import.meta.url), join(module, 'test/portal-fixture.psm1'));
+  copyFileSync(new URL('../../M365Internals/' + bridge, import.meta.url), join(module, bridge));
+  writeFileSync(join(module, 'M365Internals.psd1'),
+    "@{ ModuleVersion = '1.0.0'; RootModule = 'test/portal-fixture.psm1' }\n");
+}
+
+async function smoke() {
+  const cwd = join(scratch, 'client');
+  mkdirSync(cwd);
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [join(mcp, 'server.mjs')],
+    cwd,
+    env: {
+      HOME: cwd, USERPROFILE: cwd, TMPDIR: scratch, TEMP: scratch, TMP: scratch,
+      POWERSHELL_TELEMETRY_OPTOUT: '1', POWERSHELL_UPDATECHECK: 'Off',
+      MSCI_PWSH: process.env.MSCI_PWSH || 'pwsh',
+    },
+    stderr: 'pipe',
+  });
+  let stderr = '';
+  transport.stderr.on('data', (chunk) => { stderr += chunk; });
+  const client = new Client({ name: 'installed-smoke', version: '1.0.0' });
+  const errors = [];
+  client.onerror = (error) => errors.push(error);
+  async function check(name, expected) {
+    const result = await client.callTool({ name, arguments: {} });
+    assert.doesNotMatch(JSON.stringify(result), /fixture-secret|canary/);
+    assert.ok(!result.isError, name);
+    assert.deepEqual(result.structuredContent, expected, name);
+    assert.deepEqual(result.content, [{ type: 'text', text: JSON.stringify(result.structuredContent) }], name);
+  }
+
+  try {
+    await client.connect(transport);
+    const { tools } = await client.listTools();
+    assert.ok(tools.every(({ name }) => name.startsWith('m365_')));
+    assert.ok(tools.some(({ name }) => name === 'm365_domains'));
+    await check('m365_status', disconnected);
+
+    installFixture();
+    await check('m365_connect', { connected: true, accountVerification: 'Verified', resourceTenantVerification: 'Verified' });
+    await check('m365_domains', { items: [{ name: 'example.test' }], truncated: false });
+    await check('m365_disconnect', disconnected);
+    await check('m365_status', disconnected);
+  } finally {
+    await client.close();
+    assert.deepEqual(errors, []);
+    assert.equal(stderr, '');
+  }
+}
+
+try {
+  mkdirSync(mcp, { recursive: true });
+  for (const file of ['package.json', 'package-lock.json', 'server.mjs', 'worker.ps1']) {
+    copyFileSync(new URL('../' + file, import.meta.url), join(mcp, file));
+  }
+  execFileSync(process.execPath, [
+    process.env.npm_execpath, 'ci', '--omit=dev', '--ignore-scripts', '--offline', '--no-audit', '--no-fund',
+  ], { cwd: mcp, stdio: 'inherit' });
+  await smoke();
+} finally {
+  rmSync(scratch, { recursive: true, force: true, maxRetries: 3 });
+}
+console.log('Installed M365 stdio smoke passed.');

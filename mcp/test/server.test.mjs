@@ -45,8 +45,20 @@ const verified = { connected: true, accountVerification: 'Verified', resourceTen
 test('lists schemas without importing modules or starting sign-in', async (t) => {
   const client = await start(t, { MSCI_M365_MODULE: '/unavailable/module.psd1' });
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 5);
+  assert.equal(tools.length, 7);
   assert.ok(tools.every(({ name }) => name.startsWith('m365_')));
+  const directory = tools.find(({ name }) => name === 'm365_directory_count');
+  const restore = tools.find(({ name }) => name === 'm365_enhanced_restore_status');
+  for (const tool of [directory, restore]) {
+    assert.equal(tool.annotations.readOnlyHint, true);
+    assert.equal(tool.inputSchema.additionalProperties, false);
+    assert.equal(tool.outputSchema.additionalProperties, false);
+  }
+  assert.deepEqual(directory.inputSchema.required, ['resource']);
+  assert.deepEqual(directory.inputSchema.properties.resource.enum, ['users', 'devices', 'unlicensedUsers']);
+  assert.deepEqual(directory.outputSchema.required, ['resource', 'count']);
+  assert.deepEqual(restore.inputSchema.properties, {});
+  assert.deepEqual(restore.outputSchema.required, ['siteOffboardingCount', 'driveOffboardingCount', 'mailboxOffboardingCount']);
   assert.deepEqual((await call(client, 'm365_status')).structuredContent, {
     connected: false, accountVerification: 'Unknown', resourceTenantVerification: 'Unknown',
   });
@@ -58,12 +70,88 @@ test('lists schemas without importing modules or starting sign-in', async (t) =>
   });
 });
 
+async function checkCounts(client) {
+  for (const [resource, count] of [['users', 4294967296], ['devices', 0], ['unlicensedUsers', 5], ['unlicensedUsers', 0]]) {
+    const result = await call(client, 'm365_directory_count', { resource });
+    assert.deepEqual(result.structuredContent, { resource, count });
+    assert.deepEqual(JSON.parse(result.content[0].text), { resource, count });
+  }
+  const restore = await call(client, 'm365_enhanced_restore_status');
+  const expected = { siteOffboardingCount: 0, driveOffboardingCount: null, mailboxOffboardingCount: 7 };
+  assert.deepEqual(restore.structuredContent, expected);
+  assert.deepEqual(JSON.parse(restore.content[0].text), expected);
+}
+
 for (const mode of ['browser', 'sso']) {
   test(`connects with the unified M365 ${mode} selector`, async (t) => {
     const client = await start(t, { MSCI_M365_MODULE: fixture, MSCI_M365_AUTH: mode });
     assert.deepEqual((await call(client, 'm365_connect')).structuredContent, verified);
+    await checkCounts(client);
   });
 }
+
+const invalidReads = [
+  ['directory_count', {}],
+  ['directory_count', { Resource: 'users' }],
+  ['directory_count', { resource: 'Users' }],
+  ['directory_count', { resource: 'unlicensedusers' }],
+  ['directory_count', { resource: 'groups' }],
+  ['directory_count', { resource: ['users'] }],
+  ['directory_count', { resource: 'users', raw: true }],
+  ['enhanced_restore_status', { raw: true }],
+];
+
+test('M365 count reads reject invalid arguments independently in PowerShell', async (t) => {
+  const worker = new Worker('m365', { pwsh, module: fixture, auth: 'browser' });
+  t.after(() => worker.close());
+  const request = (operation, args) => worker.request(operation, args, z.unknown(), 5000);
+  assert.deepEqual(await request('connect', {}), verified);
+  for (const [operation, args] of invalidReads) {
+    await assert.rejects(request(operation, args), /^Error: invalid_request$/);
+  }
+});
+
+test('M365 count reads reject malformed results and withhold data on session drift over stdio', async (t) => {
+  const client = await start(t, { MSCI_M365_MODULE: fixture });
+  const users = () => call(client, 'm365_directory_count', { resource: 'users' });
+  const restore = () => call(client, 'm365_enhanced_restore_status');
+  for (const result of [await users(), await restore()]) {
+    assert.equal(JSON.parse(result.content[0].text).code, 'not_connected');
+  }
+  assert.deepEqual((await call(client, 'm365_connect')).structuredContent, verified);
+  for (const [operation, args] of invalidReads) {
+    assert.equal((await call(client, 'm365_' + operation, args)).isError, true);
+  }
+  await checkCounts(client);
+  assert.deepEqual((await users()).structuredContent, { resource: 'users', count: Number.MAX_SAFE_INTEGER });
+  assert.deepEqual((await restore()).structuredContent, {
+    siteOffboardingCount: null, driveOffboardingCount: null, mailboxOffboardingCount: null,
+  });
+  assert.deepEqual((await restore()).structuredContent, {
+    siteOffboardingCount: 0, driveOffboardingCount: 2147483647, mailboxOffboardingCount: 7,
+  });
+  async function rejectsMalformed(read, cases) {
+    for (const reason of cases) {
+      const result = await read();
+      assert.equal(result.isError, true, reason);
+      assert.equal(result.structuredContent, undefined, reason);
+      assert.equal(JSON.parse(result.content[0].text).code, 'response_invalid', reason);
+      assert.doesNotMatch(JSON.stringify(result), /fixture.secret|canary/);
+    }
+  }
+  await rejectsMalformed(users, [
+    'null report', 'missing raw', 'missing value', 'object with Value', 'singleton array', 'decimal text',
+    'inconsistent value', 'negative', 'boolean', 'fraction', 'unsafe integer', 'string value', 'Int64 overflow',
+  ]);
+  await rejectsMalformed(restore, [
+    'null summary', 'missing count', 'array summary', 'negative', 'boolean', 'fraction',
+    'string', 'singleton array', 'object', 'Int32 overflow',
+  ]);
+  const drift = await call(client, 'm365_directory_count', { resource: 'devices' });
+  assert.equal(JSON.parse(drift.content[0].text).code, 'identity_unverified');
+  assert.equal(drift.structuredContent, undefined);
+  assert.equal((await call(client, 'm365_status')).structuredContent.connected, false);
+});
 
 test('isolates services, opaque cursors, failed reconnects and session drift over stdio', async (t) => {
   const temp = await mkdtemp(join(tmpdir(), 'msci-mcp-test-'));
@@ -74,12 +162,13 @@ test('isolates services, opaque cursors, failed reconnects and session drift ove
     MSCI_PURVIEW_MODULE: fixture, MSCI_PURVIEW_PROFILE: fail,
   });
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 11);
+  assert.equal(tools.length, 13);
   assert.ok(tools.find(({ name }) => name === 'purview_audit_history').inputSchema.properties.cursor);
   assert.equal((await call(client, 'm365_connect', { key: 'client-supplied' })).isError, true);
   assert.deepEqual((await call(client, 'm365_connect')).structuredContent, verified);
   assert.deepEqual((await call(client, 'purview_connect')).structuredContent, verified);
   assert.equal((await call(client, 'purview_device_health')).structuredContent.last30Days, 5);
+  await checkCounts(client);
   assert.equal((await call(client, 'm365_current_user')).structuredContent.principalName, 'admin@example.test');
   assert.equal((await call(client, 'm365_domains')).structuredContent.items[0].name, 'example.test');
   assert.deepEqual((await call(client, 'm365_domains')).structuredContent.items, []);

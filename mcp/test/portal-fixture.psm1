@@ -78,9 +78,72 @@ function Test-M365PortalIdentity {
 }
 function Get-M365AdminUserSetting {
     param($Name,[switch]$Force,[switch]$Raw)
+    if (-not $Force) { throw 'expected fresh user setting' }
+    if ($Name -ceq 'UnlicensedUserCount' -and -not $Raw) {
+        $script:fixtureUnlicensedReads++
+        if ($script:fixtureUnlicensedReads -eq 1) {
+            return [pscustomobject]@{ Value=5L; RawData=5L; Endpoint='fixture-secret' }
+        }
+        return [pscustomobject]@{ Value=0L; RawData=0L; Endpoint='fixture-secret' }
+    }
+    if ($Name -cne 'CurrentUser' -or -not $Raw) { throw 'unexpected user setting' }
     # The actual M365 module republishes metadata during normal refresh.
     $script:m365PortalConnection = @{TenantId=$script:m365PortalConnection.TenantId}
     @{ UserInfo=@{ObjectId='fixture-admin';UserPrincipalName='admin@example.test';DisplayName='Lab Admin';Raw='fixture-secret'} }
+}
+function Get-M365AdminReportSetting {
+    [CmdletBinding()]
+    param($Name,[switch]$Force)
+    if (-not $Force) { throw 'expected fresh report' }
+    if ($Name -ceq 'DeviceCount') {
+        $script:fixtureDeviceReads++
+        if ($script:fixtureDeviceReads -eq 2) { $script:m365PortalSession = New-FixtureSession m365 }
+        return [pscustomobject]@{ Value=0L; RawData=0L; Endpoint='fixture-secret' }
+    }
+    if ($Name -cne 'UserCount') { throw 'unexpected report' }
+    $script:fixtureUserReads++
+    switch ($script:fixtureUserReads) {
+        1 { return [pscustomobject]@{ Value=4294967296L; RawData='004294967296'; Endpoint='fixture-secret' } }
+        2 { return [pscustomobject]@{ Value=9007199254740991L; RawData=9007199254740991L } }
+        3 { return $null }
+        4 { return [pscustomobject]@{ Value=7 } }
+        5 { return [pscustomobject]@{ RawData=7 } }
+        6 { return [pscustomobject]@{ Value=7; RawData=[pscustomobject]@{ Value=7; Raw='fixture-secret' } } }
+        7 { return [pscustomobject]@{ Value=7; RawData=@(7) } }
+        8 { return [pscustomobject]@{ Value=7; RawData='7.0' } }
+        9 { return [pscustomobject]@{ Value=7; RawData='8' } }
+        10 { return [pscustomobject]@{ Value=-1; RawData=-1 } }
+        11 { return [pscustomobject]@{ Value=$false; RawData=$false } }
+        12 { return [pscustomobject]@{ Value=1.5; RawData=1.5 } }
+        13 { return [pscustomobject]@{ Value=9007199254740992L; RawData=9007199254740992L } }
+        14 { return [pscustomobject]@{ Value='7'; RawData='7' } }
+        15 { return [pscustomobject]@{ Value=7; RawData='9223372036854775808' } }
+    }
+}
+function Get-M365AdminEnhancedRestoreStatus {
+    [CmdletBinding()]
+    param([switch]$Force)
+    if (-not $Force) { throw 'expected fresh restore status' }
+    $summary = [pscustomobject]@{
+        SiteOffboardingCount=0; DriveOffboardingCount=$null; MailboxOffboardingCount=7
+        RawResponses=@('fixture-secret')
+    }
+    $script:fixtureRestoreReads++
+    switch ($script:fixtureRestoreReads) {
+        2 { $summary.SiteOffboardingCount=$null; $summary.MailboxOffboardingCount=$null }
+        3 { $summary.DriveOffboardingCount=2147483647L }
+        4 { return $null }
+        5 { return [pscustomobject]@{ SiteOffboardingCount=0; MailboxOffboardingCount=7 } }
+        6 { return ,@($summary) }
+        7 { $summary.SiteOffboardingCount=-1 }
+        8 { $summary.DriveOffboardingCount=$false }
+        9 { $summary.MailboxOffboardingCount=1.5 }
+        10 { $summary.SiteOffboardingCount='7' }
+        11 { $summary.DriveOffboardingCount=@(7) }
+        12 { $summary.MailboxOffboardingCount=@{ Value=7 } }
+        13 { $summary.SiteOffboardingCount=2147483648L }
+    }
+    $summary
 }
 function Invoke-M365PortalRequest {
     param($Path,$WebSession,[switch]$SkipConnectionRefresh,[switch]$SkipAutoHeal,[switch]$RawResponse)

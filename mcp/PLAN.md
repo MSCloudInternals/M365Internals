@@ -6,5 +6,6 @@
 4. Keep Purview audit cursors in their owning worker. Expire them, cap their number, carry the original size, and consume them after a successful continuation. Expose only random handles to clients.
 5. Bound worker traffic and execution time. Treat protocol failures as worker failures. Return fixed error codes and project explicit result fields.
 6. Verify genuine MCP client calls over stdio, worker recovery, input validation, session drift, and audit capability lifetime. Run matching lab smoke checks against both providers.
+7. After `npm ci`, run `npm run test:installed` to reinstall locked production dependencies offline in a temporary checkout with spaces. From an unrelated working directory, the SDK client lists tools and checks status before the module exists, then connects to a synthetic sibling M365 module, reads domains, and disconnects.
 
 Independent design review kept the shared host and isolated workers. It identified M365 metadata replacement during normal refresh, Purview verification expiry on refresh, tenant-scoped caches, and continuation counters that repeat in live responses. The verification and lifecycle tests cover those boundaries.
