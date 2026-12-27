@@ -130,6 +130,116 @@ InModuleScope M365Internals {
             $result.Value | Should -Be 42
         }
 
+        Context 'Enhanced Restore Graph batch' {
+            BeforeEach {
+                $script:originalRestoreConnection = $script:m365PortalConnection
+                $script:m365PortalConnection = [pscustomobject]@{ TenantId = '11111111-1111-1111-1111-111111111111' }
+                Mock Get-M365Cache { }
+                Mock Set-M365Cache { }
+                Mock Get-M365AdminAccessToken { throw 'Unexpected GraphAT lookup.' }
+            }
+
+            AfterEach {
+                $script:m365PortalConnection = $script:originalRestoreConnection
+                Remove-Variable originalRestoreConnection -Scope Script
+            }
+
+            It 'uses the portal tenant without GraphAT for HTTP <BatchStatus> count subresponses' -ForEach @(
+                @{ BatchStatus = 503 }
+                @{ BatchStatus = 200 }
+            ) {
+                Mock Invoke-RestMethod {
+                    [pscustomobject]@{
+                        responses = @(
+                            @{ id = 'GetOffboardingSiteProtectionUnits'; status = $BatchStatus; body = '0' }
+                            @{ id = 'GetOffboardingDriveProtectionUnits'; status = $BatchStatus; body = '2' }
+                            @{ id = 'GetOffboardingMailboxProtectionUnits'; status = $BatchStatus; body = '7' }
+                        )
+                    }
+                }
+
+                $result = Get-M365AdminEnhancedRestoreStatus
+
+                Should -Invoke Get-M365AdminAccessToken -Times 0
+                Should -Invoke Invoke-RestMethod -Exactly -Times 1 -ParameterFilter {
+                    $Uri -ceq 'https://admin.cloud.microsoft/fd/msgraph/beta/$batch' -and $Method -eq 'Post' -and
+                    $WebSession -eq $script:m365PortalSession -and $Headers.AjaxSessionKey -eq 'synthetic-ajax-canary' -and
+                    $Headers['x-adminapp-request'] -eq '/Settings/enhancedRestore' -and
+                    $Headers['x-ms-mac-target-app'] -eq 'Graph' -and
+                    $Headers['x-anchormailbox'] -eq 'TID:11111111-1111-1111-1111-111111111111' -and
+                    -not $Headers.ContainsKey('Authorization') -and ($Body | ConvertFrom-Json).requests.Count -eq 3
+                }
+                $result.RawResponses.status | Should -Be @($BatchStatus, $BatchStatus, $BatchStatus)
+                if ($BatchStatus -eq 503) {
+                    ($null -eq $result.SiteOffboardingCount) | Should -BeTrue
+                    ($null -eq $result.DriveOffboardingCount) | Should -BeTrue
+                    ($null -eq $result.MailboxOffboardingCount) | Should -BeTrue
+                    Should -Invoke Set-M365Cache -Times 0
+                }
+                else {
+                    $result.SiteOffboardingCount | Should -Be 0
+                    $result.DriveOffboardingCount | Should -Be 2
+                    $result.MailboxOffboardingCount | Should -Be 7
+                    Should -Invoke Set-M365Cache -Exactly -Times 2
+                }
+            }
+
+            It 'stops before sending the batch if the connection refresh fails' {
+                Mock Update-M365PortalConnectionSettings { throw 'Synthetic refresh failure.' }
+                Mock Invoke-RestMethod { }
+
+                {
+                    Invoke-M365AdminGraphRequest -Path '/beta/$batch' -Method Post -AdminAppRequest '/Settings/enhancedRestore'
+                } | Should -Throw 'Synthetic refresh failure.'
+                Should -Invoke Invoke-RestMethod -Times 0
+            }
+
+            It 'exposes only safe HTTP details when the batch transport fails' {
+                Mock Invoke-RestMethod {
+                    $response = [System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]::Forbidden)
+                    throw [Microsoft.PowerShell.Commands.HttpResponseException]::new('synthetic-provider-canary', $response)
+                }
+
+                { Get-M365AdminEnhancedRestoreStatus -ErrorAction Stop } |
+                    Should -Throw 'Failed to retrieve M365 admin enhanced restore status: HTTP 403 (Forbidden).'
+                Should -Invoke Set-M365Cache -Times 0
+            }
+
+            It 'keeps the GraphAT broker for <Case>' -ForEach @(
+                @{ Case = 'explicit authorization'; Overrides = @{ IncludeAuthorizationHeader = $true } }
+                @{ Case = 'a missing tenant'; Overrides = @{}; Tenant = $null }
+                @{ Case = 'an invalid tenant'; Overrides = @{}; Tenant = 'invalid' }
+                @{ Case = 'an empty GUID'; Overrides = @{}; Tenant = [guid]::Empty }
+                @{ Case = 'another path'; Overrides = @{ Path = '/v1.0/$batch' } }
+                @{ Case = 'an absolute path'; Overrides = @{ Path = 'https://admin.cloud.microsoft/fd/msgraph/beta/$batch' } }
+                @{ Case = 'another method'; Overrides = @{ Method = 'Get' } }
+                @{ Case = 'another context'; Overrides = @{ AdminAppRequest = '/homepage' } }
+            ) {
+                if ($_.ContainsKey('Tenant')) {
+                    $script:m365PortalConnection.TenantId = $Tenant
+                }
+                $request = @{ Path = '/beta/$batch'; Method = 'Post'; AdminAppRequest = '/Settings/enhancedRestore' }
+                foreach ($key in $Overrides.Keys) {
+                    $request[$key] = $Overrides[$key]
+                }
+                Mock Get-M365AdminAccessToken {
+                    [pscustomobject]@{ TenantId = '22222222-2222-2222-2222-222222222222'; Token = 'synthetic-bearer-canary' }
+                }
+                Mock Invoke-RestMethod { $Headers }
+
+                $sent = Invoke-M365AdminGraphRequest @request
+
+                Should -Invoke Get-M365AdminAccessToken -Exactly -Times 1 -ParameterFilter { $TokenType -eq 'GraphAT' }
+                $sent['x-anchormailbox'] | Should -Be 'TID:22222222-2222-2222-2222-222222222222'
+                if ($request.IncludeAuthorizationHeader) {
+                    $sent.Authorization | Should -Be 'Bearer synthetic-bearer-canary'
+                }
+                else {
+                    $sent.ContainsKey('Authorization') | Should -BeFalse
+                }
+            }
+        }
+
         It 'sanitizes a direct credential-provider transport failure at the public boundary' {
             Mock Invoke-M365CredentialAuthentication {
                 $response = [System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]::Unauthorized)

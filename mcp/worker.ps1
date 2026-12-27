@@ -157,17 +157,27 @@ function Get-Number($Value) {
     throw 'response_invalid'
 }
 
-function Get-DirectoryCount($Report) {
+class UnlicensedCountUnavailableException : System.Exception {}
+
+function Get-DirectoryCount($Report, [string]$Resource) {
     if ($null -eq $Report -or $Report.GetType() -ne [System.Management.Automation.PSCustomObject]) {
         throw 'response_invalid'
     }
     # Object payloads can also supply a Value property. Require the original scalar
     # to agree with the getter's typed count and fit exactly in a JavaScript number.
     $value = $Report.Value
-    if (($value -isnot [int] -and $value -isnot [long]) -or $value -lt 0 -or $value -gt 9007199254740991L) {
+    if (($value -isnot [int] -and $value -isnot [long]) -or $value -gt 9007199254740991L) {
         throw 'response_invalid'
     }
     $raw = $Report.RawData
+    if ($value -lt 0) {
+        # Only the admin center's matching integer pair signals an unavailable count.
+        if ($Resource -ceq 'unlicensedUsers' -and $value -eq -1 -and
+            ($raw -is [int] -or $raw -is [long]) -and $raw -eq -1) {
+            throw [UnlicensedCountUnavailableException]::new()
+        }
+        throw 'response_invalid'
+    }
     if ($raw -is [string]) {
         $parsed = 0L
         if ($raw -notmatch '\A\s*[0-9]+\s*\z' -or -not [long]::TryParse($raw, [ref]$parsed)) { throw 'response_invalid' }
@@ -331,7 +341,7 @@ function Invoke-PortalRead([string]$Operation, $Arguments) {
                 $report = Get-M365AdminUserSetting -Name UnlicensedUserCount -Force
             }
             else { throw 'invalid_request' }
-            @{ resource = $resource; count = Get-DirectoryCount $report }
+            @{ resource = $resource; count = Get-DirectoryCount $report $resource }
         }
         'enhanced_restore_status' {
             if ($Arguments.psbase.Count -ne 0) { throw 'invalid_request' }
@@ -401,6 +411,9 @@ while ($null -ne ($line = [Console]::ReadLine())) {
         }
         else { throw 'invalid_request' }
         $response = @{ id = $id; ok = $true; data = $result }
+    }
+    catch [UnlicensedCountUnavailableException] {
+        $response = @{ id = $id; ok = $false; error = 'count_unavailable' }
     }
     catch {
         $code = if ($_.FullyQualifiedErrorId -like 'PurviewAuditSearchResponseInvalid*') {

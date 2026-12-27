@@ -57,6 +57,9 @@ test('lists schemas without importing modules or starting sign-in', async (t) =>
   assert.deepEqual(directory.inputSchema.required, ['resource']);
   assert.deepEqual(directory.inputSchema.properties.resource.enum, ['users', 'devices', 'unlicensedUsers']);
   assert.deepEqual(directory.outputSchema.required, ['resource', 'count']);
+  assert.equal(directory.outputSchema.properties.count.type, 'integer');
+  assert.equal(directory.outputSchema.properties.count.minimum, 0);
+  assert.equal(directory.outputSchema.properties.count.maximum, Number.MAX_SAFE_INTEGER);
   assert.deepEqual(restore.inputSchema.properties, {});
   assert.deepEqual(restore.outputSchema.required, ['siteOffboardingCount', 'driveOffboardingCount', 'mailboxOffboardingCount']);
   assert.deepEqual((await call(client, 'm365_status')).structuredContent, {
@@ -143,7 +146,26 @@ test('M365 count reads reject malformed results and withhold data on session dri
     'null report', 'missing raw', 'missing value', 'object with Value', 'singleton array', 'decimal text',
     'inconsistent value', 'negative', 'boolean', 'fraction', 'unsafe integer', 'string value', 'Int64 overflow',
   ]);
-  await rejectsMalformed(() => call(client, 'm365_directory_count', { resource: 'unlicensedUsers' }), ['singleton array']);
+  await rejectsMalformed(() => call(client, 'm365_directory_count', { resource: 'devices' }), ['negative device count']);
+  const unlicensed = () => call(client, 'm365_directory_count', { resource: 'unlicensedUsers' });
+  for (const type of ['Int64', 'Int32']) {
+    const result = await unlicensed();
+    assert.equal(result.isError, true, type);
+    assert.equal(Object.hasOwn(result, 'structuredContent'), false, type);
+    assert.equal(result.content.length, 1, type);
+    assert.equal(result.content[0].type, 'text', type);
+    assert.deepEqual(JSON.parse(result.content[0].text), {
+      code: 'count_unavailable',
+      message: 'The Microsoft 365 admin center did not provide an unlicensed user count.',
+    }, type);
+  }
+  await rejectsMalformed(unlicensed, [
+    'singleton array', 'other negative', 'only value is -1', 'only raw is -1',
+    'string value', 'string raw', 'floating-point value', 'floating-point raw', 'array raw', 'missing raw',
+  ]);
+  const providerError = await unlicensed();
+  assert.equal(JSON.parse(providerError.content[0].text).code, 'request_failed', 'provider exception text');
+  assert.deepEqual((await unlicensed()).structuredContent, { resource: 'unlicensedUsers', count: 0 });
   await rejectsMalformed(restore, [
     'null summary', 'missing count', 'array summary', 'negative', 'boolean', 'fraction',
     'string', 'singleton array', 'object', 'Int32 overflow',

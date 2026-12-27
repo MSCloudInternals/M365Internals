@@ -17,6 +17,7 @@ const messages = {
   cancelled: 'The operation was cancelled.',
   configuration_error: 'Check the local module and authentication configuration.',
   connection_failed: 'The portal sign-in failed.',
+  count_unavailable: 'The Microsoft 365 admin center did not provide an unlicensed user count.',
   cursor_expired: 'This audit cursor expired or belongs to a different connection. Start a new history read.',
   identity_unverified: 'The active account and tenant could not both be verified. Reconnect and try again.',
   invalid_request: 'The request arguments are invalid.',
@@ -180,7 +181,8 @@ export class Worker {
         return;
       }
       pending.finish(null, result.data);
-    } else if (workerErrors.has(record.error)) {
+    } else if (workerErrors.has(record.error) ||
+        (record.error === 'count_unavailable' && pending.unlicensedCount)) {
       pending.finish(record.error);
     } else {
       this.close('response_invalid');
@@ -207,6 +209,7 @@ export class Worker {
       const timer = setTimeout(() => this.close('timeout'), timeout);
       this.pending = {
         id, output,
+        unlicensedCount: operation === 'directory_count' && args.resource === 'unlicensedUsers',
         finish: (error, value) => {
           clearTimeout(timer);
           signal?.removeEventListener('abort', abort);
