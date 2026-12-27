@@ -155,9 +155,27 @@
             }
 
             if ($null -eq $fallbackFailure) {
-                $settings = @($configurationSettings.Settings | Where-Object {
-                    $_.SettingName -is [string] -and -not [string]::IsNullOrWhiteSpace($_.SettingName)
-                })
+                function Get-InventoryProperty {
+                    param($InputObject, [string]$PropertyName)
+
+                    # Keep arrays intact so a single-element array cannot pass as a string name.
+                    if ($InputObject -is [System.Collections.IDictionary]) {
+                        return ,$InputObject[$PropertyName]
+                    }
+                    if ($null -ne $InputObject -and $InputObject.PSObject.Properties[$PropertyName]) {
+                        return ,$InputObject.$PropertyName
+                    }
+                }
+
+                $rows = Get-InventoryProperty $configurationSettings 'Settings'
+                $settings = @(
+                    foreach ($row in $rows) {
+                        $settingName = Get-InventoryProperty $row 'SettingName'
+                        if ($settingName -is [string] -and -not [string]::IsNullOrWhiteSpace($settingName)) {
+                            $row
+                        }
+                    }
+                )
                 if ($settings.Count -eq 0) {
                     $fallbackFailure = New-M365AdminUnavailableResult -Name 'ConfigurationSettings' -Reason 'InvalidPayload' -Description 'The fallback Search configuration inventory returned no usable settings.'
                 }

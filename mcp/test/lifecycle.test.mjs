@@ -9,6 +9,7 @@ import { createServer } from '../server.mjs';
 const verified = { connected: true, accountVerification: 'Verified', resourceTenantVerification: 'Verified' };
 const disconnected = { connected: false, accountVerification: 'Unknown', resourceTenantVerification: 'Unknown' };
 const domains = { items: [], truncated: false };
+const tenantFlags = ['reportsPrivacyEnabled', 'unifiedStorageQuotaEligible', 'hasObjectsWithDirSyncErrors'];
 
 async function start(t) {
   let barrier;
@@ -17,7 +18,7 @@ async function start(t) {
   const server = createServer({ m365: config, purview: config }, (product) => {
     const worker = {
       product, closed: false, calls: [],
-      async request(operation) {
+      async request(operation, args, output) {
         if (this.closed) throw new Error('worker_unavailable');
         this.calls.push(operation);
         if (barrier) {
@@ -25,7 +26,7 @@ async function start(t) {
           barrier = undefined;
           return new Promise((release, reject) => {
             this.fail = (code) => reject(new Error(code));
-            enter({ release, fail: this.fail });
+            enter({ args, output, release, fail: this.fail });
           }).finally(() => { this.fail = undefined; });
         }
         if (operation === 'connect' || operation === 'status') return verified;
@@ -45,10 +46,10 @@ async function start(t) {
   t.after(() => client.close());
   await server.connect(remote);
   await client.connect(local);
-  const call = (name) => client.callTool({ name, arguments: {} });
-  async function hold(name) {
+  const call = (name, args = {}) => client.callTool({ name, arguments: args });
+  async function hold(name, args = {}) {
     const started = new Promise((enter) => { barrier = enter; });
-    const pending = call(name);
+    const pending = call(name, args);
     const controls = await Promise.race([started, pending]);
     assert.ok(controls.fail, name + ' completed before reaching the worker');
     return { pending, ...controls };
@@ -64,6 +65,7 @@ function assertError(result, code) {
 test('listing and disconnected status start no workers for either provider', async (t) => {
   const { client, workers, call } = await start(t);
   const { tools } = await client.listTools();
+  assert.equal(tools.filter(({ name }) => name.startsWith('m365_')).length, 12);
   for (const product of ['m365', 'purview']) {
     assert.ok(tools.some(({ name }) => name === product + '_connect'));
     assert.deepEqual((await call(product + '_status')).structuredContent, disconnected);
@@ -73,15 +75,42 @@ test('listing and disconnected status start no workers for either provider', asy
     assert.ok(!tools.some(({ name }) => name === 'purview_' + operation));
     assertError(await call('m365_' + operation), 'not_connected');
   }
+  assert.ok(tools.some(({ name }) => name === 'm365_tenant_flag'));
+  assert.ok(!tools.some(({ name }) => name === 'purview_tenant_flag'));
+  for (const name of tenantFlags) {
+    assertError(await call('m365_tenant_flag', { name }), 'not_connected');
+  }
   assert.equal(workers.length, 0);
 });
 
-test('a verified Purview session cannot authorize directory sync reads', async (t) => {
+test('a verified Purview session cannot authorize directory sync or tenant flag reads', async (t) => {
   const { workers, call } = await start(t);
   assert.deepEqual((await call('purview_connect')).structuredContent, verified);
   assertError(await call('m365_directory_sync_status'), 'not_connected');
+  assertError(await call('m365_tenant_flag', { name: 'reportsPrivacyEnabled' }), 'not_connected');
   assert.deepEqual(workers.map((worker) => worker.product), ['purview']);
   assert.deepEqual(workers[0].calls, ['connect']);
+});
+
+test('tenant flag reads validate the echoed name, preserve false and stop after disconnect', async (t) => {
+  const { workers, call, hold } = await start(t);
+  assert.deepEqual((await call('m365_connect')).structuredContent, verified);
+  for (const name of tenantFlags) {
+    const read = await hold('m365_tenant_flag', { name });
+    assert.deepEqual(read.args, { name });
+    const other = tenantFlags.find((flag) => flag !== name);
+    assert.equal(read.output.safeParse({ name: other, value: false }).success, false);
+    assert.equal(read.output.safeParse({ name, value: 'false' }).success, false);
+    assert.equal(read.output.safeParse({ name, value: false, raw: true }).success, false);
+    read.release(read.output.parse({ name, value: false }));
+    const result = await read.pending;
+    assert.deepEqual(result.structuredContent, { name, value: false });
+    assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+  }
+  assert.deepEqual((await call('m365_disconnect')).structuredContent, disconnected);
+  assertError(await call('m365_tenant_flag', { name: 'reportsPrivacyEnabled' }), 'not_connected');
+  assert.equal(workers.length, 1);
+  assert.equal(workers[0].closed, true);
 });
 
 test('a pending read blocks only its provider and failure allows a retry', async (t) => {

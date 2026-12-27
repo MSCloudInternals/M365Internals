@@ -42,8 +42,8 @@ async function smoke() {
   const client = new Client({ name: 'installed-smoke', version: '1.0.0' });
   const errors = [];
   client.onerror = (error) => errors.push(error);
-  async function check(name, expected) {
-    const result = await client.callTool({ name, arguments: {} });
+  async function check(name, expected, args = {}) {
+    const result = await client.callTool({ name, arguments: args });
     assert.doesNotMatch(JSON.stringify(result), /fixture-secret|canary/);
     assert.ok(!result.isError, name);
     assert.deepEqual(result.structuredContent, expected, name);
@@ -56,7 +56,7 @@ async function smoke() {
     assert.deepEqual(tools.map(({ name }) => name).sort(), [
       'm365_backup_service_status', 'm365_connect', 'm365_current_user', 'm365_directory_count',
       'm365_directory_sync_status', 'm365_disconnect', 'm365_domains', 'm365_enhanced_restore_status',
-      'm365_message_center_summary', 'm365_service_health', 'm365_status',
+      'm365_message_center_summary', 'm365_service_health', 'm365_status', 'm365_tenant_flag',
     ]);
     await check('m365_status', disconnected);
 
@@ -70,6 +70,13 @@ async function smoke() {
       isPasswordSyncNormal: false,
       isDirSyncObjectErrors: true,
     });
+    for (const [name, value] of [
+      ['reportsPrivacyEnabled', true],
+      ['unifiedStorageQuotaEligible', false],
+      ['hasObjectsWithDirSyncErrors', false],
+    ]) {
+      await check('m365_tenant_flag', { name, value }, { name });
+    }
     await check('m365_service_health', { statusText: 'Service healthy', serviceCount: 31 });
     await check('m365_message_center_summary', { unreadMessageCount: 4294967296 });
     await check('m365_backup_service_status', { status: 'disabled', disableReason: 'Policy' });

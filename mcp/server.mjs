@@ -42,6 +42,7 @@ const cursor = z.string().regex(/^[a-f0-9]{32}$/);
 const limit = (max) => z.number().int().min(1).max(max).optional();
 const count = z.number().int().min(0).max(2147483647);
 const safeCount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+const tenantFlagName = z.enum(['reportsPrivacyEnabled', 'unifiedStorageQuotaEligible', 'hasObjectsWithDirSyncErrors']);
 // Spell out Unicode Cc so the exported JSON Schema works without regex flags.
 const healthText = (max) => z.string().max(max).regex(/^[^\u0000-\u001f\u007f-\u009f]*$/);
 const nonblank = (max) => healthText(max).regex(/\S/);
@@ -99,6 +100,12 @@ const products = {
           resource: z.enum(['users', 'devices', 'unlicensedUsers']),
           count: safeCount,
         }).strict(),
+      },
+      tenant_flag: {
+        title: 'Get a Microsoft 365 tenant flag',
+        description: 'Read one Boolean flag for reports privacy, unified storage quota eligibility or directory sync object errors.',
+        input: z.object({ name: tenantFlagName }).strict(),
+        output: z.object({ name: tenantFlagName, value: z.boolean() }).strict(),
       },
       directory_sync_status: {
         title: 'Get Microsoft 365 directory sync status',
@@ -417,7 +424,10 @@ export function createServer(settings = configuration(), makeWorker = (product, 
           throw new Error('invalid_request');
         }
         if (!slot.worker || slot.worker.closed) throw new Error('not_connected');
-        return slot.worker.request(operation, args, definition.output, 60000, signal);
+        const output = operation === 'tenant_flag'
+          ? definition.output.refine((result) => result.name === args.name)
+          : definition.output;
+        return slot.worker.request(operation, args, output, 60000, signal);
       });
     }
   }
