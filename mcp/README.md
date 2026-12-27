@@ -57,13 +57,21 @@ A failed reconnect preserves the old worker. Successful reconnect, disconnect an
 | `purview_audit_history` | Existing job metadata, up to 25 per page. |
 | `purview_ediscovery_cases` | Case ID, name, status and type, up to 25. |
 
-Both M365 count tools bypass the local cache. Missing fields, malformed counts and values outside the supported range return `response_invalid`. Directory counts support nonnegative JavaScript safe integers. Restore counts support nonnegative Int32 values.
+Both M365 count tools bypass the local cache. Directory counts support nonnegative JavaScript safe integers. Restore counts support nonnegative Int32 values or `null`.
+
+Only for `unlicensedUsers`, an integer `-1` from the admin center means the total is unavailable. The tool returns the error `count_unavailable` without a total. A string `"-1"`, an integer `-1` for users or devices, other negative counts, missing fields, malformed counts and out-of-range values return `response_invalid`.
 
 For audit history, provide an optional `limit` on the first call. If the result has a `nextCursor`, pass it alone as `cursor` on the next call. If a continued read returns `response_invalid`, retry the same cursor while the connection remains active. If it returns `cursor_expired`, start again without a cursor. Each cursor is local to one verified worker and expires after ten minutes. The service's continuation value remains in the worker.
 
 ## Verify
 
-Run `npm test` for the offline stdio integration suite. Set `MSCI_PWSH` to the absolute path of the PowerShell executable you want to test. See the [maintainer validation handoff](../docs/milestone-1-validation.md) for the two-runtime commands. Run `npm run test:live` with one or both providers explicitly configured for a lab. Set `MSCI_LIVE_REQUIRE_AUDIT_CONTINUATION=1` in a lab with enough existing jobs to require distinct IDs across two pages. The live command prints only outcome and row counts. The auth flow can open a browser when needed.
+Run `npm test` for the offline stdio integration suite. Set `MSCI_PWSH` to the absolute path of the PowerShell executable you want to test. See the [maintainer validation handoff](../docs/milestone-1-validation.md) for the two-runtime commands.
+
+Run `npm run test:live` with one or both providers explicitly configured for a lab. The auth flow can open a browser. The smoke test reports only counts and verdicts.
+
+With M365 enabled, the smoke test verifies the account and tenant before reading the current principal, domains, all three `m365_directory_count` resources and `m365_enhanced_restore_status`. It records `unlicensedUsers` as `"unavailable"` on `count_unavailable` and continues with restore and the remaining checks. Each restore count retains its own value, including `null` for an unavailable read and `0` for a successful empty read. A failed restore call reports an error and sets a nonzero exit status. The smoke test rechecks the verified M365 session, disconnects and confirms the disconnected status.
+
+For Purview, set `MSCI_LIVE_REQUIRE_AUDIT_CONTINUATION=1` in a lab with enough existing jobs to require distinct IDs across two pages.
 
 ## Lab qualification
 

@@ -449,9 +449,10 @@ function Invoke-M365AdminGraphRequest {
 
     .DESCRIPTION
         Calls the admin.cloud.microsoft fd/msgraph proxy endpoints using the active portal session
-        and current cookie-derived headers. The helper also acquires a GraphAT token from the admin
-        center broker so tenant metadata such as the anchor mailbox tenant ID can be derived for
-        proxied requests.
+        and current cookie-derived headers. For an Enhanced Restore POST to the relative path
+        '/beta/$batch' without IncludeAuthorizationHeader, a valid connection tenant GUID supplies
+        the anchor mailbox. All other requests use the admin center GraphAT broker, including
+        batches with a missing or invalid connection tenant ID.
 
     .PARAMETER Path
         A Graph-relative path such as '/beta/$batch' or '/v1.0/me'.
@@ -514,7 +515,18 @@ function Invoke-M365AdminGraphRequest {
     Update-M365PortalConnectionSettings
 
     $requestContext = Resolve-M365PortalRequestContext -AdminAppRequest $AdminAppRequest
-    $graphToken = Get-M365AdminAccessToken -TokenType GraphAT -Scenario $GraphScenario -AdminAppRequest $AdminAppRequest
+    $tenantGuid = [guid]::Empty
+    if ($PSCmdlet.ParameterSetName -eq 'Path' -and $Path -ceq '/beta/$batch' -and
+        $Method -eq 'Post' -and $requestContext -eq 'EnhancedRestore' -and
+        -not $IncludeAuthorizationHeader -and $script:m365PortalConnection -and
+        [guid]::TryParseExact([string]$script:m365PortalConnection.TenantId, 'D', [ref]$tenantGuid) -and
+        $tenantGuid -ne [guid]::Empty) {
+        $anchorTenantId = $tenantGuid
+    }
+    else {
+        $graphToken = Get-M365AdminAccessToken -TokenType GraphAT -Scenario $GraphScenario -AdminAppRequest $AdminAppRequest
+        $anchorTenantId = $graphToken.TenantId
+    }
     $contextHeaders = Get-M365PortalContextHeaders -Context $requestContext
 
     $requestUri = if ($PSCmdlet.ParameterSetName -eq 'Uri') {
@@ -548,8 +560,8 @@ function Invoke-M365AdminGraphRequest {
     $resolvedHeaders['x-ms-mac-hostingapp'] = 'M365AdminPortal'
     $resolvedHeaders['x-ms-mac-target-app'] = 'Graph'
 
-    if ($graphToken.TenantId) {
-        $resolvedHeaders['x-anchormailbox'] = 'TID:{0}' -f $graphToken.TenantId
+    if ($anchorTenantId) {
+        $resolvedHeaders['x-anchormailbox'] = 'TID:{0}' -f $anchorTenantId
     }
 
     if ($IncludeAuthorizationHeader) {

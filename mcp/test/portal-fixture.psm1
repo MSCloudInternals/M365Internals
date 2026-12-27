@@ -81,11 +81,21 @@ function Get-M365AdminUserSetting {
     if (-not $Force) { throw 'expected fresh user setting' }
     if ($Name -ceq 'UnlicensedUserCount' -and -not $Raw) {
         $script:fixtureUnlicensedReads++
-        if ($script:fixtureUnlicensedReads -eq 1) {
-            return [pscustomobject]@{ Value=5L; RawData=5L; Endpoint='fixture-secret' }
-        }
-        if ($script:fixtureUnlicensedReads -eq 3) {
-            return [pscustomobject]@{ Value=@(7L); RawData=@(7L); Endpoint='fixture-secret' }
+        switch ($script:fixtureUnlicensedReads) {
+            1 { return [pscustomobject]@{ Value=5L; RawData=5L; Endpoint='fixture-secret' } }
+            3 { return [pscustomobject]@{ Value=-1L; RawData=-1L; Endpoint='fixture-secret' } }
+            4 { return [pscustomobject]@{ Value=-1; RawData=-1; Endpoint='fixture-secret' } }
+            5 { return [pscustomobject]@{ Value=@(7L); RawData=@(7L); Endpoint='fixture-secret' } }
+            6 { return [pscustomobject]@{ Value=-2; RawData=-2 } }
+            7 { return [pscustomobject]@{ Value=-1; RawData=0 } }
+            8 { return [pscustomobject]@{ Value=0; RawData=-1 } }
+            9 { return [pscustomobject]@{ Value='-1'; RawData=-1 } }
+            10 { return [pscustomobject]@{ Value=-1; RawData='-1' } }
+            11 { return [pscustomobject]@{ Value=-1.0; RawData=-1 } }
+            12 { return [pscustomobject]@{ Value=-1; RawData=-1.0 } }
+            13 { return [pscustomobject]@{ Value=-1; RawData=@(-1) } }
+            14 { return [pscustomobject]@{ Value=-1 } }
+            15 { throw 'count_unavailable' }
         }
         return [pscustomobject]@{ Value=0L; RawData=0L; Endpoint='fixture-secret' }
     }
@@ -100,7 +110,8 @@ function Get-M365AdminReportSetting {
     if (-not $Force) { throw 'expected fresh report' }
     if ($Name -ceq 'DeviceCount') {
         $script:fixtureDeviceReads++
-        if ($script:fixtureDeviceReads -eq 2) { $script:m365PortalSession = New-FixtureSession m365 }
+        if ($script:fixtureDeviceReads -eq 2) { return [pscustomobject]@{ Value=-1; RawData=-1 } }
+        if ($script:fixtureDeviceReads -eq 3) { $script:m365PortalSession = New-FixtureSession m365 }
         return [pscustomobject]@{ Value=0L; RawData=0L; Endpoint='fixture-secret' }
     }
     if ($Name -cne 'UserCount') { throw 'unexpected report' }

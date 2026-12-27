@@ -20,8 +20,10 @@ const transport = new StdioClientTransport({
 });
 let phase = 'initialize';
 
+class ToolError extends Error {}
+
 async function call(name, args = {}) {
-  phase = name;
+  phase = name === 'm365_directory_count' ? `${name}.${args.resource}` : name;
   const result = await client.callTool({ name, arguments: args }, undefined, { timeout: 165000 });
   if (result.isError) {
     const code = (() => {
@@ -30,9 +32,40 @@ async function call(name, args = {}) {
         return typeof value === 'string' && /^[a-z_]{1,40}$/.test(value) ? value : 'tool_error';
       } catch { return 'tool_error'; }
     })();
-    throw new Error(code);
+    throw new ToolError(code);
   }
   return result.structuredContent;
+}
+
+function reportFailure(error) {
+  const code = error instanceof ToolError ? error.message : 'smoke_failed';
+  console.error(JSON.stringify({ phase, code }));
+  process.exitCode = 1;
+}
+
+async function directoryCount(resource) {
+  try {
+    const result = await call('m365_directory_count', { resource });
+    assert.equal(result.resource, resource);
+    assert.ok(Number.isSafeInteger(result.count) && result.count >= 0);
+    return result.count;
+  } catch (error) {
+    if (resource === 'unlicensedUsers' && error instanceof ToolError && error.message === 'count_unavailable') {
+      return 'unavailable';
+    }
+    throw error;
+  }
+}
+
+async function restoreCounts() {
+  const result = await call('m365_enhanced_restore_status');
+  const counts = {};
+  for (const key of ['siteOffboardingCount', 'driveOffboardingCount', 'mailboxOffboardingCount']) {
+    const value = result[key];
+    assert.ok(value === null || (Number.isInteger(value) && value >= 0 && value <= 2147483647));
+    counts[key] = value;
+  }
+  return counts;
 }
 
 const verify = (status) => {
@@ -47,8 +80,26 @@ try {
     verify(await call('m365_connect'));
     const user = await call('m365_current_user');
     const domains = await call('m365_domains', { limit: 5 });
+    receipt.m365 = {
+      verified: true,
+      principalPresent: Boolean(user.id),
+      domainRows: domains.items.length,
+      directoryCounts: {},
+    };
+    for (const resource of ['users', 'devices', 'unlicensedUsers']) {
+      receipt.m365.directoryCounts[resource] = await directoryCount(resource);
+    }
+    try {
+      receipt.m365.restoreCounts = await restoreCounts();
+    } catch (error) {
+      receipt.m365.restoreCounts = 'failed';
+      reportFailure(error);
+    }
     verify(await call('m365_status'));
-    receipt.m365 = { verified: true, principalPresent: Boolean(user.id), domainRows: domains.items.length };
+    const disconnected = { connected: false, accountVerification: 'Unknown', resourceTenantVerification: 'Unknown' };
+    assert.deepEqual(await call('m365_disconnect'), disconnected);
+    assert.deepEqual(await call('m365_status'), disconnected);
+    receipt.m365.disconnected = true;
   }
   if (wantPurview) {
     verify(await call('purview_connect'));
@@ -76,9 +127,7 @@ try {
   }
   console.log(JSON.stringify(receipt));
 } catch (error) {
-  const code = /^[a-z_]{1,40}$/.test(error.message) ? error.message : 'smoke_failed';
-  console.error(JSON.stringify({ phase, code }));
-  process.exitCode = 1;
+  reportFailure(error);
 } finally {
   await client.close();
 }
