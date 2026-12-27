@@ -1,12 +1,10 @@
 InModuleScope M365Internals {
     Describe 'Get-M365AdminSearchSetting Configurations under strict mode' {
-        BeforeDiscovery {
-            $modes = @(
-                @{ Mode = 'Default'; Options = @{} }
-                @{ Mode = 'Raw'; Options = @{ Raw = $true } }
-                @{ Mode = 'RawJson'; Options = @{ RawJson = $true } }
-            )
-        }
+        $modes = @(
+            @{ Mode = 'Default'; Options = @{} }
+            @{ Mode = 'Raw'; Options = @{ Raw = $true } }
+            @{ Mode = 'RawJson'; Options = @{ RawJson = $true } }
+        )
 
         BeforeEach {
             Mock Get-M365AdminPortalData {
