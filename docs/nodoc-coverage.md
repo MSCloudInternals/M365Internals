@@ -1,6 +1,8 @@
 # Reviewing nodoc coverage
 
-The 2026-12-26 offline comparison used [nodoc fe8abf6](https://github.com/nathanmcnulty/nodoc/tree/fe8abf6/specifications/nodoc-m365-admin/specification) and M365Internals `20a0e4d` (80 exported functions). **No new write is ready.** Common dashboard preferences have the strongest evidence for further review. All nine shortlisted reads still need evidence of usable responses on a supported origin. The lab observations below predate this comparison.
+The 2026-12-27 offline comparison found **220 implemented operations and 103 missing**. The 2026-12-26 baseline used [nodoc fe8abf6](https://github.com/nathanmcnulty/nodoc/tree/fe8abf6/specifications/nodoc-m365-admin/specification) and M365Internals `20a0e4d` (80 exported functions, 218 implemented and 105 missing). Only the two [ID-based GETs](#id-based-reads) changed status in the working tree. Both moved from missing to implemented.
+
+**No new write is ready.** This update adds reads only. Common dashboard preferences have the strongest evidence for further review. All nine shortlisted reads still need evidence of usable responses on a supported origin. The lab observations below predate this comparison.
 
 ## Static coverage
 
@@ -8,17 +10,17 @@ The M365 Admin files contain 330 operations across 275 GETs, 53 POSTs and two PU
 
 | Operation kind | Implemented | Alias | MethodDrift | RouteReferenceOnly | MissingFromRegistryAndCode | Total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Read | 186 | 2 | 0 | 0 | 86 | 274 |
+| Read | 188 | 2 | 0 | 0 | 84 | 274 |
 | ReadPost | 8 | 0 | 0 | 0 | 12 | 20 |
 | Mutation | 24 | 2 | 2 | 0 | 5 | 33 |
 | Unknown | 0 | 0 | 0 | 1 | 2 | 3 |
-| **Total** | **218** | **4** | **2** | **1** | **105** | **330** |
+| **Total** | **220** | **4** | **2** | **1** | **103** | **330** |
 
 Each row in the detailed report represents one specification operation. Multiple matching commands count once. Sharing results between getter sections changes the [number of calls per invocation](getter-inventory.md#grouped-and-flat-reads) without changing route coverage. The 24 direct mutation matches comprise 23 POSTs and one PUT (company theme). See the [existing setter lifecycles](settings-lifecycle.md) for the actual command scope. No row has status `ProposedWriteOnly`.
 
 ## Reproduce the comparison
 
-To reproduce these counts, use the two revisions above. From the module repository, point the [comparison script](../build/Compare-M365AdminSpecCoverage.ps1) at the extracted split YAML files. This example writes the summary, details and high-confidence JSON reports to a temporary directory.
+Use the module tree containing both [ID-based reads](#id-based-reads) with the nodoc revision above. For the historical baseline, use M365Internals `20a0e4d`. From the module repository, point the [comparison script](../build/Compare-M365AdminSpecCoverage.ps1) at the extracted split YAML files. This example writes the summary, details and high-confidence JSON reports to a temporary directory.
 
 ```powershell
 $spec = '../nodoc/specifications/nodoc-m365-admin/specification'
@@ -64,7 +66,7 @@ The [registry](../build/metadata/portal-surface-registry.json) also proposes met
 
 ## Read shortlist
 
-The nine high-confidence results are a subset of 86 missing `Read` rows. The filter requires an operation ID, a concrete path without an alias, a success schema and no pending flag. It cannot verify the host, query or usefulness of the response.
+The nine high-confidence results are a subset of 84 missing `Read` rows. The filter requires an operation ID, a concrete path without an alias, a success schema and no pending flag. Both new GETs use path placeholders, so the shortlist is unchanged. The filter cannot verify the host, query or usefulness of the response.
 
 | Review order | Candidate | Decision |
 | --- | --- | --- |
@@ -73,6 +75,11 @@ The nine high-confidence results are a subset of 86 missing `Read` rows. The fil
 | Hold | [Seven support GETs](https://github.com/nathanmcnulty/nodoc/blob/fe8abf6/specifications/nodoc-m365-admin/specification/support.yml#L429) | All seven declare `admin.microsoft.com`. Historical portal traffic on that host leaves routing on the [supported origin](../M365Internals/functions/Invoke-M365AdminRestMethod.ps1) `admin.cloud.microsoft` unverified. Confirm routing and response shapes there before adding any. |
 
 The support group includes `/api/tenantauthorization/SupportVendors` and six paths under `/api/concierge/` ending in `DefaultMinimizeSupportWidget`, `FeatureSettings`, `GetLazyLodingConfig` (observed spelling), `IsInfrequentUser`, `IsMCBubbleEnable` and `ShowGuidedSupportJourney`.
+
+Two billing operations outside the shortlist still need separate Azure Resource Manager (ARM) context.
+
+- [Billing.GetMarketplaceProduct](https://github.com/nathanmcnulty/nodoc/blob/fe8abf6/specifications/nodoc-m365-admin/specification/billing.yml#L2) is a templated GET requiring a billing account ID and a marketplace product ID. Nodoc records both 200 and 404 responses. The 404 leaves the cause and availability in other contexts unresolved.
+- [Billing.CheckBillingAccountAccess](https://github.com/nathanmcnulty/nodoc/blob/fe8abf6/specifications/nodoc-m365-admin/specification/billing.yml#L401) is a missing `ReadPost`. Nodoc describes a brokered ARM request with an `actions` array. It returns access decisions without executing those actions.
 
 The 12 missing `ReadPost` rows are outside the filter. Review bodies and effects individually. For example, [ListExternalGuestUsers](https://github.com/nathanmcnulty/nodoc/blob/fe8abf6/specifications/nodoc-m365-admin/specification/users_groups.yml#L917) documents a read-only list request but lacks a success schema, while [GetPortalSuggestions](https://github.com/nathanmcnulty/nodoc/blob/fe8abf6/specifications/nodoc-m365-admin/specification/search.yml#L4) explicitly leaves replay safety open.
 
@@ -92,6 +99,19 @@ Get-M365AdminAppSetting -Name Briefing
 ```
 
 The health command groups the seven [Message Center and Service Health reads](https://github.com/nathanmcnulty/nodoc/blob/fe8abf6/specifications/nodoc-m365-admin/specification/health.yml). Use `Get-Help Get-M365AdminHealth -Full` for the other views. Only the messages and active change management views accept paging. Reporting also includes the two OneDrive inactive usage views. Briefing and Microsoft365Groups require explicit selection to keep existing bulk reads stable.
+
+### ID-based reads
+
+The two new matches are [Billing.ListLicensedProductAllotments](https://github.com/nathanmcnulty/nodoc/blob/fe8abf6/specifications/nodoc-m365-admin/specification/billing.yml#L1154) and [GraphProxy.GetCloudAppDiscoveryAggregatedAppsDetails](https://github.com/nathanmcnulty/nodoc/blob/fe8abf6/specifications/nodoc-m365-admin/specification/graph_proxy.yml#L892). This review checked static coverage and offline fixtures only. Neither getter was exercised against a live tenant.
+
+Supply an unencoded licensed product ID and an uploaded stream ID. To find a stream ID, inspect the `value` entries from `Get-M365AdminSecuritySetting -Name CloudAppDiscoveryUploadedStreams`.
+
+```powershell
+$allotments = Get-M365AdminBillingSetting -Name LicensedProductAllotments -ProductId $productId -Raw
+$apps = Get-M365AdminSecuritySetting -Name CloudAppDiscoveryAggregatedAppsDetails -StreamId $streamId -Raw
+```
+
+Both commands return only the [first page](getter-inventory.md#first-page-reads-by-id). They preserve any `@odata.nextLink` without following it. Narrow allotments with any combination of `-AllotmentSourceOwnerType`, `-AllotmentSourceState` and `-AllotmentSourceType`. App details cover a fixed 90 days (`P90D`). Use `-Filter` with an unencoded OData expression, omitting the `$filter=` prefix.
 
 ### Earlier backlog additions
 

@@ -1263,5 +1263,27 @@
     "Parameters": {
       "Name": "fixed:RememberPreferences"
     }
+  },
+  {
+    "Cmdlet": "Get-M365AdminBillingSetting",
+    "ApiUri": "https://admin.cloud.microsoft/fd/m365licensing/v3/licensedProducts/{ProductId}/allotments",
+    "Method": "GET",
+    "Parameters": {
+      "Name": "fixed:LicensedProductAllotments",
+      "ProductId": "route:ProductId",
+      "AllotmentSourceOwnerType": "query:allotmentSourceOwnerType",
+      "AllotmentSourceState": "query:allotmentSourceState",
+      "AllotmentSourceType": "query:allotmentSourceType"
+    }
+  },
+  {
+    "Cmdlet": "Get-M365AdminSecuritySetting",
+    "ApiUri": "https://admin.cloud.microsoft/fd/MsGraph/beta/security/dataDiscovery/cloudAppDiscovery/uploadedStreams/{StreamId}/microsoft.graph.security.aggregatedAppsDetails(period=duration'P90D')",
+    "Method": "GET",
+    "Parameters": {
+      "Name": "fixed:CloudAppDiscoveryAggregatedAppsDetails",
+      "StreamId": "route:StreamId",
+      "Filter": "query:$filter"
+    }
   }
 ]

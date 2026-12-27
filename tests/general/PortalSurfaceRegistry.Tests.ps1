@@ -22,7 +22,7 @@ Describe 'Portal surface registry' {
         $issues | Should -BeNullOrEmpty
     }
 
-    Context 'Mapping query placeholders' {
+    Context 'Mapping path and query placeholders' {
         BeforeEach {
             $mapping = [pscustomobject]@{
                 Cmdlet = 'Get-SyntheticReport'
@@ -44,6 +44,62 @@ Describe 'Portal surface registry' {
             $originalUri = $mapping.ApiUri
             Test-PortalSurfaceRegistry -Registry $registry | Should -BeNullOrEmpty
             $mapping.ApiUri | Should -BeExactly $originalUri
+        }
+
+        It 'accepts complete route segments alongside a bound query without changing the mapping' {
+            $mapping.ApiUri = 'https://admin.cloud.microsoft/{ProductId}/reports/{StreamId}?kind={ReportKind}'
+            $mapping.Parameters = [pscustomobject]@{ ProductId = 'route:ProductId'; StreamId = 'route:StreamId'; ReportKind = 'query:kind' }
+            $originalUri = $mapping.ApiUri
+
+            Test-PortalSurfaceRegistry -Registry $registry | Should -BeNullOrEmpty
+            $mapping.ApiUri | Should -BeExactly $originalUri
+        }
+
+        It 'rejects <Scenario> for a path segment' -ForEach @(
+            @{ Scenario = 'an undeclared parameter'; Bindings = @{} }
+            @{ Scenario = 'a different parameter case'; Bindings = @{ productId = 'route:ProductId' } }
+            @{ Scenario = 'a different route name'; Bindings = @{ ProductId = 'route:Other' } }
+            @{ Scenario = 'a different route case'; Bindings = @{ ProductId = 'route:productId' } }
+            @{ Scenario = 'a different binding prefix case'; Bindings = @{ ProductId = 'Route:ProductId' } }
+            @{ Scenario = 'a query binding'; Bindings = @{ ProductId = 'query:ProductId' } }
+            @{ Scenario = 'a non-string binding'; Bindings = @{ ProductId = @('route:ProductId') } }
+        ) {
+            $mapping.ApiUri = 'https://admin.cloud.microsoft/products/{ProductId}'
+            $mapping.Parameters = $Bindings
+            $issues = @(Test-PortalSurfaceRegistry -Registry $registry)
+            $issues | Should -HaveCount 1
+            $issues[0].Code | Should -BeExactly 'UnknownPlaceholder'
+        }
+
+        It 'rejects route placeholder reuse in <Scenario>' -ForEach @(
+            @{ Scenario = 'the entire host'; Uri = 'https://{ProductId}/products/{ProductId}' }
+            @{ Scenario = 'a subdomain'; Uri = 'https://{ProductId}.example.org/products/{ProductId}' }
+            @{ Scenario = 'a prefixed segment'; Uri = 'https://admin.cloud.microsoft/{ProductId}/item-{ProductId}' }
+            @{ Scenario = 'a suffixed segment'; Uri = 'https://admin.cloud.microsoft/{ProductId}/{ProductId}.json' }
+            @{ Scenario = 'a query value'; Uri = 'https://admin.cloud.microsoft/{ProductId}?id={ProductId}' }
+            @{ Scenario = 'a query path'; Uri = 'https://admin.cloud.microsoft/{ProductId}?next=/{ProductId}/' }
+            @{ Scenario = 'a fragment'; Uri = 'https://admin.cloud.microsoft/{ProductId}#/{ProductId}/' }
+        ) {
+            $mapping.ApiUri = $Uri
+            $mapping.Parameters = @{ ProductId = 'route:ProductId' }
+            $issues = @(Test-PortalSurfaceRegistry -Registry $registry)
+            $issues | Should -HaveCount 1
+            $issues[0].Code | Should -BeExactly 'UnknownPlaceholder'
+            $issues[0].Location | Should -BeExactly 'CmdletMappingOverrides/Get-SyntheticReport'
+        }
+
+        It 'keeps route bindings local to the path of their own mapping' {
+            $mapping.ApiUri = 'https://admin.cloud.microsoft/products/{ProductId}'
+            $mapping.Parameters = @{ ProductId = 'route:ProductId'; Name = 'fixed:{ProductId}' }
+            $registry.CmdletMappingOverrides += [pscustomobject]@{
+                Cmdlet = 'Get-OtherReport'
+                ApiUri = $mapping.ApiUri
+            }
+
+            $issues = @(Test-PortalSurfaceRegistry -Registry $registry)
+            $issues | Should -HaveCount 2
+            $issues.Location | Should -Contain 'CmdletMappingOverrides/Get-SyntheticReport'
+            $issues.Location | Should -Contain 'CmdletMappingOverrides/Get-OtherReport'
         }
 
         It 'rejects <Scenario> even with a declared query parameter' -ForEach @(
@@ -244,6 +300,38 @@ Describe 'Portal surface registry' {
             $rows[0].Method | Should -BeExactly 'GET'
             $rows[0].Parameters.Name | Should -BeExactly 'fixed:MWSUsers'
             $rows[0].Parameters.EntityName | Should -BeExactly 'query:entityname'
+        }
+
+        It 'exports the bare <View> GET path with route and optional query bindings' -ForEach @(
+            @{
+                Cmdlet = 'Get-M365AdminBillingSetting'
+                View = 'LicensedProductAllotments'
+                Path = '/fd/m365licensing/v3/licensedProducts/{ProductId}/allotments'
+                Bindings = @{
+                    ProductId = 'route:ProductId'
+                    AllotmentSourceOwnerType = 'query:allotmentSourceOwnerType'
+                    AllotmentSourceState = 'query:allotmentSourceState'
+                    AllotmentSourceType = 'query:allotmentSourceType'
+                }
+            }
+            @{
+                Cmdlet = 'Get-M365AdminSecuritySetting'
+                View = 'CloudAppDiscoveryAggregatedAppsDetails'
+                Path = "/fd/MsGraph/beta/security/dataDiscovery/cloudAppDiscovery/uploadedStreams/{StreamId}/microsoft.graph.security.aggregatedAppsDetails(period=duration'P90D')"
+                Bindings = @{ StreamId = 'route:StreamId'; Filter = 'query:$filter' }
+            }
+        ) {
+            $rows = @($mappings | Where-Object ApiUri -CEQ "https://admin.cloud.microsoft$Path")
+            $rows | Should -HaveCount 1
+            $rows[0].Cmdlet | Should -BeExactly $Cmdlet
+            $rows[0].Method | Should -BeExactly 'GET'
+            $parameters = $rows[0].Parameters
+            $parameters.Name | Should -BeExactly "fixed:$View"
+            $parameters.Count | Should -Be ($Bindings.Count + 1)
+            foreach ($key in $Bindings.Keys) {
+                ($parameters.Keys -ccontains $key) | Should -BeTrue
+                $parameters[$key] | Should -BeExactly $Bindings[$key]
+            }
         }
 
         It 'exports one exact GET mapping for <Cmdlet> <View>' -ForEach @(

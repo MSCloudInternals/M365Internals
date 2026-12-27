@@ -1,6 +1,6 @@
 let cmdletMapping = [];
 const capturedRequests = [];
-const compiledMappingCache = new Map();
+const compiledMappingCache = new WeakMap();
 const fallbackCmdlet = 'Invoke-M365AdminRestMethod';
 let trackedPrefixes = null;
 let captureFiltersFailed = false;
@@ -83,15 +83,10 @@ function processRequest(request) {
         path: getDisplayPath(request.request.url),
         headers,
         ...readRequestBody(postData, headers['content-type']),
-        timestamp: new Date().toISOString(),
-        routeParams: {}
+        timestamp: new Date().toISOString()
     };
 
-    const mapping = findCmdletMatch(requestData);
-    requestData.cmdlet = mapping.cmdlet;
-    requestData.parameters = mapping.parameters;
-    requestData.switchParameters = mapping.switchParameters;
-    requestData.routeParams = mapping.routeParams;
+    Object.assign(requestData, findCmdletMatch(requestData));
 
     capturedRequests.push(requestData);
     addRequestToUI(requestData);
@@ -188,7 +183,18 @@ function matchesSettingPost(name, { body, formContentType, mediaType }) {
 }
 
 function findCmdletMatch(data) {
-    const pathWithSearch = getDisplayPath(data.url);
+    const fallback = {
+        cmdlet: fallbackCmdlet,
+        parameters: null,
+        switchParameters: new Set(),
+        routeParams: {}
+    };
+    let pathWithSearch;
+    try {
+        pathWithSearch = getDisplayPath(data.url);
+    } catch {
+        return fallback;
+    }
     const bodyText = getBodyText(data.body);
     const method = data.method.toUpperCase();
 
@@ -197,10 +203,8 @@ function findCmdletMatch(data) {
             continue;
         }
 
-        const compiled = compileMapping(map);
-        const match = compiled.regex.exec(pathWithSearch)
-            || matchReorderedQuery(compiled, pathWithSearch);
-        if (!match) {
+        const bindings = matchMapping(compileMapping(map), data.url, pathWithSearch);
+        if (!bindings) {
             continue;
         }
 
@@ -222,31 +226,37 @@ function findCmdletMatch(data) {
             }
         }
 
-        const routeParams = {};
-        compiled.placeholderNames.forEach((name, index) => {
-            routeParams[name] = normalizeScalarValue(decodeURIComponent(match[index + 1]));
-        });
-
         return {
             cmdlet: map.Cmdlet,
             parameters: map.Parameters || null,
             switchParameters: new Set(map.SwitchParameters || []),
-            routeParams
+            ...bindings
         };
     }
 
-    return {
-        cmdlet: fallbackCmdlet,
-        parameters: null,
-        switchParameters: new Set(),
-        routeParams: {}
-    };
+    return fallback;
 }
 
 function compileMapping(map) {
-    const cacheKey = `${map.Method || ''}|${map.ApiUri}`;
-    if (compiledMappingCache.has(cacheKey)) {
-        return compiledMappingCache.get(cacheKey);
+    // Bindings can differ even when two entries share a method and URI.
+    if (compiledMappingCache.has(map)) {
+        return compiledMappingCache.get(map);
+    }
+
+    // URL.pathname encodes braces. Only opt in full, explicitly bound GET segments
+    // on bare templates. Match the original URL before URL can fold dot segments.
+    const route = /^(https:\/\/admin\.cloud\.microsoft\/[^{}?#]*\/)\{(ProductId|StreamId)\}(\/[^{}?#]+)$/.exec(map.ApiUri);
+    if (route && (map.Method || 'GET').toUpperCase() === 'GET' && map.Parameters?.[route[2]] === 'route:' + route[2]) {
+        const [, prefix, routeName, suffix] = route;
+        const compiled = {
+            routeName,
+            regex: new RegExp('^' + escapeRegex(prefix) + '([^/?#]+)' +
+                escapeRegex(suffix).replaceAll("'", "(?:'|%27)") + '(?:\\?([^#]+))?$'),
+            optionalKeys: new Set(Object.values(map.Parameters)
+                .filter(source => source.startsWith('query:')).map(source => source.slice(6)))
+        };
+        compiledMappingCache.set(map, compiled);
+        return compiled;
     }
 
     const mappingUrl = new URL(map.ApiUri);
@@ -267,8 +277,61 @@ function compileMapping(map) {
         regex: new RegExp(regexText, 'i'),
         placeholderNames
     };
-    compiledMappingCache.set(cacheKey, compiled);
+    compiledMappingCache.set(map, compiled);
     return compiled;
+}
+
+function matchMapping(compiled, url, pathWithSearch) {
+    try {
+        if (compiled.routeName) {
+            return matchStringRoute(compiled, url);
+        }
+
+        const match = compiled.regex.exec(pathWithSearch) || matchReorderedQuery(compiled, pathWithSearch);
+        if (!match) {
+            return null;
+        }
+        const routeParams = {};
+        compiled.placeholderNames.forEach((name, index) => {
+            routeParams[name] = normalizeScalarValue(decodeURIComponent(match[index + 1]));
+        });
+        return { routeParams };
+    } catch (error) {
+        if (error instanceof URIError) {
+            return null;
+        }
+        throw error;
+    }
+}
+
+function matchStringRoute(compiled, url) {
+    const match = compiled.regex.exec(url);
+    if (!match) {
+        return null;
+    }
+
+    // Mirror ProductId and StreamId validation in the billing and security getters.
+    const id = decodeURIComponent(match[1]);
+    if (!id || id !== id.trim() || id === '.' || id === '..' || /[/\\%?#\p{Cc}]/u.test(id)) {
+        return null;
+    }
+
+    // Decode strictly once. URLSearchParams silently repairs malformed input.
+    const queryParams = new Map();
+    for (const pair of match[2]?.split('&') || []) {
+        const separator = pair.indexOf('=');
+        if (separator <= 0) {
+            return null;
+        }
+        const key = decodeURIComponent(pair.slice(0, separator).replaceAll('+', ' '));
+        const value = decodeURIComponent(pair.slice(separator + 1).replaceAll('+', ' '));
+        if (!compiled.optionalKeys.has(key) || queryParams.has(key) || !value.trim() || /\p{Cc}/u.test(value)) {
+            return null;
+        }
+        queryParams.set(key, value);
+    }
+
+    return { routeParams: { [compiled.routeName]: id }, queryParams };
 }
 
 function matchReorderedQuery(compiled, pathWithSearch) {
@@ -328,6 +391,9 @@ function resolveValue(data, sourcePath) {
 
     if (sourcePath.startsWith('query:')) {
         const queryName = sourcePath.substring(6);
+        if (data.queryParams) {
+            return data.queryParams.get(queryName);
+        }
         const url = new URL(data.url);
         return normalizeScalarValue(url.searchParams.get(queryName));
     }

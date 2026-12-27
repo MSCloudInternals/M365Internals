@@ -323,12 +323,27 @@ function Test-PortalSurfaceRegistry {
 
     foreach ($mapping in @($Registry.CmdletMappingOverrides)) {
         $validationMapping = $mapping
-        if ($mapping.ApiUri -is [string] -and $mapping.ApiUri -cmatch '\A([^?#]*\?)([^#]*\{[^#]*)(#.*)?\z') {
-            # Mask only complete, locally bound query values on a copy. The same
-            # placeholder in a path, fragment or other field still needs linting.
-            $prefix, $query, $fragment = $Matches[1], $Matches[2], $Matches[3]
+        if ($mapping.ApiUri -is [string] -and $mapping.ApiUri.Contains('{')) {
+            # Mask local bindings on a copy, leaving the authority, fragment and
+            # other fields intact for the normal placeholder checks.
             $validationMapping = ConvertTo-PortalSurfaceOrderedData -InputObject $mapping
             $parameters = $validationMapping['Parameters']
+            $uri, $fragment = $mapping.ApiUri -split '(?=#)', 2
+            $prefix, $query = $uri -split '\?', 2
+            if ($prefix -match '\A(https?://[^/]+)(/.*)\z' -and $parameters -is [System.Collections.IDictionary]) {
+                $authority = $Matches[1]
+                $segments = foreach ($segment in $Matches[2] -split '/') {
+                    if ($segment -cmatch '\A\{([A-Za-z_][A-Za-z0-9_]*)\}\z' -and
+                        $parameters.Keys -ccontains $Matches[1] -and
+                        $parameters[$Matches[1]] -is [string] -and
+                        $parameters[$Matches[1]] -ceq ('route:' + $Matches[1])) {
+                        continue
+                    }
+                    $segment
+                }
+                $prefix = $authority + ($segments -join '/')
+            }
+
             $pairs = foreach ($pair in $query -split '&') {
                 if ($pair -cmatch '\A([^=?{}\s]+)=\{([A-Za-z_][A-Za-z0-9_]*)\}\z' -and
                     $parameters -is [System.Collections.IDictionary] -and
@@ -339,7 +354,10 @@ function Test-PortalSurfaceRegistry {
                 }
                 $pair
             }
-            $validationMapping['ApiUri'] = $prefix + ($pairs -join '&') + $fragment
+            if ($null -ne $query) {
+                $prefix += '?' + ($pairs -join '&')
+            }
+            $validationMapping['ApiUri'] = $prefix + $fragment
         }
         Test-PortalSurfacePlaceholders -InputObject $validationMapping -AllowedPlaceholders $globalPlaceholderNames -Location ("CmdletMappingOverrides/{0}" -f [string]$mapping.Cmdlet) -Issues $issues
     }

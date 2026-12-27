@@ -13,7 +13,7 @@ const fallback = 'Invoke-M365AdminRestMethod';
 async function loadPanel(packageName) {
     const directory = path.join(__dirname, '../..', packageName);
     const read = (name) => fs.readFileSync(path.join(directory, name), 'utf8').replace(/^\uFEFF/, '');
-    const element = { style: {}, dataset: {}, appendChild() {}, addEventListener() {} };
+    const element = { style: {}, dataset: {}, appendChild() {}, addEventListener() {}, setAttribute() {} };
     const context = vm.createContext({
         URL,
         console,
@@ -32,7 +32,84 @@ async function loadPanel(packageName) {
     return context;
 }
 
+const productUrl = 'https://admin.cloud.microsoft/fd/m365licensing/v3/licensedProducts/{ProductId}/allotments';
+const streamUrl = 'https://admin.cloud.microsoft/fd/MsGraph/beta/security/dataDiscovery/cloudAppDiscovery/' +
+    "uploadedStreams/{StreamId}/microsoft.graph.security.aggregatedAppsDetails(period=duration'P90D')";
+
 for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
+    test(packageName + ' exports bound IDs and optional query strings without scalar coercion', async () => {
+        const panel = await loadPanel(packageName);
+        const billing = "Get-M365AdminBillingSetting -Name 'LicensedProductAllotments'";
+        const security = "Get-M365AdminSecuritySetting -Name 'CloudAppDiscoveryAggregatedAppsDetails'";
+        for (const [url, expected] of [
+            [productUrl.replace('{ProductId}', '000123'), billing + " -ProductId '000123'"],
+            [productUrl.replace('{ProductId}', 'false') + '?allotmentSourceState=001',
+                billing + " -ProductId 'false' -AllotmentSourceState '001'"],
+            [productUrl.replace('{ProductId}', 'A%20B+C%26D%27s') +
+                '?allotmentSourceType=Paid%2Btrial&allotmentSourceState=false&allotmentSourceOwnerType=Org+%26+Team',
+                billing + " -ProductId 'A B+C&D''s' -AllotmentSourceOwnerType 'Org & Team'" +
+                " -AllotmentSourceState 'false' -AllotmentSourceType 'Paid+trial'"],
+            [streamUrl.replace('{StreamId}', 'true'), security + " -StreamId 'true'"],
+            [streamUrl.replace('{StreamId}', '00042') + '?%24filter=category+eq+%27A%2BB+%26+C=D%2520%27',
+                security + " -StreamId '00042' -Filter 'category eq ''A+B & C=D%20'''"],
+            [streamUrl.replace('{StreamId}', 'a%2Bb-%E2%98%83').replaceAll("'", '%27') + '?$filter=0007',
+                security + " -StreamId 'a+b-☃' -Filter '0007'"]
+        ]) {
+            panel.processRequest({ request: { url, method: 'GET' } });
+            const captured = vm.runInContext('capturedRequests.at(-1)', panel);
+            assert.equal(panel.generatePowerShellCode(captured).split('\n')[1], expected, url);
+        }
+    });
+
+    test(packageName + ' rejects ambiguous paths, malformed values and undeclared query keys', async () => {
+        const panel = await loadPanel(packageName);
+        const reject = (url, method = 'GET') => assert.equal(panel.findCmdletMatch({ url, method }).cmdlet, fallback, url);
+        for (const [template, placeholder, key] of [
+            [productUrl, '{ProductId}', 'allotmentSourceType'], [streamUrl, '{StreamId}', '$filter']
+        ]) {
+            const url = template.replace(placeholder, 'abc');
+            reject(url, 'POST');
+            reject(url.replace('https:', 'http:'));
+            reject(url.replace('admin.cloud.microsoft', 'admin.cloud.microsoft.example'));
+            reject(url.replace('admin.cloud.microsoft', 'admin.cloud.microsoft:8080'));
+            reject(url.replace('/fd/', '/fd/other/../'));
+            reject(url + '/');
+            reject(url + '#fragment');
+            for (const id of ['', 'a/b', 'a%2Fb', 'a\\b', 'a%5Cb', '.', '%2e%2e', '%252f', '%23', '%3F',
+                '%20', '%20abc', 'abc%20', '%00', '%C2%85', '%', '%GG', '%C3%28']) {
+                reject(template.replace(placeholder, id));
+            }
+            for (const query of [key, key + '=', key + '=+', key + '=%0D', key + '=%', key + '=%C3%28',
+                key + '=a&' + key + '=b', key + '=a&extra=1', key + '=a&', 'other=1', '%GG=1']) {
+                reject(url + '?' + query);
+            }
+        }
+        reject('invalid URL');
+        const stream = streamUrl.replace('{StreamId}', 'abc');
+        reject(stream.replace('P90D', 'P30D'));
+        reject(stream.replace('microsoft.graph', 'microsoftXgraph'));
+        reject(stream + '?$filter=a&%24filter=b');
+        reject(stream + '?allotmentSourceType=a');
+        reject(productUrl.replace('{ProductId}', 'abc') + '?$filter=x');
+    });
+
+    test(packageName + ' requires exact bindings and keeps optional keys local to each mapping', async () => {
+        const panel = await loadPanel(packageName);
+        const billing = vm.runInContext("cmdletMapping.find(map => map.Parameters?.Name === 'fixed:LicensedProductAllotments')", panel);
+        const url = productUrl.replace('{ProductId}', '001');
+        const match = (url) => panel.findCmdletMatch({ url, method: 'GET' }).cmdlet;
+        assert.equal(match(url + '?allotmentSourceState=ok'), billing.Cmdlet);
+        panel.fixtureMappings = [
+            { ...billing, Parameters: { ProductId: 'route:Other' } },
+            { ...billing, ApiUri: productUrl.replace('{ProductId}', 'pre-{ProductId}') },
+            { ...billing, Cmdlet: 'Restricted', Parameters: { ProductId: 'route:ProductId' } }
+        ];
+        vm.runInContext('cmdletMapping = fixtureMappings', panel);
+        assert.equal(match(url), 'Restricted');
+        assert.equal(match(url + '?allotmentSourceState=ok'), fallback);
+        assert.equal(match(url.replace('001', 'pre-001') + '?allotmentSourceState=ok'), fallback);
+    });
+
     test(packageName + ' matches request methods and preserves group pagination', async () => {
         const panel = await loadPanel(packageName);
         const bookingsUrl = 'https://admin.cloud.microsoft/admin/api/settings/apps/bookings';
@@ -150,6 +227,7 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
 
         for (const [label, query] of [
             ['missing key', 'domainName=demo.example'],
+            ['invalid encoding', 'domainName=%FF&canRefreshCache=false'],
             ['empty placeholder', 'canRefreshCache=false&domainName='],
             ['repeated key replacing required key', 'domainName=demo.example&domainName=other.example'],
             ['repeated key alongside required keys', 'domainName=demo.example&canRefreshCache=false&domainName=other.example'],
