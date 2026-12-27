@@ -30,7 +30,9 @@ const safeCodes = new Set([
 ]);
 
 async function call(name, args = {}) {
-  phase = name === 'm365_directory_count' ? `${name}.${args.resource}` : name;
+  phase = name;
+  if (name === 'm365_directory_count') phase += '.' + args.resource;
+  if (name === 'm365_tenant_flag') phase += '.' + args.name;
   const result = await client.callTool({ name, arguments: args }, undefined, { timeout: 165000 });
   if (result.isError) {
     const code = (() => {
@@ -73,6 +75,12 @@ async function directorySyncStatusCheck() {
     isPasswordSyncNormal: z.boolean(),
     isDirSyncObjectErrors: z.boolean(),
   }).parse(result);
+  return 'passed';
+}
+
+async function tenantFlagCheck(name) {
+  const result = await call('m365_tenant_flag', { name });
+  z.strictObject({ name: z.literal(name), value: z.boolean() }).parse(result);
   return 'passed';
 }
 
@@ -138,6 +146,10 @@ try {
       receipt.m365.directoryCounts[resource] = await directoryCount(resource);
     }
     receipt.m365.directorySyncStatusCheck = await checkRead(directorySyncStatusCheck);
+    receipt.m365.tenantFlagChecks = {};
+    for (const name of ['reportsPrivacyEnabled', 'unifiedStorageQuotaEligible', 'hasObjectsWithDirSyncErrors']) {
+      receipt.m365.tenantFlagChecks[name] = await checkRead(() => tenantFlagCheck(name));
+    }
     receipt.m365.restoreCounts = await checkRead(restoreCounts);
     receipt.m365.serviceCount = await checkRead(serviceCount);
     receipt.m365.unreadMessageCount = await checkRead(unreadMessageCount);

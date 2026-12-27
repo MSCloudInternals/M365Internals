@@ -134,13 +134,50 @@ function Get-M365AdminReportSetting {
         15 { return [pscustomobject]@{ Value=7; RawData='9223372036854775808' } }
     }
 }
+$script:fixtureFlagReads = @{}
 function Get-M365AdminTenantSetting {
     [CmdletBinding()]
-    [OutputType([pscustomobject], [object[]])]
+    [OutputType([pscustomobject], [object[]], [bool], [string], [int])]
     param([string]$Name,[switch]$Force,[switch]$Raw)
-    if ($Name -cne 'DirectorySyncManagement' -or -not $Force -or -not $Raw -or $PSBoundParameters.Count -ne 3) {
-        throw 'unexpected directory sync query'
+    if (-not $Force -or -not $Raw -or $PSBoundParameters.Count -ne 3) {
+        throw 'expected one fresh raw tenant setting'
     }
+    if ($Name -cin 'ReportsPrivacyEnabled', 'HasObjectsWithDirSyncErrors') {
+        $script:fixtureFlagReads[$Name]++
+        $first = $Name -ceq 'ReportsPrivacyEnabled'
+        switch ($script:fixtureFlagReads[$Name]) {
+            1 { return $first }
+            2 { return -not $first }
+            3 { return $null }
+            4 { return 'false' }
+            5 { return 1 }
+            6 { return ,@($false) }
+            7 { return $true, $false }
+            8 { return [pscustomobject]@{ Value=$true; isEligible=$true; Raw='fixture-secret' } }
+            9 { throw 'fixture tenant flag error canary' }
+            10 { $script:m365PortalSession = New-FixtureSession m365; return $true }
+        }
+    }
+    if ($Name -ceq 'UnifiedStorageQuotaEligibility') {
+        $script:fixtureFlagReads[$Name]++
+        $quota = [pscustomobject]@{ isEligible=$false; isOverQuota=$true; Details='fixture-secret' }
+        switch ($script:fixtureFlagReads[$Name]) {
+            2 { $quota.isEligible=$true; $quota.isOverQuota=$false }
+            3 { return $null }
+            4 { return $true }
+            5 { return ,@($quota) }
+            6 { return $quota, $quota }
+            7 { return [pscustomobject]@{ isOverQuota=$true } }
+            8 { return [pscustomobject]@{ IsEligible=$true } }
+            9 { $quota.isEligible=$null }
+            10 { $quota.isEligible='true' }
+            11 { $quota.isEligible=0 }
+            12 { $quota.isEligible=@($false) }
+            13 { $quota.isEligible=[pscustomobject]@{ Value=$true } }
+        }
+        return $quota
+    }
+    if ($Name -cne 'DirectorySyncManagement') { throw 'unexpected tenant setting' }
     $sync = [pscustomobject]@{
         IsDirSyncEnabled=$true; IsSyncNormal=$false
         IsPasswordSyncEnabled=$true; IsPasswordSyncNormal=$false; IsDirSyncObjectErrors=$true

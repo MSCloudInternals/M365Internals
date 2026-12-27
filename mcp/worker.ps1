@@ -13,7 +13,7 @@ $allowedReads = if ($service -ceq 'purview') {
     @('device_health', 'audit_history', 'ediscovery_cases')
 }
 elseif ($service -ceq 'm365') {
-    @('domains', 'current_user', 'directory_count', 'enhanced_restore_status',
+    @('domains', 'current_user', 'directory_count', 'tenant_flag', 'enhanced_restore_status',
         'directory_sync_status', 'service_health', 'message_center_summary', 'backup_service_status')
 }
 else { exit 1 }
@@ -361,6 +361,25 @@ function Invoke-PortalRead([string]$Operation, $Arguments) {
             }
             else { throw 'invalid_request' }
             @{ resource = $resource; count = Get-DirectoryCount $report $resource }
+        }
+        'tenant_flag' {
+            if ($Arguments.psbase.Count -ne 1 -or -not $Arguments.Contains('name')) { throw 'invalid_request' }
+            $name = $Arguments.name
+            if ($name -isnot [string]) { throw 'invalid_request' }
+            if ($name.Equals('reportsPrivacyEnabled')) {
+                $value = Get-M365AdminTenantSetting -Name ReportsPrivacyEnabled -Force -Raw
+            }
+            elseif ($name.Equals('unifiedStorageQuotaEligible')) {
+                $quota = Get-M365AdminTenantSetting -Name UnifiedStorageQuotaEligibility -Force -Raw
+                Assert-PortalObject $quota @('isEligible')
+                $value = $quota.isEligible
+            }
+            elseif ($name.Equals('hasObjectsWithDirSyncErrors')) {
+                $value = Get-M365AdminTenantSetting -Name HasObjectsWithDirSyncErrors -Force -Raw
+            }
+            else { throw 'invalid_request' }
+            if ($value -isnot [bool]) { throw 'response_invalid' }
+            @{ name = $name; value = $value }
         }
         'directory_sync_status' {
             if ($Arguments.psbase.Count -ne 0) { throw 'invalid_request' }

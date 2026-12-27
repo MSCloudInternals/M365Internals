@@ -90,6 +90,8 @@ Last updated: 2026-03-30
 
 ### Search & intelligence
 
+- A December 2026 lab recheck returned HTTP 503 on the direct Configurations read and six usable inventory entries. The fallback retains the direct failure, skips malformed entries, and distinguishes an unusable inventory from success. A second tenant is still needed to verify direct success.
+
 - On 2026-11-28, the read-only lab on `paseo-lxc` reproduced HTTP `503` twice for `GET /admin/api/searchadminapi/configurations`. The lab used M365Internals `b536644`, PowerShell 7.6.6, and the existing Global Reader software passkey. The current-user principal matched the selected account and the module verified the account and resource tenant on the same session. Search-specific licensing and feature rollout were unverified.
 - Both forced calls to `Get-M365AdminSearchSetting -Name Configurations -Force -Raw` returned the direct failure as `Transient` and three inventory entries from `GET /admin/api/searchadminapi/ConfigurationSettings`. A fresh Chromium context using that session also matched the current-user principal. Manual same-origin GETs at `#/MicrosoftSearch` with the registry's `MicrosoftSearch` headers returned `503` and `200` respectively, again with three inventory entries. The offline tests in `tests/functions/Get-M365AdminSurfaceConsistency.Tests.ps1` cover direct success, 503 with usable inventory, and 503 with a failed, empty, or malformed inventory. Default, `-Raw`, and `-RawJson` preserve the direct status and reason. If inventory is unavailable, all three report its failure as well. The direct 503 was observed on the server and a fresh tenant probe is deferred.
 - A successful direct read remains unverified. Retest both GETs with the `MicrosoftSearch` header profile at `#/MicrosoftSearch` in a second approved tenant. Record the Search feature and licensing state, the account role, and both statuses. The existing lab result provides no authorization error to isolate a missing role.
@@ -107,7 +109,8 @@ Last updated: 2026-03-30
 
 - `Directory sync errors` requires `POST /admin/api/dirsyncerrors/listdirsyncerrors`.
 - `GET` returns `400`.
-- Follow-up: if pagination or filtering becomes necessary later, capture the exact request body and paging semantics from the portal.
+- In December 2026 the lab returned HTTP 415 without a body. The registry's empty JSON object returned an empty `ObjectsWithErrorsList`, both page boundary flags set to true and an empty `ListContext`.
+- Use `-Filter`, `-Skip` and `-First` to select rows within the returned page. The provider's next-page request remains unverified. No continuation is sent. Inspect the default result's `IsLastPage` before treating a list as complete.
 
 ### Domains
 

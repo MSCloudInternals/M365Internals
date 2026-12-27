@@ -88,3 +88,22 @@ Gallery publication remains deferred. The existing build-autoupdate workflows
 are separate manual entry points and are outside this signing procedure.
 Track publication under
 [issue #10](https://github.com/MSCloudInternals/M365Internals/issues/10).
+
+## Prepublication checks
+
+1. Stage the exact candidate with `build/Stage-M365Release.ps1` and repeat with
+   `-VerifyOnly`. Check the version and release notes in the staged manifest.
+2. In a disposable user profile, package the staged module into an isolated local
+   PSResourceGet file repository. Install that exact version from the local feed.
+   From outside the checkout, run `build/Test-M365ReleaseImport.ps1` against the
+   installed module directory. Compare the exports and every staged file hash
+   with the installed copy, including the metadata registry.
+3. Repeat on supported runtimes. Record the commit, OS, PowerShell version,
+   test results and signature verification separately. Local installation
+   alone cannot verify Gallery availability or publisher identity.
+
+On Linux with a custom `XDG_DATA_HOME`, the local feed rehearsal installed under
+`~/.local/share/powershell/Modules` while PowerShell searched
+`$XDG_DATA_HOME/powershell/Modules`. If import by name fails, check
+`$env:PSModulePath` and the installed location. Import the trusted installed
+manifest by full path, including its version directory, before reinstalling.

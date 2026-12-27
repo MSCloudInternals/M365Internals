@@ -46,12 +46,13 @@ const summaryReads = ['directory_sync_status', 'service_health', 'message_center
 test('lists schemas without importing modules or starting sign-in', async (t) => {
   const client = await start(t, { MSCI_M365_MODULE: '/unavailable/module.psd1' });
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 11);
+  assert.equal(tools.length, 12);
   assert.ok(tools.every(({ name }) => name.startsWith('m365_')));
   const directory = tools.find(({ name }) => name === 'm365_directory_count');
+  const flag = tools.find(({ name }) => name === 'm365_tenant_flag');
   const restore = tools.find(({ name }) => name === 'm365_enhanced_restore_status');
   const summaries = summaryReads.map((operation) => tools.find(({ name }) => name === 'm365_' + operation));
-  for (const tool of [directory, restore, ...summaries]) {
+  for (const tool of [directory, flag, restore, ...summaries]) {
     assert.equal(tool.annotations.readOnlyHint, true);
     assert.equal(tool.inputSchema.additionalProperties, false);
     assert.equal(tool.outputSchema.additionalProperties, false);
@@ -62,6 +63,11 @@ test('lists schemas without importing modules or starting sign-in', async (t) =>
   assert.equal(directory.outputSchema.properties.count.type, 'integer');
   assert.equal(directory.outputSchema.properties.count.minimum, 0);
   assert.equal(directory.outputSchema.properties.count.maximum, Number.MAX_SAFE_INTEGER);
+  const flagName = { type: 'string', enum: ['reportsPrivacyEnabled', 'unifiedStorageQuotaEligible', 'hasObjectsWithDirSyncErrors'] };
+  assert.deepEqual(flag.inputSchema.required, ['name']);
+  assert.deepEqual(flag.inputSchema.properties, { name: flagName });
+  assert.deepEqual(flag.outputSchema.required, ['name', 'value']);
+  assert.deepEqual(flag.outputSchema.properties, { name: flagName, value: { type: 'boolean' } });
   assert.deepEqual(restore.inputSchema.properties, {});
   assert.deepEqual(restore.outputSchema.required, ['siteOffboardingCount', 'driveOffboardingCount', 'mailboxOffboardingCount']);
   const safeCount = { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER };
@@ -125,6 +131,16 @@ const invalidReads = [
   ['directory_count', { resource: 'groups' }],
   ['directory_count', { resource: ['users'] }],
   ['directory_count', { resource: 'users', raw: true }],
+  ['tenant_flag', {}],
+  ['tenant_flag', { Name: 'reportsPrivacyEnabled' }],
+  ['tenant_flag', { name: 'ReportsPrivacyEnabled' }],
+  ['tenant_flag', { name: 'unifiedStorageQuotaEligibility' }],
+  ['tenant_flag', { name: 'directorySyncManagement' }],
+  ['tenant_flag', { name: 'hasObjectsWithDirSyncErrors\u0000' }],
+  ['tenant_flag', { name: ['reportsPrivacyEnabled'] }],
+  ['tenant_flag', { name: null }],
+  ['tenant_flag', { name: 'reportsPrivacyEnabled', raw: true }],
+  ['tenant_flag', { name: 'unifiedStorageQuotaEligible', keys: [] }],
   ['enhanced_restore_status', { raw: true }],
   ...summaryReads.flatMap((operation) => [
     [operation, { raw: true }],
@@ -144,11 +160,12 @@ test('M365 reads reject invalid arguments independently in PowerShell', async (t
   }
 });
 
-test('Purview worker rejects M365 summary operations even with a shared fixture', async (t) => {
+test('Purview worker rejects M365 summaries and tenant flags even with a shared fixture', async (t) => {
   const worker = new Worker('purview', { pwsh, module: fixture, auth: 'browser' });
   t.after(() => worker.close());
-  const request = (operation) => worker.request(operation, {}, z.unknown(), 5000);
+  const request = (operation, args = {}) => worker.request(operation, args, z.unknown(), 5000);
   assert.deepEqual(await request('connect'), verified);
+  await assert.rejects(request('tenant_flag', { name: 'reportsPrivacyEnabled' }), /^Error: invalid_request$/);
   for (const operation of summaryReads) {
     await assert.rejects(request(operation), /^Error: invalid_request$/);
   }
@@ -173,6 +190,42 @@ async function checkSummary(read, expected) {
   assert.deepEqual(result.content, [{ type: 'text', text: JSON.stringify(result.structuredContent) }]);
   assert.doesNotMatch(JSON.stringify(result), /fixture.secret|canary/);
 }
+
+test('M365 tenant flags return only the requested Boolean and withhold results on drift over stdio', async (t) => {
+  const client = await start(t, { MSCI_M365_MODULE: fixture });
+  const flag = (name) => call(client, 'm365_tenant_flag', { name });
+  const privacy = () => flag('reportsPrivacyEnabled');
+  assert.equal(JSON.parse((await privacy()).content[0].text).code, 'not_connected');
+  assert.deepEqual((await call(client, 'm365_connect')).structuredContent, verified);
+
+  for (const [name, first] of [['reportsPrivacyEnabled', true], ['hasObjectsWithDirSyncErrors', false]]) {
+    const read = () => flag(name);
+    await checkSummary(read, { name, value: first });
+    await checkSummary(read, { name, value: !first });
+    await rejectsMalformed(read, ['null', 'string', 'number', 'singleton array', 'multiple results', 'object']);
+    const failure = await read();
+    assert.equal(failure.isError, true);
+    assert.equal(failure.structuredContent, undefined);
+    assert.equal(JSON.parse(failure.content[0].text).code, 'request_failed');
+    assert.doesNotMatch(JSON.stringify(failure), /fixture.secret|canary/);
+  }
+
+  const name = 'unifiedStorageQuotaEligible';
+  const quota = () => flag(name);
+  await checkSummary(quota, { name, value: false });
+  await checkSummary(quota, { name, value: true });
+  await rejectsMalformed(quota, [
+    'null envelope', 'scalar envelope', 'singleton array envelope', 'multiple results', 'missing isEligible',
+    'wrong case', 'null flag', 'string flag', 'numeric flag', 'singleton array flag', 'object flag',
+  ]);
+  const drift = await privacy();
+  assert.equal(drift.isError, true);
+  assert.equal(drift.structuredContent, undefined);
+  assert.equal(JSON.parse(drift.content[0].text).code, 'identity_unverified');
+  assert.doesNotMatch(JSON.stringify(drift), /fixture.secret|canary|reportsPrivacyEnabled/);
+  assert.equal((await call(client, 'm365_status')).structuredContent.connected, false);
+  assert.equal(JSON.parse((await quota()).content[0].text).code, 'not_connected');
+});
 
 test('M365 directory sync exposes only Boolean flags and withholds results on drift over stdio', async (t) => {
   const client = await start(t, { MSCI_M365_MODULE: fixture });
@@ -317,7 +370,8 @@ test('isolates services, opaque cursors, failed reconnects and session drift ove
     MSCI_PURVIEW_MODULE: fixture, MSCI_PURVIEW_PROFILE: fail,
   });
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 17);
+  assert.equal(tools.length, 18);
+  assert.ok(!tools.some(({ name }) => name === 'purview_tenant_flag'));
   assert.ok(tools.find(({ name }) => name === 'purview_audit_history').inputSchema.properties.cursor);
   assert.equal((await call(client, 'm365_connect', { key: 'client-supplied' })).isError, true);
   assert.deepEqual((await call(client, 'm365_connect')).structuredContent, verified);

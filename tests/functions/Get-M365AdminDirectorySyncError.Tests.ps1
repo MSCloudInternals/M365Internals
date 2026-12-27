@@ -46,6 +46,66 @@ InModuleScope M365Internals {
             Should -Invoke Invoke-M365AdminRestMethod -Times 1 -Exactly
         }
 
+        It 'filters before paging and keeps the complete cached response and opaque context' {
+            Mock Invoke-M365AdminRestMethod {
+                [pscustomobject]@{
+                    ObjectsWithErrorsList = @(
+                        [pscustomobject]@{ Id = 'a'; Kind = 'User'; State = 'open' }
+                        [pscustomobject]@{ Id = 'b'; Kind = 'Group'; State = 'open' }
+                        [pscustomobject]@{ Id = 'c'; Kind = 'User'; State = 'closed' }
+                        [pscustomobject]@{ Id = 'd'; Kind = 'user'; State = 'OPEN' }
+                        [pscustomobject]@{ Id = 'e' }
+                    )
+                    ListContext = 'opaque'
+                    IsLastPage = $false
+                }
+            } -ParameterFilter {
+                $Path -ceq '/admin/api/dirsyncerrors/listdirsyncerrors' -and $Method -eq 'Post' -and
+                    $Body -is [hashtable] -and $Body.Count -eq 0
+            }
+            $filter = @{ Kind = 'user'; State = 'open' }
+            $page = Get-M365AdminDirectorySyncError -Filter $filter -Skip 1 -First 1
+            $page.Items.Count | Should -Be 1
+            $page.Items[0].Id | Should -BeExactly 'd'
+            $page.RawData[0].Id = 'changed'
+            (Get-M365AdminDirectorySyncError -Filter $filter -Raw).Id | Should -Be @('a', 'd')
+            (Get-M365AdminDirectorySyncError -First 1 -RawJson) | Should -Match '^\['
+            (Get-M365AdminDirectorySyncError -Skip 5 -RawJson) | Should -BeExactly '[]'
+            (Get-M365AdminDirectorySyncError -Filter @{ Kind = '*' } -RawJson) | Should -BeExactly '[]'
+            $all = Get-M365AdminDirectorySyncError -Raw
+            $all.ObjectsWithErrorsList.Count | Should -Be 5
+            $all.ListContext | Should -BeExactly 'opaque'
+            $all.IsLastPage | Should -BeFalse
+            Should -Invoke Invoke-M365AdminRestMethod -Times 1 -Exactly
+            $null = Get-M365AdminDirectorySyncError -First 1 -Force
+            Should -Invoke Invoke-M365AdminRestMethod -Times 2 -Exactly
+        }
+
+        It 'bounds local pages over a bare array and preserves the unselected default' {
+            Mock Invoke-M365AdminRestMethod { return ,@(1..1001) }
+            (Get-M365AdminDirectorySyncError -Skip 0).Items.Count | Should -Be 100
+            (Get-M365AdminDirectorySyncError -First 1000).Items.Count | Should -Be 1000
+            (Get-M365AdminDirectorySyncError).Items.Count | Should -Be 1001
+            @(Get-M365AdminDirectorySyncError -Skip 1001 -Raw).Count | Should -Be 0
+        }
+
+        It 'rejects invalid selections before connecting' {
+            { Get-M365AdminDirectorySyncError -First 1001 } | Should -Throw
+            { Get-M365AdminDirectorySyncError -First 0 } | Should -Throw
+            { Get-M365AdminDirectorySyncError -Skip -1 } | Should -Throw
+            { Get-M365AdminDirectorySyncError -Filter @{} } | Should -Throw
+            { Get-M365AdminDirectorySyncError -Filter @{ Kind = 0 } } | Should -Throw
+            Should -Invoke Update-M365PortalConnectionSettings -Times 0 -Exactly
+            Should -Invoke Invoke-M365AdminRestMethod -Times 0 -Exactly
+        }
+
+        It 'distinguishes an empty result from a malformed list' {
+            Mock Invoke-M365AdminRestMethod { [pscustomobject]@{ ObjectsWithErrorsList = @() } }
+            (Get-M365AdminDirectorySyncError -First 1 -RawJson) | Should -BeExactly '[]'
+            Mock Invoke-M365AdminRestMethod { [pscustomobject]@{ ObjectsWithErrorsList = 'bad' } }
+            { Get-M365AdminDirectorySyncError -Force -First 1 } | Should -Throw '*no usable error list*'
+        }
+
         It 'keeps a response envelope as a JSON object with its nested array' {
             Mock Invoke-M365AdminRestMethod { [pscustomobject]@{ value = @([pscustomobject]@{ id = 'first' }) } }
             $json = Get-M365AdminDirectorySyncError -Force -RawJson

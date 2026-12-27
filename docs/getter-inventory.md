@@ -31,7 +31,7 @@ Three getters mix transports. AgentSetting uses `Invoke-M365AdminRestMethod` for
 | Count | Getters | Contract and decision |
 | ---: | --- | --- |
 | 2 | HomeData, ShellInfo | Share the Homepage GET and platform metadata wrapper described below. |
-| 1 | DirectorySyncError | Admin REST POST with a 15-minute list cache and directory synchronization wrapper. Force clears the list key. |
+| 1 | DirectorySyncError | Read-only POST with an empty JSON object and a 15-minute cache. Force refreshes the whole provider response. Filter, Skip and First select local rows only, defaulting to 100 rows with a maximum of 1,000. Raw streams selected rows and RawJson preserves the array. |
 | 1 | EnhancedRestoreStatus | Graph batch POST with separate 15-minute summary and raw entries. Force clears both. A subresponse status of 400 or higher suppresses both writes. |
 | 1 | IntuneDevice | Cache validated JSON text for 15 minutes. Force skips the lookup without evicting the old entry first. Reparse with NoEnumerate and string dates, require an array and project one summary per device. |
 | 1 | Notification | Keep one uncached single-attempt GET. Parse content with string dates and return the envelope including polling metadata. |
