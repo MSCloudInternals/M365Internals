@@ -311,13 +311,41 @@ Low-level REST access helpers for authenticated admin-center requests.
 
 ## Installation
 
-Use PowerShell 7.6 or later and Git. Clone the repository from GitHub and import the module manifest from inside the clone. Gallery publication is tracked in [issue #10](https://github.com/MSCloudInternals/M365Internals/issues/10).
+Use Git and PowerShell 7.6 or later (`pwsh`) on Windows, Linux, or macOS. PowerShell Gallery publication is deferred ([issue #10](https://github.com/MSCloudInternals/M365Internals/issues/10)). The source is unsigned. Only import or install from a clone you trust, and leave your execution policy unchanged.
+
+To use the module in the current session, clone the repository and import the manifest directly.
 
 ```powershell
 git clone https://github.com/MSCloudInternals/M365Internals.git
 Set-Location ./M365Internals
 Import-Module ./M365Internals/M365Internals.psd1
 ```
+
+### Optional current-user installation
+
+From the clone root, run this once to copy only `M365Internals/` into your user Modules folder on `$env:PSModulePath`. PowerShell uses `Documents\PowerShell\Modules` on Windows and defaults to `~/.local/share/powershell/Modules` on Linux and macOS.
+
+```powershell
+& {
+    $modules = if ($IsWindows) {
+        Join-Path (Split-Path -LiteralPath $PROFILE.CurrentUserAllHosts) 'Modules'
+    } else {
+        [System.Management.Automation.Platform]::SelectProductNameForDirectory('USER_MODULES')
+    }
+    if (($env:PSModulePath -split [IO.Path]::PathSeparator) -cnotcontains $modules) {
+        throw "$modules is missing from PSModulePath."
+    }
+    if (-not (Test-Path -LiteralPath ./M365Internals/M365Internals.psd1 -PathType Leaf)) {
+        throw 'Run this from the clone root.'
+    }
+    $destination = Join-Path $modules 'M365Internals'
+    # Without -Force, New-Item refuses an existing directory.
+    $null = New-Item -ItemType Directory -Path $destination -ErrorAction Stop
+    Copy-Item -Path ./M365Internals/* -Destination $destination -Recurse -ErrorAction Stop
+}
+```
+
+The snippet refuses to overwrite an existing directory. If copying fails, inspect the partial directory before retrying. After a successful install, run `Import-Module M365Internals` from any directory in a new `pwsh` session.
 
 See the [roadmap](docs/roadmap.md) and the [maintainer validation handoff](docs/milestone-1-validation.md).
 
