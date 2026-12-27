@@ -212,7 +212,7 @@
                     if ($RequestedName -eq 'DarkMode') {
                         $request.Headers = Get-M365PortalContextHeaders -Context Homepage
                     }
-                    elseif ($RequestedName -eq 'RememberPreferences') {
+                    elseif ($RequestedName -in 'RememberPreferences', 'UnlicensedUserCount') {
                         $request.PreserveJsonArray = $true
                     }
 

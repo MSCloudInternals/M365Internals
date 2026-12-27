@@ -13,7 +13,7 @@ $allowedReads = if ($service -ceq 'purview') {
     @('device_health', 'audit_history', 'ediscovery_cases')
 }
 elseif ($service -ceq 'm365') {
-    @('domains', 'current_user')
+    @('domains', 'current_user', 'directory_count', 'enhanced_restore_status')
 }
 else { exit 1 }
 
@@ -157,6 +157,26 @@ function Get-Number($Value) {
     throw 'response_invalid'
 }
 
+function Get-DirectoryCount($Report) {
+    if ($null -eq $Report -or $Report.GetType() -ne [System.Management.Automation.PSCustomObject]) {
+        throw 'response_invalid'
+    }
+    # Object payloads can also supply a Value property. Require the original scalar
+    # to agree with the getter's typed count and fit exactly in a JavaScript number.
+    $value = $Report.Value
+    if (($value -isnot [int] -and $value -isnot [long]) -or $value -lt 0 -or $value -gt 9007199254740991L) {
+        throw 'response_invalid'
+    }
+    $raw = $Report.RawData
+    if ($raw -is [string]) {
+        $parsed = 0L
+        if ($raw -notmatch '\A\s*[0-9]+\s*\z' -or -not [long]::TryParse($raw, [ref]$parsed)) { throw 'response_invalid' }
+        $raw = $parsed
+    }
+    if (($raw -isnot [int] -and $raw -isnot [long]) -or $raw -ne $value) { throw 'response_invalid' }
+    return $value
+}
+
 function Get-Limit($Arguments, [int]$Maximum) {
     if (-not $Arguments.Contains('limit')) { return $Maximum }
     $value = $Arguments.limit
@@ -297,6 +317,36 @@ function Invoke-PortalRead([string]$Operation, $Arguments) {
                 principalName = Get-Text $user.UserPrincipalName
             }
         }
+        'directory_count' {
+            if ($Arguments.psbase.Count -ne 1 -or -not $Arguments.Contains('resource')) { throw 'invalid_request' }
+            $resource = $Arguments.resource
+            if ($resource -isnot [string]) { throw 'invalid_request' }
+            if ($resource.Equals('users')) {
+                $report = Get-M365AdminReportSetting -Name UserCount -Force
+            }
+            elseif ($resource.Equals('devices')) {
+                $report = Get-M365AdminReportSetting -Name DeviceCount -Force
+            }
+            elseif ($resource.Equals('unlicensedUsers')) {
+                $report = Get-M365AdminUserSetting -Name UnlicensedUserCount -Force
+            }
+            else { throw 'invalid_request' }
+            @{ resource = $resource; count = Get-DirectoryCount $report }
+        }
+        'enhanced_restore_status' {
+            if ($Arguments.psbase.Count -ne 0) { throw 'invalid_request' }
+            $summary = Get-M365AdminEnhancedRestoreStatus -Force
+            if ($null -eq $summary -or $summary.GetType() -ne [System.Management.Automation.PSCustomObject]) {
+                throw 'response_invalid'
+            }
+            $counts = @{}
+            foreach ($key in 'siteOffboardingCount', 'driveOffboardingCount', 'mailboxOffboardingCount') {
+                $property = $summary.PSObject.Properties[$key]
+                if ($null -eq $property) { throw 'response_invalid' }
+                $counts[$key] = if ($null -eq $property.Value) { $null } else { Get-Number $property.Value }
+            }
+            $counts
+        }
     }
     if (-not (Test-SamePortal $binding (Get-PortalContext))) {
         $script:binding = $null
@@ -319,26 +369,34 @@ function Invoke-PortalRead([string]$Operation, $Arguments) {
 }
 
 $errors = @('invalid_request', 'configuration_error', 'connection_failed', 'identity_unverified', 'not_connected', 'cursor_expired', 'response_invalid')
+$jsonOptions = [Text.Json.JsonDocumentOptions]@{ MaxDepth = 8; AllowDuplicateProperties = $false }
 while ($null -ne ($line = [Console]::ReadLine())) {
     $id = $null
     try {
         if ($line.Length -gt 16384) { throw 'invalid_request' }
-        $request = ConvertFrom-Json -InputObject $line -AsHashtable -Depth 8
-        if ($request.id -isnot [string] -or $request.id -cnotmatch '\A[a-f0-9]{32}\z' -or $request.arguments -isnot [System.Collections.IDictionary]) {
+        try {
+            # Require an object and exact, case-sensitive property names before PowerShell can enumerate arrays.
+            $request = [Text.Json.JsonElement]::Parse($line, $jsonOptions)
+            if ($request.GetPropertyCount() -ne 3) { throw 'invalid_request' }
+            $requestId = $request.GetProperty('id').GetString()
+            $operation = $request.GetProperty('operation').GetString()
+            $arguments = ConvertFrom-Json -InputObject $request.GetProperty('arguments').GetRawText() -AsHashtable -Depth 8 -NoEnumerate -DateKind String
+        }
+        catch { throw 'invalid_request' }
+        if ($requestId -cnotmatch '\A[a-f0-9]{32}\z' -or $operation -isnot [string] -or
+            $arguments -isnot [System.Collections.IDictionary]) {
             throw 'invalid_request'
         }
-        $id = $request.id
-        $operation = $request.operation
-        $arguments = $request.arguments
-        $result = if ($operation -ceq 'status') {
+        $id = $requestId
+        $result = if ($operation.Equals('status')) {
             Assert-Keys $arguments
             Get-Status
         }
-        elseif ($operation -ceq 'connect') {
+        elseif ($operation.Equals('connect')) {
             Assert-Keys $arguments
             Connect-Portal
         }
-        elseif ($operation -cin $allowedReads) {
+        elseif ([array]::IndexOf($allowedReads, $operation) -ge 0) {
             Invoke-PortalRead $operation $arguments 3>$null 4>$null 5>$null 6>$null
         }
         else { throw 'invalid_request' }

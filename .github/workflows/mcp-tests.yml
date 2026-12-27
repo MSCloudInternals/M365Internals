@@ -40,3 +40,7 @@ jobs:
         env:
           MSCI_PWSH: ${{ steps.powershell.outputs.executable }}
         run: npm test
+      - name: Verify the production checkout layout
+        env:
+          MSCI_PWSH: ${{ steps.powershell.outputs.executable }}
+        run: npm run test:installed
