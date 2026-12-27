@@ -26,18 +26,10 @@ try {
     Publish-PSResource -Path $source -Repository $repository
     Save-PSResource -Name M365Internals -Version $version -Repository $repository -Path $modules -Quiet
     $installed = Join-Path $modules "M365Internals/$version"
-    foreach ($file in Get-ChildItem -LiteralPath $source -Recurse -File -Force) {
-        $relative = [IO.Path]::GetRelativePath($source, $file.FullName)
-        $copy = Join-Path $installed $relative
-        if ((Get-FileHash -LiteralPath $file.FullName).Hash -cne (Get-FileHash -LiteralPath $copy).Hash) {
-            throw "Package changed $relative."
-        }
-    }
-
     Push-Location -LiteralPath $root
     try {
         $pwsh = (Get-Process -Id $PID).Path
-        & $pwsh -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot 'Test-M365ReleaseImport.ps1') -ModulePath $installed
+        & $pwsh -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot 'Test-M365ReleaseImport.ps1') -ModulePath $installed -ExpectedModulePath $source
         if ($LASTEXITCODE -ne 0) { throw 'Packaged module failed clean import.' }
     }
     finally {

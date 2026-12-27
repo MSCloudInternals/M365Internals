@@ -397,26 +397,32 @@ not save changes. To apply an intended change, review the values, replace
 `-WhatIf` with `-Confirm` and add `-PassThru` for the refreshed result.
 
 ```powershell
+# Preview changes to the company Help Desk payload
+Set-M365AdminCompanySetting -Name HelpDesk -Settings @{ CustomSupportEnabled = $true } -WhatIf
+
+# Preview changes to only one company profile field
+Set-M365AdminCompanySetting -Name Profile -Settings @{ Name = 'Contoso' } -WhatIf
+
+# Preview changes to the Copilot pin policy
+Set-M365AdminCopilotPinPolicy -Settings @{ CopilotPinningPolicy = 1 } -WhatIf
+
+# Preview changes to the Agents Frontier access policy
+Set-M365AdminAgentFrontierAccess -Settings @{ FrontierPolicy = 1 } -WhatIf
+
+# Preview changes to Bing data collection consent
+Set-M365AdminSecuritySetting -Name BingDataCollection -Settings @{ IsBingDataCollectionConsented = $false } -WhatIf
+
+# Preview changes to the People pronouns toggle
+Set-M365AdminPeopleSetting -Name Pronouns -Settings @{ isEnabledInOrganization = $true } -WhatIf
+
+# Preview changes to the Microsoft 365 Groups guest user policy payload
+Set-M365AdminMicrosoft365GroupSetting -Name GuestUserPolicy -Settings @{ AllowGuestInvitations = $false } -WhatIf
+
 # Preview changes to Project settings
 Set-M365AdminAppSetting -Name Project -Settings @{ IsRoadmapEnabled = $false } -WhatIf
 
-# Preview changes to the Agents Frontier access policy
-Set-M365AdminAgentFrontierAccess -Settings @{ FrontierPolicy = 0 } -WhatIf
-
-# Preview changes to the Copilot pin policy
-Set-M365AdminCopilotPinPolicy -Settings @{ CopilotPinningPolicy = 0 } -WhatIf
-
-# Preview changes to a company profile setting
-Set-M365AdminCompanySetting -Name Profile -Settings @{ Name = 'Contoso' } -WhatIf
-
-# Preview changes to a People setting
-Set-M365AdminPeopleSetting -Name Pronouns -Settings @{ isEnabledInOrganization = $true } -WhatIf
-
-# Preview changes to a security setting
-Set-M365AdminSecuritySetting -Name BingDataCollection -Settings @{ IsBingDataCollectionConsented = $false } -WhatIf
-
-# Preview changes to a Microsoft 365 Groups setting
-Set-M365AdminMicrosoft365GroupSetting -Name GuestAccess -Settings @{ AllowGuestAccess = $false } -WhatIf
+# Preview disabling a Copilot connector by its connection name
+Set-M365AdminCopilotConnector -ConnectionName 'Google Contacts' -Enabled $false -WhatIf
 
 # Preview disabling trials
 Set-M365AdminUserOwnedAppSetting -LetUsersStartTrials $false -WhatIf

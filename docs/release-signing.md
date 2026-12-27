@@ -122,8 +122,9 @@ $commit = git rev-parse HEAD
 ```
 
 The rehearsal registers a temporary local file feed, packages the module there,
-saves the exact version to an isolated directory and compares every staged file
-by hash. A fresh process checks the exports, full command catalog and help.
+and saves the exact version to an isolated directory. A fresh process compares
+the complete file inventory and hashes before import, then checks the exports,
+full command catalog and help.
 The script removes its feed and saved copy. The staged directory remains for inspection.
 No Gallery key is needed. Use the signed artifact from protected main for release.
 The older version-build script copies the source module alone and omits the

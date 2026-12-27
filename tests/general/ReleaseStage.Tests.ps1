@@ -54,6 +54,32 @@ Describe 'M365Internals release staging' {
         { & $scriptPath -ModulePath $source } | Should -Throw '*staged metadata registry is required*'
     }
 
+    It 'rejects a package that <Change> a file before importing' -ForEach @(
+        @{ Change = 'added' }
+        @{ Change = 'omitted' }
+        @{ Change = 'changed' }
+    ) {
+        $copy = Join-Path $TestDrive "copy-$Change"
+        Copy-Item -LiteralPath $modulePath -Destination $copy -Recurse
+        $path = Join-Path $copy 'README.md'
+        switch ($Change) {
+            'added'   { Set-Content -LiteralPath (Join-Path $copy 'extra.txt') -Value 'unexpected' }
+            'omitted' { Remove-Item -LiteralPath $path }
+            'changed' { Add-Content -LiteralPath $path -Value 'unexpected' }
+        }
+        Push-Location -LiteralPath $stage
+        try {
+            $pwsh = (Get-Process -Id $PID).Path
+            $smokeTest = Join-Path $repository 'build/Test-M365ReleaseImport.ps1'
+            $messages = & $pwsh -NoProfile -NonInteractive -File $smokeTest -ModulePath $copy -ExpectedModulePath $modulePath 2>&1
+            $LASTEXITCODE | Should -Not -Be 0
+            ($messages | Out-String) | Should -Match "Package $Change "
+        }
+        finally {
+            Pop-Location
+        }
+    }
+
     It 'rejects altered staged metadata' {
         $path = Join-Path $modulePath 'metadata/portal-surface-registry.json'
         $original = [IO.File]::ReadAllBytes($path)

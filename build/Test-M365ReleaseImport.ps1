@@ -1,7 +1,9 @@
 ﻿[CmdletBinding()]
 param (
     [Parameter(Mandatory)]
-    [string]$ModulePath
+    [string]$ModulePath,
+
+    [string]$ExpectedModulePath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -9,6 +11,30 @@ $repository = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $relativePath = [IO.Path]::GetRelativePath($repository, (Get-Location).ProviderPath)
 if (-not [IO.Path]::IsPathRooted($relativePath) -and $relativePath.Split([IO.Path]::DirectorySeparatorChar)[0] -ne '..') {
     throw 'Smoke test is running inside the checkout.'
+}
+
+if (Get-Module -Name M365Internals -All) {
+    throw 'Run this check in a fresh process without M365Internals loaded.'
+}
+if ($PSBoundParameters.ContainsKey('ExpectedModulePath')) {
+    $source = (Resolve-Path -LiteralPath $ExpectedModulePath).ProviderPath
+    $copy = (Resolve-Path -LiteralPath $ModulePath).ProviderPath
+    $expectedFiles = @(Get-ChildItem -LiteralPath $source -Recurse -Force -File |
+        ForEach-Object { [IO.Path]::GetRelativePath($source, $_.FullName) })
+    $actualFiles = @(Get-ChildItem -LiteralPath $copy -Recurse -Force -File |
+        ForEach-Object { [IO.Path]::GetRelativePath($copy, $_.FullName) })
+    $differences = Compare-Object -ReferenceObject $expectedFiles -DifferenceObject $actualFiles -CaseSensitive
+    foreach ($difference in $differences) {
+        if ($difference.SideIndicator -eq '=>') {
+            throw "Package added $($difference.InputObject)."
+        }
+        throw "Package omitted $($difference.InputObject)."
+    }
+    foreach ($relative in $expectedFiles) {
+        $original = Get-FileHash -LiteralPath (Join-Path $source $relative)
+        $saved = Get-FileHash -LiteralPath (Join-Path $copy $relative)
+        if ($original.Hash -cne $saved.Hash) { throw "Package changed $relative." }
+    }
 }
 
 $manifestPath = Join-Path $ModulePath 'M365Internals.psd1'
