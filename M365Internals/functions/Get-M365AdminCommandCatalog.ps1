@@ -51,7 +51,7 @@
     )
 
     process {
-        $module = Get-Module M365Internals
+        $module = $ExecutionContext.SessionState.Module
         if ($null -eq $module) {
             throw 'The M365Internals module must be imported before the command catalog can be generated.'
         }

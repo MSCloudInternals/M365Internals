@@ -182,6 +182,25 @@ function matchesSettingPost(name, { body, formContentType, mediaType }) {
     }
 }
 
+// Get-M365AdminEnhancedRestoreStatus uses these IDs to interpret the filtered counts.
+const restoreCountRequests = ['Site', 'Drive', 'Mailbox'].map(unit => ({
+    id: 'GetOffboarding' + unit + 'ProtectionUnits',
+    url: 'solutions/backupRestore/protectionUnits/microsoft.graph.' + unit.toLowerCase()
+        + 'ProtectionUnit/$count?$filter=offboardRequestedDateTime gt 0001-01-01'
+}));
+
+function matchesRestoreBatch({ body, formContentType, mediaType }) {
+    if (formContentType || (mediaType && mediaType !== 'application/json')
+        || !Array.isArray(body?.requests) || Object.keys(body).length !== 1
+        || body.requests.length !== restoreCountRequests.length) {
+        return false;
+    }
+
+    return restoreCountRequests.every(expected => body.requests.some(request =>
+        request?.id === expected.id && request.method === 'GET' && Object.keys(request).length === 3
+        && typeof request.url === 'string' && request.url.replaceAll('%20', ' ') === expected.url));
+}
+
 function findCmdletMatch(data) {
     const fallback = {
         cmdlet: fallbackCmdlet,
@@ -209,6 +228,11 @@ function findCmdletMatch(data) {
         }
 
         if (Array.isArray(map.MatchBodyIncludes) && !map.MatchBodyIncludes.every((fragment) => bodyText.includes(fragment))) {
+            continue;
+        }
+
+        if (map.Cmdlet === 'Get-M365AdminEnhancedRestoreStatus'
+            && (data.url !== map.ApiUri || !matchesRestoreBatch(data))) {
             continue;
         }
 

@@ -29,3 +29,26 @@
         Should -Invoke -ModuleName M365Internals Get-Help -Times 1 -Exactly -ParameterFilter { $Name -eq 'Get-M365AdminCommandCatalog' }
     }
 }
+
+Describe 'Privately imported command catalog' {
+    It 'finds its own exports when imported only inside a wrapper module' {
+        $manifest = (Resolve-Path "$PSScriptRoot/../../M365Internals/M365Internals.psd1").Path
+        $shell = [powershell]::Create()
+        try {
+            $result = $shell.AddScript({
+                param($path)
+                $ErrorActionPreference = 'Stop'
+                $wrapper = New-Module -ArgumentList $path -ScriptBlock {
+                    param($manifestPath)
+                    Import-Module $manifestPath -Scope Local
+                    function Get-PrivateCatalog { Get-M365AdminCommandCatalog -CmdletName Get-M365AdminDomain }
+                    Export-ModuleMember -Function Get-PrivateCatalog
+                }
+                & $wrapper { Get-PrivateCatalog }
+            }).AddArgument($manifest).Invoke()
+            $shell.Streams.Error | Should -BeNullOrEmpty
+            $result.Cmdlet | Should -BeExactly 'Get-M365AdminDomain'
+        }
+        finally { $shell.Dispose() }
+    }
+}

@@ -44,4 +44,25 @@ Describe 'Public CRUD mutators' {
         }, $false)
         $call | Should -Not -BeNullOrEmpty -Because "$Name must call `$PSCmdlet.ShouldProcess(...)"
     }
+
+    It '<Name> uses explicit WhatIf in help and packaged guide examples' -ForEach $mutators {
+        $ast = [Parser]::ParseFile($Path, [ref]$null, [ref]$null)
+        $guide = Join-Path (Split-Path (Split-Path $Path)) 'README.md'
+        $examples = $ast.EndBlock.Statements[0].GetHelpContent().Examples
+        $guideExamples = Get-Content -LiteralPath $guide | Where-Object { $_ -match "^\s*$Name\b" }
+        $guideExamples | Should -Not -BeNullOrEmpty
+        foreach ($example in (@($examples) + @($guideExamples))) {
+            $code = ($example -split '\r?\n\s*\r?\n', 2)[0]
+            $commands = [Parser]::ParseInput($code, [ref]$null, [ref]$null).FindAll({
+                param($node)
+                $node -is [CommandAst] -and $node.GetCommandName() -eq $Name
+            }, $true)
+            $commands | Should -Not -BeNullOrEmpty
+            foreach ($command in $commands) {
+                $command.CommandElements | Where-Object {
+                    $_ -is [CommandParameterAst] -and $_.ParameterName -eq 'WhatIf' -and $null -eq $_.Argument
+                } | Should -Not -BeNullOrEmpty -Because "the example should only preview changes in $code"
+            }
+        }
+    }
 }

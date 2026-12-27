@@ -378,7 +378,9 @@ test('isolates services, opaque cursors, failed reconnects and session drift ove
   assert.deepEqual((await call(client, 'purview_connect')).structuredContent, verified);
   assert.equal((await call(client, 'purview_device_health')).structuredContent.last30Days, 5);
   await checkCounts(client);
-  assert.equal((await call(client, 'm365_current_user')).structuredContent.principalName, 'admin@example.test');
+  const user = (await call(client, 'm365_current_user')).structuredContent;
+  assert.equal(user.principalName, 'admin@example.test');
+  assert.equal(user.displayName, 'A𠮷B ' + 'x'.repeat(194));
   assert.equal((await call(client, 'm365_domains')).structuredContent.items[0].name, 'example.test');
   assert.deepEqual((await call(client, 'm365_domains')).structuredContent.items, []);
 

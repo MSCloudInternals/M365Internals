@@ -1,4 +1,6 @@
 ﻿Describe 'Set-M365AdminUserOwnedAppSetting' {
+    . "$PSScriptRoot/SettingsWriteConnection.ps1"
+
     BeforeEach {
         Mock -ModuleName M365Internals Invoke-M365AdminRestMethod { }
         Mock -ModuleName M365Internals Get-M365PortalTenantId { 'tenant-1234' }
@@ -78,6 +80,9 @@
         Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $Path -eq '/admin/api/settings/apps/store' -and $Body.Count -eq 1 -and $Body.Enabled -is [bool] -and -not $Body.Enabled
         }
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 3 -Exactly -ParameterFilter {
+            $ExpectedConnection.TenantId -eq 'tenant-1234' -and $ExpectedConnection.Generation
+        }
         @($result).Count | Should -Be 1
         $result.StoreAccess | Should -BeFalse
     }
@@ -136,11 +141,75 @@
     }
 
     It 'skips all three writes, cache invalidation and readback under WhatIf with PassThru' {
+        Mock -ModuleName M365Internals Get-M365AdminSettingsWriteContext { throw 'Unexpected connection lookup during preview' }
         $result = Set-M365AdminUserOwnedAppSetting -LetUsersAccessOfficeStore $true -LetUsersStartTrials $true -LetUsersAutoClaimLicenses $true -PassThru -WhatIf -ErrorAction Stop
 
         $result | Should -BeNullOrEmpty
         Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 0 -Exactly
         Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 0 -Exactly
+        Should -Invoke Get-M365AdminUserOwnedAppSetting -ModuleName M365Internals -Times 0 -Exactly
+    }
+}
+
+Describe 'Set-M365AdminUserOwnedAppSetting connection changes' {
+    . "$PSScriptRoot/SettingsWriteConnection.ps1"
+
+    BeforeEach {
+        Mock -ModuleName M365Internals Update-M365PortalConnectionSettings {}
+        Mock -ModuleName M365Internals Clear-M365Cache {}
+        Mock -ModuleName M365Internals Get-M365AdminUserOwnedAppSetting { 'grouped settings' }
+    }
+
+    It 'stops dispatch after write <ChangeAfter> when the connection changes' -ForEach @(
+        @{ ChangeAfter = 1 }
+        @{ ChangeAfter = 2 }
+    ) {
+        $script:changeAfter = $ChangeAfter
+        $script:sent = 0
+        Mock -ModuleName M365Internals Invoke-RestMethod {
+            $script:sent++
+            if ($script:sent -eq $script:changeAfter) {
+                InModuleScope M365Internals {
+                    $script:m365PortalConnectionGeneration = [guid]::NewGuid()
+                    $script:m365PortalConnection.TenantId = 'other-tenant'
+                }
+            }
+        }
+
+        { Set-M365AdminUserOwnedAppSetting -LetUsersAccessOfficeStore $true -LetUsersStartTrials $false -LetUsersAutoClaimLicenses $true -PassThru -Confirm:$false -ErrorAction SilentlyContinue } |
+            Should -Throw '*earlier update succeeded*connection changed*'
+
+        Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Times $ChangeAfter -Exactly
+        Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $TenantId -eq 'tenant-1234' }
+        Should -Invoke Get-M365AdminUserOwnedAppSetting -ModuleName M365Internals -Times 0 -Exactly
+    }
+
+    It 'skips grouped readback after a reconnect following the last confirmed write' {
+        Mock -ModuleName M365Internals Invoke-RestMethod {
+            InModuleScope M365Internals { $script:m365PortalConnectionGeneration = [guid]::NewGuid() }
+            'write response'
+        }
+
+        $output = @(Set-M365AdminUserOwnedAppSetting -LetUsersStartTrials $true -PassThru -Confirm:$false)
+
+        $output.Count | Should -Be 0
+        Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Times 1 -Exactly
+        Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $TenantId -eq 'tenant-1234' }
+        Should -Invoke Get-M365AdminUserOwnedAppSetting -ModuleName M365Internals -Times 0 -Exactly
+    }
+
+    It 'checks the grouped read paths even when only Office Store access was written' {
+        InModuleScope M365Internals {
+            $cookie = [System.Net.Cookie]::new('s.UserTenantId', [guid]::NewGuid().ToString(), '/admin/api/storesettings/iwpurchaseallowed', 'admin.cloud.microsoft')
+            $script:m365PortalSession.Cookies.Add($cookie)
+        }
+        Mock -ModuleName M365Internals Invoke-RestMethod { 'write response' }
+
+        $output = @(Set-M365AdminUserOwnedAppSetting -LetUsersAccessOfficeStore $true -PassThru -Confirm:$false)
+
+        $output.Count | Should -Be 0
+        Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Times 1 -Exactly
+        Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $TenantId -eq 'tenant-1234' }
         Should -Invoke Get-M365AdminUserOwnedAppSetting -ModuleName M365Internals -Times 0 -Exactly
     }
 }
