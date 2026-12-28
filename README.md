@@ -311,7 +311,7 @@ Low-level REST access helpers for authenticated admin-center requests.
 
 ## Installation
 
-Use Git and PowerShell 7.6 or later (`pwsh`) on Windows, Linux, or macOS. PowerShell Gallery publication is deferred ([issue #10](https://github.com/MSCloudInternals/M365Internals/issues/10)). The source is unsigned. Only import or install from a clone you trust, and leave your execution policy unchanged.
+Use Git and PowerShell 7.6 or later (`pwsh`) on Windows, Linux, or macOS. Track the [first PowerShell Gallery release](https://github.com/MSCloudInternals/M365Internals/issues/10). Until it is available, use the source instructions below. The source is unsigned. Only import or install from a clone you trust, and leave your execution policy unchanged.
 
 To use the module in the current session, clone the repository and import the manifest directly.
 
