@@ -1,0 +1,96 @@
+name: Publish M365Internals to PowerShell Gallery
+run-name: ${{ inputs.publish && 'Publish' || 'Check' }} M365Internals ${{ inputs.version }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable version from the immutable GitHub release, without the v
+        required: true
+        type: string
+      publish:
+        description: Request approval to publish after verification
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  attestations: read
+
+concurrency:
+  group: gallery-publication
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ inputs.version }}
+  MODULE_NAME: M365Internals
+
+jobs:
+  verify:
+    if: github.repository == 'MSCloudInternals/M365Internals' && github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: windows-2025
+    timeout-minutes: 10
+    outputs:
+      digest: ${{ steps.package.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify immutable release, package metadata and Authenticode signatures
+        id: package
+        shell: pwsh
+        env:
+          EXPECTED_SUBJECT: ${{ vars.GALLERY_SIGNER_SUBJECT }}
+          EXPECTED_EKU: ${{ vars.GALLERY_PROFILE_EKU }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:VERSION -cnotmatch '\A(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\z') { throw 'Expected a stable version such as 0.1.0.' }
+          $tag = "v$env:VERSION"
+          $file = "$env:MODULE_NAME.$env:VERSION.nupkg"
+          $release = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$tag" | ConvertFrom-Json
+          if ($release.immutable -ne $true -or $release.draft -or $release.prerelease -or $release.tag_name -cne $tag) { throw 'Expected an immutable stable release.' }
+          $asset = @($release.assets | Where-Object name -CEQ $file)
+          if ($asset.Count -ne 1) { throw 'Expected one matching package.' }
+          gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern $file --dir $env:RUNNER_TEMP
+          $path = Join-Path $env:RUNNER_TEMP $file
+          gh release verify-asset $tag $path --repo $env:GITHUB_REPOSITORY
+          $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+          if ($asset[0].digest -ine "sha256:$hash") { throw 'Release asset digest mismatch.' }
+          $unpacked = Join-Path $env:RUNNER_TEMP 'gallery-module'
+          [IO.Compression.ZipFile]::ExtractToDirectory($path, $unpacked)
+          $manifest = Import-PowerShellDataFile -LiteralPath (Join-Path $unpacked "$env:MODULE_NAME.psd1")
+          [xml]$spec = Get-Content -Raw -LiteralPath (Join-Path $unpacked "$env:MODULE_NAME.nuspec")
+          if ($spec.package.metadata.id -cne $env:MODULE_NAME -or $spec.package.metadata.version -cne $env:VERSION -or
+              $manifest.ModuleVersion -cne $env:VERSION -or $manifest.PrivateData.PSData.Prerelease) { throw 'Package identity mismatch.' }
+          ./build/Confirm-M365ReleaseSignature.ps1 -ModulePath $unpacked -ExpectedSubject $env:EXPECTED_SUBJECT -ExpectedProfileEku $env:EXPECTED_EKU
+          "digest=$hash" >> $env:GITHUB_OUTPUT
+          "Verified [$file]($($release.html_url)) with SHA-256 $hash" >> $env:GITHUB_STEP_SUMMARY
+
+  publish:
+    needs: verify
+    if: inputs.publish && github.ref == 'refs/heads/main' && github.ref_protected
+    environment: powershell-gallery
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - name: Retrieve the approved package without checking out the repository
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          gh release download "v$env:VERSION" --repo $env:GITHUB_REPOSITORY --pattern "$env:MODULE_NAME.$env:VERSION.nupkg" --dir $env:RUNNER_TEMP
+      - name: Publish the exact verified package
+        shell: pwsh
+        env:
+          APPROVED_DIGEST: ${{ needs.verify.outputs.digest }}
+          PSGALLERY_API_KEY: ${{ secrets.PSGALLERY_API_KEY }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $path = Join-Path $env:RUNNER_TEMP "$env:MODULE_NAME.$env:VERSION.nupkg"
+          if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -cne $env:APPROVED_DIGEST) { throw 'Package changed after verification.' }
+          if ([string]::IsNullOrWhiteSpace($env:PSGALLERY_API_KEY)) { throw 'Missing PSGALLERY_API_KEY in powershell-gallery.' }
+          if ((Get-PSResourceRepository -Name PSGallery).Uri.AbsoluteUri.TrimEnd('/') -cne 'https://www.powershellgallery.com/api/v2') { throw 'Unexpected repository.' }
+          Publish-PSResource -NupkgPath $path -Repository PSGallery -ApiKey $env:PSGALLERY_API_KEY -ErrorAction Stop

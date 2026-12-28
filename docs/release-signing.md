@@ -20,9 +20,9 @@ and [Microsoft certificate and timestamp guidance](https://learn.microsoft.com/e
    approved publisher, along with the profile-specific Extended Key Usage
    (EKU) OID. Both values persist across leaf certificate renewal.
 2. Configure the GitHub environment `artifact-signing` to allow only the
-   branch `main`, with designated required reviewers and prevention of
-   self-review. Disable bypass of the environment's protection rules. Set
-   these nonsecret environment variables.
+   branch `main`. Require the maintainer as the sole reviewer, allow
+   self-approval and disable administrator bypass. Verify these settings before
+   granting signing access. Configure the following nonsecret environment variables.
 
    | Variable | Value |
    | --- | --- |
@@ -84,7 +84,7 @@ publisher subject.
     -ExpectedSubject '<full approved subject>' -ExpectedProfileEku '<approved profile EKU OID>'
 ```
 
-Gallery publication remains deferred. The existing build-autoupdate workflows
+The existing build-autoupdate workflows
 are separate manual entry points and are outside this signing procedure.
 Track publication under
 [issue #10](https://github.com/MSCloudInternals/M365Internals/issues/10).
@@ -129,3 +129,36 @@ The script removes its feed and saved copy. The staged directory remains for ins
 No Gallery key is needed. Use the signed artifact from protected main for release.
 The older version-build script copies the source module alone and omits the
 staged registry.
+
+## Publish the verified package
+
+Use the same package for the GitHub release and the Gallery. Keep the original
+signed workflow archive and its digest. Package the verified signed stage, install
+from a local feed and compare the installed files against the stage. Preserve
+the exact `.nupkg` and its SHA-256. Do not package the checkout directly.
+
+1. Configure the repository variables `GALLERY_SIGNER_SUBJECT` and
+   `GALLERY_PROFILE_EKU` from the approved signing profile. The verification
+   job uses these public certificate details without signing access.
+2. Restrict the separate `powershell-gallery` environment to the `main` branch,
+   with the maintainer as sole reviewer, self-approval allowed and administrator
+   bypass disabled. Store a short-lived [Gallery API key](https://learn.microsoft.com/powershell/gallery/how-to/managing-profile/creating-apikeys)
+   as the environment secret `PSGALLERY_API_KEY`. Scope it to `M365Internals` only.
+   Choose new-package permission for the first release and a version-publishing
+   permission for updates. Never put a key in dispatch inputs or a release asset.
+3. Draft a GitHub release tagged `v<version>` targeting the exact signed commit.
+   Attach `M365Internals.<version>.nupkg` and include its SHA-256 in the notes.
+   Check the target and assets before publishing. Immutable releases lock the
+   tag and files. The automatic GitHub source archives lack the signatures.
+4. Run **Publish M365Internals to PowerShell Gallery** from protected `main`
+   with the stable version (for example `0.1.0`) and **publish unchecked**.
+   This checks the published immutable asset, attestation, digest, identity,
+   signatures and timestamps without accessing the Gallery key.
+5. For a real publication, run again with **publish checked**. Compare the
+   verification summary with the retained digest before approving the
+   `powershell-gallery` deployment. The new job downloads the same asset and
+   checks the digest again before sending it to PSGallery.
+6. Verify the version on the [Gallery](https://www.powershellgallery.com/packages/M365Internals)
+   and install from PSGallery in a clean profile. Verify the publisher and
+   installed files again. If publishing times out, check the listing and version
+   before retrying. Revoke the one-time key and remove the environment secret.
