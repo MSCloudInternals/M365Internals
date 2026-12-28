@@ -311,7 +311,16 @@ Low-level REST access helpers for authenticated admin-center requests.
 
 ## Installation
 
-Use Git and PowerShell 7.6 or later (`pwsh`) on Windows, Linux, or macOS. Track the [first PowerShell Gallery release](https://github.com/MSCloudInternals/M365Internals/issues/10). Until it is available, use the source instructions below. The source is unsigned. Only import or install from a clone you trust, and leave your execution policy unchanged.
+Use PowerShell 7.6 or later (`pwsh`) on Windows, Linux, or macOS. Install the signed module from the [PowerShell Gallery](https://www.powershellgallery.com/packages/M365Internals).
+
+```powershell
+Install-PSResource -Name M365Internals -Repository PSGallery -Scope CurrentUser
+Import-Module M365Internals
+```
+
+### From GitHub
+
+The source checkout is unsigned. Only import from a clone you trust. Leave your execution policy unchanged.
 
 To use the module in the current session, clone the repository and import the manifest directly.
 
