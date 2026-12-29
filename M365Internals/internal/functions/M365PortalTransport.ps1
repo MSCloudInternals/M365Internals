@@ -538,6 +538,9 @@ function Invoke-M365AdminGraphRequest {
         Adds the brokered GraphAT token as an Authorization header. The portal proxy requests in the
         HAR are same-origin and do not require this by default, so the switch is off unless needed.
 
+    .PARAMETER CacheReadContext
+        Original connection identity for a cached Graph read.
+
     .PARAMETER GraphScenario
         The scenario value used when requesting the GraphAT token.
 
@@ -568,10 +571,13 @@ function Invoke-M365AdminGraphRequest {
 
         [switch]$IncludeAuthorizationHeader,
 
-        [string]$GraphScenario = 'main'
+        [string]$GraphScenario = 'main',
+
+        [hashtable]$CacheReadContext
     )
 
     Update-M365PortalConnectionSettings
+    if ($CacheReadContext) { Assert-M365CacheReadConnection -Context $CacheReadContext }
 
     $requestContext = Resolve-M365PortalRequestContext -AdminAppRequest $AdminAppRequest
     $tenantGuid = [guid]::Empty

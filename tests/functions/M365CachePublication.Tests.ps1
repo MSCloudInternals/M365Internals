@@ -174,27 +174,52 @@
             }
         }
 
-        It 'stops the aggregate when its second section refresh changes connection (throws = <Throws>)' -ForEach @(
-            @{ Throws = $false }
-            @{ Throws = $true }
+        It 'stops the aggregate when its <Section> refresh changes connection (throws = <Throws>)' -ForEach @(
+            foreach ($throws in $false, $true) {
+                @{
+                    Section = 'overview'; Throws = $throws; Requests = 1
+                    Read = { Get-M365AdminCopilotOverview Security -Force }
+                    Keys = @('M365AdminCopilotOverview:PurviewRoles', 'M365AdminCopilotOverview:PurviewSettings')
+                }
+                @{
+                    Section = 'nested audit tenant'; Throws = $throws; Requests = 5
+                    Read = { Get-M365AdminCopilotSetting Optimize -Force }
+                    Keys = @('M365AdminCopilotSetting:AuditEnabled', 'M365AdminCopilotSetting:AIBaselineSummary')
+                }
+            }
         ) {
             $Transition = 'other tenant'
-            $Keys = @('M365AdminCopilotOverview:PurviewRoles', 'M365AdminCopilotOverview:PurviewSettings')
             $state = @{ SectionsRead = 0 }
             Mock Invoke-WebRequest {
                 $state.SectionsRead++
                 @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{}' }
             }
             Mock Update-M365PortalConnectionSettings {
-                if ($state.SectionsRead -eq 1) {
+                if ($state.SectionsRead -eq $Requests -and $script:m365PortalConnection.TenantId -eq $tenantA) {
                     Invoke-FixtureChange
                     if ($Throws) { throw 'Connection changed during validation.' }
                 }
             }
 
-            { Get-M365AdminCopilotOverview Security -Force } | Should -Throw -ErrorId M365CacheReadConnectionChanged
-            Should -Invoke Invoke-WebRequest -Exactly -Times 1
+            { & $Read } | Should -Throw -ErrorId M365CacheReadConnectionChanged
+            Should -Invoke Invoke-WebRequest -Exactly -Times $Requests
             Should -Invoke Invoke-M365PortalPostLandingBootstrap -Exactly -Times 0
+            $script:m365CacheStore.Count | Should -Be $Keys.Count
+            foreach ($key in $Keys) {
+                (Get-M365Cache -CacheKey $key -TenantId $tenantB).Value | Should -BeExactly 'replacement'
+            }
+        }
+
+        It 'stops before Graph dispatch if its refresh replaces the connection' {
+            $Transition = 'other tenant'
+            $Keys = @('M365AdminEnhancedRestoreStatus', 'M365AdminEnhancedRestoreStatus:Raw')
+            $state = @{ Refreshes = 0 }
+            Mock Update-M365PortalConnectionSettings {
+                if (++$state.Refreshes -eq 2) { Invoke-FixtureChange }
+            }
+
+            { Get-M365AdminEnhancedRestoreStatus -Force } | Should -Throw -ErrorId M365CacheReadConnectionChanged
+            Should -Invoke Invoke-RestMethod -Times 0 -Exactly
             $script:m365CacheStore.Count | Should -Be $Keys.Count
             foreach ($key in $Keys) {
                 (Get-M365Cache -CacheKey $key -TenantId $tenantB).Value | Should -BeExactly 'replacement'

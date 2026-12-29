@@ -86,7 +86,7 @@
         }
 
         try {
-            $result = Invoke-M365AdminGraphRequest -Path '/beta/$batch' -Method Post -AdminAppRequest '/Settings/enhancedRestore' -Body $batchBody
+            $result = Invoke-M365AdminGraphRequest -CacheReadContext $readContext -Path '/beta/$batch' -Method Post -AdminAppRequest '/Settings/enhancedRestore' -Body $batchBody
         }
         catch {
             Assert-M365CacheReadConnection -Context $readContext
