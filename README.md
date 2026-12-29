@@ -387,6 +387,12 @@ Get-M365AdminCompanySetting -Name Profile
 If you only want to check whether this PowerShell session has a connection, run
 `Get-M365PortalConnectionStatus`. That check does not contact the portal.
 
+When you finish, use `Disconnect-M365Portal` in builds that include it.
+This clears the module's local connection and cached reads across tenants.
+Browser profiles and caller-supplied sessions remain intact. You can safely
+disconnect twice. To check availability in your installed version, run
+`Get-Command Disconnect-M365Portal -ErrorAction SilentlyContinue`.
+
 ### Authentication notes
 
 - `Connect-M365Portal` opens a browser by default. Use `-Browser` to select it explicitly. The `-BrowserSignIn` alias and the `Connect-M365PortalBy*` wrappers remain available for existing scripts.
