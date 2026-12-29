@@ -1,5 +1,7 @@
 let cmdletMapping = [];
+const captureLimit = 200;
 const capturedRequests = [];
+let discardedRequests = 0;
 const compiledMappingCache = new WeakMap();
 const fallbackCmdlet = 'Invoke-M365AdminRestMethod';
 let trackedPrefixes = null;
@@ -88,7 +90,6 @@ function processRequest(request) {
 
     Object.assign(requestData, findCmdletMatch(requestData));
 
-    capturedRequests.push(requestData);
     addRequestToUI(requestData);
 }
 
@@ -552,6 +553,13 @@ function addRequestToUI(data) {
 
     item.appendChild(summary);
     item.appendChild(details);
+    if (capturedRequests.length === captureLimit) {
+        capturedRequests.shift();
+        // The disclaimer is the first child, followed by captures in arrival order.
+        list.children[1].remove();
+        discardedRequests++;
+    }
+    capturedRequests.push(data);
     list.appendChild(item);
     updateCaptureState();
 }
@@ -678,6 +686,9 @@ function updateCaptureState() {
         captureState.textContent = 'Request filters could not load. Close and reopen DevTools to try again.';
     } else if (count > 0) {
         captureState.textContent = `${count} captured request${count === 1 ? '' : 's'}`;
+        if (discardedRequests > 0) {
+            captureState.textContent = `Showing the latest ${count} requests. ${discardedRequests} older request${discardedRequests === 1 ? '' : 's'} discarded.`;
+        }
     } else {
         captureState.textContent = 'No requests captured yet. Use the Microsoft 365 admin center in the inspected tab.';
     }
@@ -685,6 +696,7 @@ function updateCaptureState() {
 
 clearButton.addEventListener('click', () => {
     capturedRequests.length = 0;
+    discardedRequests = 0;
     document.getElementById('request-list').innerHTML = '';
     addDisclaimerToUI();
     updateCaptureState();

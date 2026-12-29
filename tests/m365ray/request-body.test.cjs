@@ -18,13 +18,15 @@ function element() {
         style: {},
         attributes: {},
         listeners: {},
-        appendChild(child) { this.children.push(child); },
+        appendChild(child) { child.parent = this; this.children.push(child); },
         setAttribute(name, value) { this.attributes[name] = value; },
         addEventListener(name, listener) { this.listeners[name] = listener; },
         classList: { toggle: () => true },
         focus() { this.focused = true; },
         select() {},
-        remove() {},
+        remove() {
+            if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1);
+        },
         set innerHTML(value) { this.children = []; }
     };
 }
@@ -34,7 +36,7 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
         const root = path.join(__dirname, '..', '..', packageName);
         const read = (file) => readFileSync(path.join(root, file), 'utf8');
         const run = (file, globals) => {
-            const context = vm.createContext({ ...globals, URL, URLSearchParams, TextDecoder, console });
+            const context = vm.createContext({ URL, URLSearchParams, TextDecoder, console, ...globals });
             context.window = context;
             if (packageName.endsWith(' Firefox')) {
                 vm.runInContext(read('browserShim.js'), context, { timeout: 500 });
@@ -82,10 +84,16 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
             const onRequestFinished = event();
             const controls = new Map([['request-list', list]]);
             const copied = [];
+            const saved = [];
             const clipboard = { allowed: true };
             run('panel.js', {
                 ...browserGlobals({ ...api, devtools: { inspectedWindow: { tabId }, network: { onRequestFinished } } }),
                 fetch: fetchFile,
+                Blob,
+                URL: class extends URL {
+                    static createObjectURL(blob) { saved.push(blob); return 'blob:fixture'; }
+                    static revokeObjectURL() {}
+                },
                 navigator: { clipboard: { async writeText(text) {
                     if (!clipboard.allowed) throw new Error('Synthetic clipboard denial');
                     copied.push(text);
@@ -97,7 +105,7 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
                         if (!controls.has(id)) controls.set(id, element());
                         return controls.get(id);
                     },
-                    createElement: element
+                    createElement: () => ({ ...element(), click() {} })
                 }
             });
 
@@ -107,6 +115,7 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
                 controls,
                 list,
                 copied,
+                saved,
                 clipboard,
                 finish(url, postData) {
                     finishRequest({ url, method: 'POST', postData });
@@ -151,6 +160,28 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
         assert.equal(uxTab.controls.get('action-status').textContent, 'Requests cleared.');
         assert.equal(uxTab.controls.get('save-btn').disabled, true);
         assert.equal(uxTab.controls.get('capture-state').focused, true);
+
+        const retentionTab = panel(40);
+        await new Promise(setImmediate);
+        for (let i = 0; i < 202; i++) {
+            retentionTab.finish(url, { text: `payload-${i}-end` });
+        }
+        assert.equal(retentionTab.list.children.length, 201, '200 rows plus the disclaimer');
+        assert.match(retentionTab.list.children[0].children[0].children[1].textContent, /M365Ray maps/);
+        assert.equal(retentionTab.rows()[0], '# Request Payload: payload-2-end');
+        assert.equal(retentionTab.rows().at(-1), '# Request Payload: payload-201-end');
+        assert.match(retentionTab.controls.get('capture-state').textContent, /200.*2 older requests discarded/);
+        retentionTab.controls.get('save-btn').listeners.click();
+        const saved = await retentionTab.saved[0].text();
+        assert.doesNotMatch(saved, /payload-[01]-end/);
+        assert.ok(saved.indexOf('payload-2-end') < saved.indexOf('payload-201-end'));
+        retentionTab.controls.get('clear-btn').listeners.click();
+        assert.equal(retentionTab.list.children.length, 1);
+        assert.equal(retentionTab.controls.get('save-btn').disabled, true);
+        assert.equal(retentionTab.controls.get('clear-btn').disabled, true);
+        retentionTab.finish(url, { text: 'after clear' });
+        assert.deepEqual(retentionTab.rows(), ['# Request Payload: after clear']);
+        assert.equal(retentionTab.controls.get('capture-state').textContent, '1 captured request');
 
         firstTab.finish(url, { text: '{"id":"second"}' });
         firstTab.finish(url, { text: '{"id":"first"}' });

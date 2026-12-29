@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { toolRequestOptions } from '../server.mjs';
 import { z } from 'zod';
 
 const wantM365 = Boolean(process.env.MSCI_M365_AUTH && process.env.MSCI_M365_AUTH !== 'off');
@@ -36,7 +37,7 @@ async function call(name, args = {}) {
   const started = performance.now();
   let result;
   try {
-    result = await client.callTool({ name, arguments: args }, undefined, { timeout: 165000 });
+    result = await client.callTool({ name, arguments: args }, undefined, toolRequestOptions);
   } finally {
     if (process.env.MSCI_LIVE_TIMINGS === '1') {
       console.error(JSON.stringify({ phase, elapsedMs: Math.round(performance.now() - started) }));
