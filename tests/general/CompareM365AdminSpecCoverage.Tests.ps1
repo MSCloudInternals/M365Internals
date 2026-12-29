@@ -101,6 +101,26 @@
         }
     }
 
+    It 'keeps fixed browser selectors aligned with the setting paths used by their getters' {
+        $commands = @{}
+        $inventory = Get-M365AdminSpecCoverageCmdletInventory -RepositoryRoot $repoRoot -CommandAsts $commands
+        $paths = @{}
+        foreach ($route in Get-M365AdminSpecCoverageRoutes $repoRoot $commands $inventory) {
+            if ($route.Setting -and $route.Method -eq 'Get') {
+                $paths["$($route.RequestName)|fixed:$($route.Setting)"] = $route.PathTemplate
+            }
+        }
+
+        $seed = Get-Content -LiteralPath "$repoRoot/M365Ray/CmdletApiMapping.json" -Raw | ConvertFrom-Json
+        $checked = foreach ($mapping in $seed) {
+            $key = "$($mapping.Cmdlet)|$($mapping.Parameters.Name)"
+            if (!$paths.ContainsKey($key)) { continue }
+            $mapping.ApiUri | Should -BeExactly "https://admin.cloud.microsoft$($paths[$key])" -Because $key
+            $key
+        }
+        $checked | Should -Contain 'Get-M365AdminAppSetting|fixed:OfficeOnline'
+    }
+
     It 'recognizes only the exact settings helpers and statically supported requests' {
         $root = Join-Path $TestDrive 'delegates'
         $null = New-Item -ItemType Directory -Path "$root/M365Internals/functions", "$root/M365Internals/internal/functions" -Force

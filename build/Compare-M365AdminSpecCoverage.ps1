@@ -131,79 +131,47 @@ function Get-M365AdminSpecCoverageRegistryOperations {
     . (Join-Path (Join-Path $RepositoryRoot 'build') 'PortalSurfaceRegistry.ps1')
     $registry = Import-PortalSurfaceRegistry -RepositoryRoot $RepositoryRoot
 
-    $operations = [System.Collections.Generic.List[object]]::new()
-
-    if ($registry.PSObject.Properties.Name -contains 'CmdletOperations') {
-        foreach ($operation in @($registry.CmdletOperations)) {
-            $operations.Add([pscustomobject]@{
+    $operations = @(
+        foreach ($operation in $registry.CmdletOperations) {
+            [pscustomobject]@{
                 Source = 'CmdletOperation'
                 PlanId = ''
                 GroupName = 'CmdletOperations'
                 RequestName = [string]$operation.Cmdlet
                 Method = [string]$operation.Method
                 PathTemplate = [string]$operation.PathTemplate
-            }) | Out-Null
-        }
-    }
-
-    foreach ($plan in @($registry.PlaywrightPlans)) {
-        foreach ($group in @($plan.Groups)) {
-            foreach ($request in @($group.Requests)) {
-                $operations.Add([pscustomobject]@{
-                    Source = 'PlaywrightPlan'
-                    PlanId = [string]$plan.Id
-                    GroupName = [string]$group.Name
-                    RequestName = [string]$request.Name
-                    Method = if ($request.PSObject.Properties.Name -contains 'Method') { [string]$request.Method } else { 'Get' }
-                    PathTemplate = [string]$request.PathTemplate
-                }) | Out-Null
             }
         }
-    }
 
-    foreach ($surface in @($registry.InteractiveSurfaces)) {
-        if (-not ($surface.PSObject.Properties.Name -contains 'PathTemplate')) {
-            continue
+        # Use the same request selection and default methods as discovery.
+        foreach ($request in Get-PortalSurfaceKnownRequests -Registry $registry -IncludeSource) {
+            [pscustomobject]@{
+                Source = $request.Source
+                PlanId = [string]$request.PlanId
+                GroupName = [string]$request.GroupName
+                RequestName = $request.Name
+                Method = $request.Method
+                PathTemplate = $request.PathTemplate
+            }
         }
 
-        $operations.Add([pscustomobject]@{
-            Source = 'InteractiveSurface'
-            PlanId = 'interactive'
-            GroupName = 'InteractiveSurfaces'
-            RequestName = [string]$surface.Name
-            Method = if ($surface.PSObject.Properties.Name -contains 'Method') { [string]$surface.Method } else { 'Get' }
-            PathTemplate = [string]$surface.PathTemplate
-        }) | Out-Null
-    }
-
-    if ($registry.PSObject.Properties.Name -contains 'WriteProbePlans') {
-        foreach ($plan in @($registry.WriteProbePlans)) {
-            foreach ($request in @($plan.Requests)) {
-                $methods = if ($request.PSObject.Properties.Name -contains 'Methods') {
-                    @($request.Methods)
-                }
-                elseif ($request.PSObject.Properties.Name -contains 'Method') {
-                    @($request.Method)
-                }
-                else {
-                    @()
-                }
-
+        foreach ($plan in Get-PortalSurfaceWriteProbePlanRecords -Registry $registry) {
+            foreach ($request in $plan.Requests) {
+                $methods = if (Test-PortalSurfaceProperty $request 'Methods') { $request.Methods } else { $request.Method }
                 foreach ($method in $methods) {
-                    $operations.Add([pscustomobject]@{
+                    [pscustomobject]@{
                         Source = 'WriteProbePlan'
                         PlanId = [string]$plan.Id
                         GroupName = [string]$request.Name
                         RequestName = [string]$request.Name
                         Method = [string]$method
                         PathTemplate = [string]$request.PathTemplate
-                    }) | Out-Null
+                    }
                 }
             }
         }
-    }
-
-    return @($operations.ToArray() | Sort-Object PathTemplate, Method, RequestName)
+    )
+    $operations | Sort-Object PathTemplate, Method, RequestName
 }
 
 function Get-M365AdminSpecCoverageRoutes {

@@ -96,4 +96,27 @@
 		}
 		(Get-FileHash $copy).Hash | Should -Be (Get-FileHash $source).Hash
 	}
+
+	It "Keeps seed order and aliases, removes stale commands and overlays registry fields" {
+		$source = Join-Path $tempRoot 'M365Ray/CmdletApiMapping.json'
+		$seed = Get-Content -LiteralPath $source -Raw | ConvertFrom-Json
+		$alias = $seed | Where-Object { $_.Parameters.Name -eq 'fixed:OfficeOnline' }
+		$summary = $seed | Where-Object { $_.SwitchParameters -contains 'Summary' -and $_.Cmdlet -eq 'Get-M365AdminDomain' }
+		$summary.Parameters = @{ Stale = 'fixed:true' }
+		$summary | Add-Member -NotePropertyName MatchBodyIncludes -NotePropertyValue @('keep')
+		$stale = @{ Cmdlet = 'Get-Removed'; ApiUri = $alias.ApiUri }
+		@($summary, $stale, $alias, $alias) | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $source
+
+		& $syncScriptPath -RepositoryRoot $tempRoot
+		$result = Get-Content -LiteralPath $source -Raw | ConvertFrom-Json
+		$result[0].Parameters.Summary | Should -BeExactly 'fixed:true'
+		$result[0].Parameters.Stale | Should -BeNullOrEmpty
+		$result[0].MatchBodyIncludes | Should -Be @('keep')
+		$result[1].Parameters.Name | Should -BeExactly 'fixed:OfficeOnline'
+		$result.Cmdlet | Should -Not -Contain 'Get-Removed'
+		@($result | Where-Object ApiUri -eq $alias.ApiUri) | Should -HaveCount 1
+		$added = $result[2..($result.Count - 1)] | ForEach-Object { "$($_.Cmdlet)|$($_.ApiUri)" }
+		$added | Should -Contain 'Get-M365AdminDomain|https://admin.cloud.microsoft/admin/api/Domains/Verified'
+		$added | Should -Be @($added | Sort-Object -Unique)
+	}
 }
