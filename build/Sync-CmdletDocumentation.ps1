@@ -1358,7 +1358,7 @@ function Sync-BrowserDataFile {
     $source = $Paths[0]
     $current = if (Test-Path -LiteralPath $source) { Get-Content -LiteralPath $source -Raw }
     $existing = $null
-    if (-not [string]::IsNullOrWhiteSpace($current)) {
+    if (-not [string]::IsNullOrWhiteSpace($current) -and (Test-Json -Json $current -ErrorAction SilentlyContinue)) {
         try {
             $existing = ConvertFrom-Json -InputObject $current -NoEnumerate -DateKind String -ErrorAction Stop
         }

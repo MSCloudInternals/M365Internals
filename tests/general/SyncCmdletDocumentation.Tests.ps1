@@ -85,4 +85,15 @@
 			(Get-FileHash $copy).Hash | Should -Be (Get-FileHash $source).Hash
 		}
 	}
+
+	It "Rewrites commented prefixes as strict JSON in both browser packages" {
+		$source = Join-Path $tempRoot 'M365Ray/TrackedRequestPrefixes.json'
+		$copy = Join-Path $tempRoot 'M365Ray Firefox/TrackedRequestPrefixes.json'
+		[IO.File]::WriteAllText($source, '/* comment */' + [IO.File]::ReadAllText($source))
+		& $syncScriptPath -RepositoryRoot $tempRoot
+		foreach ($path in $source, $copy) {
+			Test-Json -Json ([IO.File]::ReadAllText($path)) -ErrorAction SilentlyContinue | Should -BeTrue
+		}
+		(Get-FileHash $copy).Hash | Should -Be (Get-FileHash $source).Hash
+	}
 }
