@@ -1,6 +1,6 @@
 # Public getter inventory
 
-The module has 60 getters among 80 public commands. Names omit `Get-M365Admin` unless written in full. The counts below cover `M365Internals/functions/Get-*.ps1` with the CopilotSetting and SearchAndIntelligenceSetting aggregation changes.
+The module has 60 getters among 81 public commands. Names omit `Get-M365Admin` unless written in full. The counts below cover `M365Internals/functions/Get-*.ps1` with the CopilotSetting and SearchAndIntelligenceSetting aggregation changes.
 
 For each file, PowerShell's `Parser.ParseFile` and `FindAll(..., $true)` count nested `CommandAst` nodes by `GetCommandName()`. This includes local functions and excludes help examples and private helper files. A **site** is one occurrence in source. A loop can invoke it many times and a cache hit can avoid a network request entirely.
 

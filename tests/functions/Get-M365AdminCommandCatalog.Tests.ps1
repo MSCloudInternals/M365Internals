@@ -10,6 +10,23 @@
         ($result | Where-Object Cmdlet -eq 'Set-M365AdminCompanySetting').GroupKey | Should -Be 'WriteOperations'
     }
 
+    It 'classifies Disconnect-M365Portal under Authentication' {
+        $entry = @(Get-M365AdminCommandCatalog -Group Authentication -CmdletName Disconnect-M365Portal)
+        $entry | Should -HaveCount 1
+        $entry[0].Kind | Should -BeExactly 'Disconnect'
+        $entry[0].Synopsis | Should -BeExactly 'Releases the local Microsoft 365 portal connection.'
+    }
+
+    It 'declares the typed entries, grouped sections and JSON output' {
+        $types = (Get-Command Get-M365AdminCommandCatalog).OutputType
+        $types.Name | Should -Contain 'M365Admin.CommandCatalog.Entry'
+        $types.Name | Should -Contain 'M365Admin.CommandCatalog.Group'
+        $types.Type | Should -Contain ([string])
+        $json = Get-M365AdminCommandCatalog -Group Authentication -CmdletName Disconnect-M365Portal -Raw -RawJson
+        $json | Should -BeOfType [string]
+        ($json | ConvertFrom-Json).Cmdlets.Cmdlet | Should -BeExactly 'Disconnect-M365Portal'
+    }
+
     It 'returns grouped catalog sections in raw mode' {
         $result = Get-M365AdminCommandCatalog -Group OrgSettingsAndWorkloads -Raw
 
@@ -41,13 +58,15 @@ Describe 'Privately imported command catalog' {
                 $wrapper = New-Module -ArgumentList $path -ScriptBlock {
                     param($manifestPath)
                     Import-Module $manifestPath -Scope Local
-                    function Get-PrivateCatalog { Get-M365AdminCommandCatalog -CmdletName Get-M365AdminDomain }
+                    function Get-PrivateCatalog { Get-M365AdminCommandCatalog }
                     Export-ModuleMember -Function Get-PrivateCatalog
                 }
                 & $wrapper { Get-PrivateCatalog }
             }).AddArgument($manifest).Invoke()
             $shell.Streams.Error | Should -BeNullOrEmpty
-            $result.Cmdlet | Should -BeExactly 'Get-M365AdminDomain'
+            $result | Should -HaveCount 81
+            $result.Cmdlet | Should -Contain 'Get-M365AdminDomain'
+            $result.Cmdlet | Should -Contain 'Disconnect-M365Portal'
         }
         finally { $shell.Dispose() }
     }
