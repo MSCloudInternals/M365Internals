@@ -331,6 +331,9 @@ function Get-M365AdminPortalData {
     .PARAMETER PreserveJsonArray
         Preserves a top-level JSON array through the request and cache. Use a dedicated cache key.
 
+    .PARAMETER FailurePrefix
+        Optional prefix for the sanitized request failure message.
+
     .EXAMPLE
         Get-M365AdminPortalData -Path '/admin/api/settings/apps/bookings' -CacheKey 'Example'
 
@@ -365,7 +368,10 @@ function Get-M365AdminPortalData {
         [switch]$Force,
 
         [Parameter()]
-        [switch]$PreserveJsonArray
+        [switch]$PreserveJsonArray,
+
+        [Parameter()]
+        [string]$FailurePrefix = 'Failed to retrieve M365 admin portal data for the requested endpoint.'
     )
 
     begin {
@@ -424,7 +430,7 @@ function Get-M365AdminPortalData {
             $result = Invoke-M365PortalRequest @requestParams
         }
         catch {
-            throw "Failed to retrieve M365 admin portal data for the requested endpoint. $(Get-M365SafeFailureDetail -ErrorRecord $_)"
+            throw "$FailurePrefix $(Get-M365SafeFailureDetail -ErrorRecord $_)"
         }
 
         if ($script:m365SettingsReadbackContext) {

@@ -72,8 +72,8 @@
 		}
 	}
 
-	It "Repairs browser data byte drift even when JSON values are unchanged" {
-		$files = 'CmdletApiMapping.json', 'TrackedRequestPrefixes.json'
+	It "Repairs Firefox asset byte drift, including unchanged JSON values" {
+		$files = 'CmdletApiMapping.json', 'TrackedRequestPrefixes.json', 'panel.js', 'panel.css', 'devtools.js'
 		foreach ($file in $files) {
 			$copy = Join-Path $tempRoot "M365Ray Firefox/$file"
 			[IO.File]::AppendAllText($copy, [Environment]::NewLine)

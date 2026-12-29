@@ -98,48 +98,6 @@ function Copy-OrderedMap {
     return $copy
 }
 
-function ConvertTo-OrderedData {
-    param(
-        [Parameter(ValueFromPipeline)]
-        $InputObject
-    )
-
-    process {
-        if ($null -eq $InputObject) {
-            return $null
-        }
-
-        if ($InputObject -is [System.Collections.IDictionary]) {
-            $ordered = [ordered]@{}
-            foreach ($key in $InputObject.Keys) {
-                $ordered[$key] = ConvertTo-OrderedData -InputObject $InputObject[$key]
-            }
-
-            return $ordered
-        }
-
-        if ($InputObject -is [pscustomobject]) {
-            $ordered = [ordered]@{}
-            foreach ($property in $InputObject.PSObject.Properties) {
-                $ordered[$property.Name] = ConvertTo-OrderedData -InputObject $property.Value
-            }
-
-            return $ordered
-        }
-
-        if (($InputObject -is [System.Collections.IEnumerable]) -and -not ($InputObject -is [string])) {
-            $items = @()
-            foreach ($item in $InputObject) {
-                $items += ,(ConvertTo-OrderedData -InputObject $item)
-            }
-
-            return ,$items
-        }
-
-        return $InputObject
-    }
-}
-
 function Get-Newline {
     param(
         [Parameter(Mandatory)]
@@ -630,6 +588,8 @@ function Initialize-TraceSandbox {
             [hashtable]$Headers,
             [string]$ContentType,
             [string]$CacheKey,
+            [int]$CacheMinutes,
+            [string]$FailurePrefix,
             [switch]$Force,
             [switch]$PreserveJsonArray
         )
@@ -1178,10 +1138,10 @@ function Merge-RegistryMappingEntry {
 
     foreach ($propertyName in @('Method', 'Parameters', 'SwitchParameters', 'MatchBodyIncludes')) {
         if ($Overlay.Contains($propertyName)) {
-            $result[$propertyName] = ConvertTo-OrderedData -InputObject $Overlay[$propertyName]
+            $result[$propertyName] = ConvertTo-PortalSurfaceOrderedData -InputObject $Overlay[$propertyName]
         }
         elseif ($Base.Contains($propertyName)) {
-            $result[$propertyName] = ConvertTo-OrderedData -InputObject $Base[$propertyName]
+            $result[$propertyName] = ConvertTo-PortalSurfaceOrderedData -InputObject $Base[$propertyName]
         }
     }
 
@@ -1252,7 +1212,7 @@ function Update-CmdletApiMappings {
     $registryMappings = @(Convert-PortalSurfaceRegistryToCmdletApiMappings -RepositoryRoot $repoRoot)
     $registryByKey = @{}
     foreach ($mapping in $registryMappings) {
-        $orderedMapping = ConvertTo-OrderedData -InputObject $mapping
+        $orderedMapping = ConvertTo-PortalSurfaceOrderedData -InputObject $mapping
         $registryByKey[(Get-MappingKey -Mapping $orderedMapping)] = $orderedMapping
     }
     $validCmdletNames = @($Cmdlets.Name | Where-Object { $_ -like 'Get-*' })
@@ -1272,7 +1232,7 @@ function Update-CmdletApiMappings {
             continue
         }
 
-        $orderedMapping = ConvertTo-OrderedData -InputObject $mapping
+        $orderedMapping = ConvertTo-PortalSurfaceOrderedData -InputObject $mapping
         $mappingKey = Get-MappingKey -Mapping $orderedMapping
         if (-not $existingByKey.ContainsKey($mappingKey)) {
             $existingOrder.Add($mappingKey) | Out-Null
@@ -1397,4 +1357,12 @@ $null = Update-ReadmeCmdletTable -Path $moduleReadmePath -Cmdlets $cmdlets
 $null = Update-FunctionsToExport -Path $manifestPath -Cmdlets $cmdlets
 Update-CmdletApiMappings -Cmdlets $cmdlets
 Update-TrackedRequestPrefixes
+foreach ($asset in 'panel.js', 'panel.css', 'devtools.js') {
+    $source = Join-Path $repoRoot "M365Ray/$asset"
+    $destination = Join-Path $repoRoot "M365Ray Firefox/$asset"
+    if (-not (Test-Path -LiteralPath $destination) -or
+        (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash) {
+        Copy-Item -LiteralPath $source -Destination $destination
+    }
+}
 Write-Host 'Cmdlet documentation synchronization complete.' -ForegroundColor Green

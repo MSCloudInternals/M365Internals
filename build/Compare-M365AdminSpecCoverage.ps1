@@ -282,7 +282,7 @@ function Get-M365AdminSpecCoverageRoutes {
         :request foreach ($call in $ast.FindAll({
             $args[0] -is [CommandAst] -and $args[0].GetCommandName() -in 'Get-M365AdminPortalData',
                 'Invoke-M365AdminRestMethod', 'Invoke-M365PortalRequest', 'Get-SearchPortalData',
-                'Get-BillingUsageSharedPayload', 'Get-M365AdminPlatformMetadataResult',
+                'Get-BillingUsageSharedPayload',
                 'Get-M365AdminSettingSection', 'Invoke-M365AdminSettingsWrite'
         }, $true)) {
             $arguments = @{}
@@ -298,12 +298,9 @@ function Get-M365AdminSpecCoverageRoutes {
                 $splat = $assignments.Where({ $_.Left.VariablePath.UserPath -eq $variable })
                 if ($splat.Count -ne 1 -or $splat[0].Right.Expression -isnot [HashtableAst]) { continue request }
                 foreach ($pair in $splat[0].Right.Expression.KeyValuePairs) {
-                    if ($pair.Item1.Value -in 'Path', 'Endpoint', 'Method') {
+                    if ($pair.Item1.Value -in 'Path', 'Method') {
                         $arguments[$pair.Item1.Value] = $pair.Item2.GetPureExpression()
                     }
-                }
-                if ($call.GetCommandName() -eq 'Get-M365AdminPlatformMetadataResult') {
-                    $arguments.Path = $arguments.Endpoint
                 }
             }
             for ($i = 1; $i -lt $elements.Count - 1; $i++) {
