@@ -591,7 +591,7 @@ function Invoke-M365AdminGraphRequest {
         }
         else {
             $invokeParams.ContentType = $ContentType
-            $invokeParams.Body = $Body | ConvertTo-Json -Depth 20 -Compress
+            $invokeParams.Body = ConvertTo-Json -InputObject $Body -Depth 100 -Compress -WarningAction Stop -ErrorAction Stop
         }
     }
 
