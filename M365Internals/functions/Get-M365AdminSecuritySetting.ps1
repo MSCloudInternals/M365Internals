@@ -97,59 +97,26 @@
             throw 'StreamId and Filter are supported only for CloudAppDiscoveryAggregatedAppsDetails.'
         }
 
-        if ($Name -in @('NamePronunciation', 'Pronouns')) {
-            $tenantId = Get-M365PortalTenantId
-            $path = if ($Name -eq 'NamePronunciation') {
-                "/fd/peopleadminservice/{0}/settings/namePronunciation" -f $tenantId
-            }
-            else {
-                "/fd/peopleadminservice/{0}/settings/pronouns" -f $tenantId
-            }
-
-            $result = Get-M365AdminPortalData -Path $path -CacheKey "M365AdminSecuritySetting:$Name" -Force:$Force
+        if ($Name -notin 'CloudAppDiscoveryUploadedStreams', 'CloudAppDiscoveryAggregatedAppsDetails') {
+            $tenantId = if ($Name -in 'NamePronunciation', 'Pronouns') { Get-M365PortalTenantId }
+            $definition = Get-M365AdminSettingDefinition -Name $Name -TenantId $tenantId
+            $result = Get-M365AdminPortalData -Path $definition.Path -Method Get -CacheKey "M365AdminSecuritySetting:$Name" -Force:$Force
             $result = Add-SecuritySettingTypeName -InputObject $result -SectionName $Name
             return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
         }
 
         $path = switch ($Name) {
-            'ActivityBasedTimeout' { '/admin/api/settings/security/activitybasedtimeout' }
-            'BaselineSecurityMode' { '/admin/api/identitysecurity/securitydefaults' }
-            'BingDataCollection' { '/admin/api/settings/security/bingdatacollection' }
             'CloudAppDiscoveryAggregatedAppsDetails' {
                 "/fd/MsGraph/beta/security/dataDiscovery/cloudAppDiscovery/uploadedStreams/{0}/microsoft.graph.security.aggregatedAppsDetails(period=duration'P90D')" -f [uri]::EscapeDataString($StreamId)
             }
             'CloudAppDiscoveryUploadedStreams' { '/fd/MsGraph/beta/security/dataDiscovery/cloudAppDiscovery/uploadedStreams' }
-            'CustomerLockbox' { '/admin/api/Settings/security/tenantLockbox' }
-            'DataAccess' { '/admin/api/settings/security/dataaccess' }
-            'GuestUserPolicy' { '/admin/api/Settings/security/guestUserPolicy' }
-            'HelpAndSupportQueryCollection' { '/admin/api/settings/security/bingdatacollection' }
-            'IdleSessionTimeout' { '/admin/api/settings/security/activitybasedtimeout' }
-            'MicrosoftGraphDataConnectApplications' { '/admin/api/settings/apps/o365dataplan' }
-            'MultiFactorAuth' { '/admin/api/settings/security/multifactorauth' }
-            'O365GuestUser' { '/admin/api/settings/security/o365guestuser' }
-            'PasswordExpirationPolicy' { '/admin/api/Settings/security/passwordpolicy' }
-            'PasswordPolicy' { '/admin/api/Settings/security/passwordpolicy' }
-            'PrivacyPolicy' { '/admin/api/Settings/security/privacypolicy' }
-            'PrivacyProfile' { '/admin/api/Settings/security/privacypolicy' }
-            'PrivilegedAccess' { '/admin/api/Settings/security/tenantLockbox' }
-            'SecurityDefaults' { '/admin/api/identitysecurity/securitydefaults' }
-            'SecuritySettings' { '/admin/api/securitysettings/settings' }
-            'SecuritySettingsStatus' { '/admin/api/securitysettings/settings/status' }
-            'SecuritySettingsOptIn' { '/admin/api/securitysettings/optIn' }
-            'SelfServicePasswordReset' { '/admin/api/tenant/AADLink' }
-            'Sharing' { '/admin/api/Settings/security/guestUserPolicy' }
-            'TenantLockbox' { '/admin/api/Settings/security/tenantLockbox' }
         }
 
-        $isUploadedStreams = $Name -eq 'CloudAppDiscoveryUploadedStreams'
-        $sectionName = if ($isUploadedStreams) {
+        $sectionName = if (-not $isAggregatedApps) {
             'CloudAppDiscoveryUploadedStreams'
         }
-        elseif ($isAggregatedApps) {
-            'CloudAppDiscoveryAggregatedAppsDetails'
-        }
         else {
-            $Name
+            'CloudAppDiscoveryAggregatedAppsDetails'
         }
         $cacheKey = "M365AdminSecuritySetting:$sectionName"
         if ($isAggregatedApps) {
@@ -160,13 +127,11 @@
             $cacheKey += ':' + [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($pathBytes))
         }
         $result = Get-M365AdminPortalData -Path $path -Method Get -CacheKey $cacheKey -Force:$Force
-        if ($isUploadedStreams -or $isAggregatedApps) {
-            if ($Raw -or $RawJson -or $null -eq $result) {
-                return Resolve-M365AdminOutput -RawValue $result -Raw:$Raw -RawJson:$RawJson
-            }
-            # Keep the cached envelope unchanged when adding the default type name.
-            $result = $result.PSObject.Copy()
+        if ($Raw -or $RawJson -or $null -eq $result) {
+            return Resolve-M365AdminOutput -RawValue $result -Raw:$Raw -RawJson:$RawJson
         }
+        # Keep the cached envelope unchanged when adding the default type name.
+        $result = $result.PSObject.Copy()
         $result = Add-SecuritySettingTypeName -InputObject $result -SectionName $sectionName
         return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
     }

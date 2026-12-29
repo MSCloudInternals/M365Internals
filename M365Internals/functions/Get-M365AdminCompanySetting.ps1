@@ -72,32 +72,13 @@
             'KeyboardShortcuts'
         )
 
-        function Resolve-CompanySettingCanonicalName {
-            param (
-                [Parameter(Mandatory)]
-                [string]$RequestedName
-            )
-
-            switch ($RequestedName) {
-                'CustomThemes' { return 'Theme' }
-                'CustomTilesForApps' { return 'Tile' }
-                'HelpDeskInformation' { return 'HelpDesk' }
-                'OrganizationInformation' { return 'Profile' }
-                'ReleasePreferences' { return 'ReleaseTrack' }
-                'SendEmailNotificationsFromYourDomain' { return 'SendFromAddress' }
-                default { return $RequestedName }
-            }
-        }
-
         function Get-CompanySettingView {
             param (
                 [Parameter(Mandatory)]
-                [string]$RequestedName
+                [string]$Name
             )
 
-            $canonicalName = Resolve-CompanySettingCanonicalName -RequestedName $RequestedName
-
-            if ($canonicalName -eq 'DataLocation') {
+            if ($Name -eq 'DataLocation') {
                 $dataLocationHeaders = Get-M365PortalContextHeaders -Context DataLocation
                 $rawResult = [ordered]@{
                     DataLocationAndCommitments = Get-M365AdminPortalData -Path '/admin/api/tenant/datalocationandcommitments' -CacheKey 'M365AdminCompanySetting:DataLocationAndCommitments' -Headers $dataLocationHeaders -Force:$forceRequested
@@ -111,51 +92,38 @@
 
                 $defaultResult = New-M365AdminResultBundle -TypeName 'M365Admin.CompanySetting.DataLocation' -Category 'Company settings' -Items $items -RawData ([pscustomobject]$rawResult)
                 return [pscustomobject]@{
-                    Name = $canonicalName
+                    Name = $Name
                     Path = '/admin/api/tenant/datalocationandcommitments'
                     Raw = [pscustomobject]$rawResult
                     Default = $defaultResult
                 }
             }
 
-            if ($canonicalName -eq 'KeyboardShortcuts') {
+            if ($Name -eq 'KeyboardShortcuts') {
                 $defaultResult = New-M365AdminUnavailableResult -Name 'Keyboard shortcuts' -Description 'The Org settings Keyboard shortcuts item appears to be a static help surface rather than a dedicated settings API.' -Reason 'Informational'
                 Add-Member -InputObject $defaultResult -NotePropertyName Shortcut -NotePropertyValue 'Shift+?' -Force
                 return [pscustomobject]@{
-                    Name = $canonicalName
+                    Name = $Name
                     Path = $null
                     Raw = $defaultResult
                     Default = $defaultResult
                 }
             }
 
-            $path = switch ($canonicalName) {
-                'HelpDesk' { '/admin/api/Settings/company/helpdesk' }
-                'Profile' { '/admin/api/Settings/company/profile' }
-                'ReleaseTrack' { '/admin/api/Settings/company/releasetrack' }
-                'SendFromAddress' { '/admin/api/Settings/company/sendfromaddress' }
-                'SharePointInternalTenantSettings' { '/_api/SPOInternalUseOnly.Tenant' }
-                'SharePointSiteCreationSources' { '/_api/SPO.Tenant/GetSPOSiteCreationSources' }
-                'SupportIntegration' { '/admin/api/supportRepository/my' }
-                'Theme' { '/admin/api/Settings/company/theme/v2' }
-                'Tile' { '/admin/api/Settings/company/tile' }
-            }
-
-            if ($canonicalName -eq 'SharePointInternalTenantSettings') {
-                $path += '?$select=DefaultSharingLinkType,DefaultLinkPermission,MajorVersionLimit,ExpireVersionsAfterDays'
-            }
+            $definition = Get-M365AdminSettingDefinition -Name $Name
+            $canonicalName = if ($definition.Name -eq $Name) { $Name } else { $definition.Name }
 
             $sectionParams = @{
                 CacheKeyPrefix         = 'M365AdminCompanySetting'
                 UnavailableDescription = 'The portal did not return a settings payload for this company setting in the current tenant.'
                 Force                  = $forceRequested
             }
-            $rawResult = Get-M365AdminSettingSection -Name $canonicalName -Path $path @sectionParams
-            $defaultResult = ConvertTo-M365AdminResult -InputObject $rawResult -TypeName ("M365Admin.CompanySetting.{0}" -f $canonicalName) -Category 'Company settings' -ItemName $canonicalName -Endpoint $path
+            $rawResult = Get-M365AdminSettingSection -Name $canonicalName -Path $definition.Path @sectionParams
+            $defaultResult = ConvertTo-M365AdminResult -InputObject $rawResult -TypeName ("M365Admin.CompanySetting.{0}" -f $canonicalName) -Category 'Company settings' -ItemName $canonicalName -Endpoint $definition.Path
 
             return [pscustomobject]@{
                 Name = $canonicalName
-                Path = $path
+                Path = $definition.Path
                 Raw = $rawResult
                 Default = $defaultResult
             }
@@ -166,7 +134,7 @@
             $defaultResults = [ordered]@{}
 
             foreach ($itemName in $allNames) {
-                $view = Get-CompanySettingView -RequestedName $itemName
+                $view = Get-CompanySettingView -Name $itemName
                 $rawResults[$itemName] = $view.Raw
                 $defaultResults[$itemName] = $view.Default
             }
@@ -175,7 +143,7 @@
             return Resolve-M365AdminOutput -DefaultValue $result -RawValue ([pscustomobject]$rawResults) -Raw:$Raw -RawJson:$RawJson
         }
 
-        $view = Get-CompanySettingView -RequestedName $Name
+        $view = Get-CompanySettingView -Name $Name
         return Resolve-M365AdminOutput -DefaultValue $view.Default -RawValue $view.Raw -Raw:$Raw -RawJson:$RawJson
     }
 }
