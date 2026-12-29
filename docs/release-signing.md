@@ -62,7 +62,7 @@ Windows download and clean-import workflow used by signed candidates. The test
 artifact expires after one day. The check uses neither the signing environment
 nor the publishing workflow.
 
-## First signing control
+## Sign a release candidate
 
 After setup and explicit approval to create production signatures, dispatch
 once from `main` and approve the environment deployment. There are no inputs.
@@ -90,11 +90,12 @@ Set the version in the manifest before signing. Use the [Gallery workflow](#publ
 
 1. Stage the exact candidate with `build/Stage-M365Release.ps1` and repeat with
    `-VerifyOnly`. Check the version and release notes in the staged manifest.
-2. In a disposable user profile, package the staged module into an isolated local
-   PSResourceGet file repository. Install that exact version from the local feed.
-   From outside the checkout, run `build/Test-M365ReleaseImport.ps1` against the
-   installed module directory. Compare the exports and every staged file hash
-   with the installed copy, including the metadata registry.
+2. Use the local package rehearsal below to save the exact version from a
+   disposable file feed. For a manual check, start a fresh PowerShell process
+   outside the checkout and run `build/Test-M365ReleaseImport.ps1` by absolute
+   path. Pass the saved module directory as `-ModulePath` and the staged
+   module directory as `-ExpectedModulePath`. The second parameter enables
+   inventory and hash checks, including the metadata registry, before import.
 3. Repeat on supported runtimes. Record the commit, OS, PowerShell version,
    test results and signature verification separately. Local installation
    alone cannot verify Gallery availability or publisher identity.

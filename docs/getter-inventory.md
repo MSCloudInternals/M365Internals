@@ -120,7 +120,7 @@ Six getters expose eight ways to request a subsequent page. Each leaves progress
 | AgentTool Registry | Pass nextLink as ContinuationToken, escaped into the GET query with pageSize 500 | Cache by view and page. The request uses `x-adminapp-request` set to `/agents/tools/all/plugins`. |
 | AgentTool PendingRequests | Pass nextPageToken as ContinuationToken in the POST body with pageSize 500, initially null | Separate view key. The request uses `/agents/tools/requests`. |
 | Health MessageCenterMessages and ServiceHealthActiveCM | Set Top and Skip per view. Optional Filter values are URI-encoded once. | Append the SHA-256 hex digest of the full UTF-8 query path to the view key to distinguish filter case and offsets. |
-| Group Groups | Pass PageToken in the sorted POST body, initially null. The request uses `/orgsettings/payasyougo` as its page header. | Parse raw Content with arrays and opaque PageToken text intact, cache non-null data for 15 minutes and wrap the default result |
+| Group Groups | Pass PageToken in the sorted POST body, initially null. The request uses `/orgsettings/payasyougo` as its page header. | Parse raw Content with arrays and opaque PageToken text intact, cache non-null data for 15 minutes and wrap the default result. This view uses depth 100 for `-RawJson` |
 | ManagedApp | POST SkipToken alongside Top (default 100) in query options | Uncached provider response |
 | AppEnvironmentGroup | Supply @odata.nextLink as NextLink. The getter requires HTTPS on api.powerplatform.com port 443, the environmentGroups collection path and no user info or fragment. | Uncached provider response |
 | Get-M365PowerPlatformEnvironment | Select Top and Skip in the GET query | Uncached envelope retains opaque next-link metadata |

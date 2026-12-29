@@ -224,7 +224,7 @@ Low-level REST access helpers for authenticated admin-center requests.
 
 ### From the PowerShell Gallery
 
-After the [Gallery release](https://github.com/MSCloudInternals/M365Internals/issues/10) is available, install it for your account from PowerShell 7.6 or later.
+Install the signed [M365Internals package](https://www.powershellgallery.com/packages/M365Internals) for your account from PowerShell 7.6 or later.
 
 ```powershell
 Install-PSResource -Name M365Internals -Repository PSGallery -Scope CurrentUser

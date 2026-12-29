@@ -1257,7 +1257,7 @@ function Update-CmdletApiMappings {
     }
     $validCmdletNames = @($Cmdlets.Name | Where-Object { $_ -like 'Get-*' })
     $existingMappings = if (Test-Path -Path $mappingSeedPath) {
-        @(((Get-Content -Path $mappingSeedPath -Raw).TrimStart([char]0xFEFF) | ConvertFrom-Json))
+        @(((Get-Content -Path $mappingSeedPath -Raw).TrimStart([char]0xFEFF) | ConvertFrom-Json -DateKind String))
     }
     else {
         @()
@@ -1343,47 +1343,46 @@ function Update-CmdletApiMappings {
         $registryNewCount++
     }
 
-    $jsonContent = ConvertTo-Json -InputObject $finalMappingsWithRegistry.ToArray() -Depth 20
-    $comparableJsonContent = ConvertTo-Json -InputObject $finalMappingsWithRegistry.ToArray() -Depth 20 -Compress
-    foreach ($path in $mappingPaths) {
-        $existingContent = if (Test-Path -Path $path) { Get-Content -Path $path -Raw } else { '' }
-        if (-not [string]::IsNullOrWhiteSpace($existingContent)) {
-            try {
-                $existingComparableJson = ConvertTo-Json -InputObject (ConvertFrom-Json -InputObject $existingContent.TrimStart([char]0xFEFF)) -Depth 20 -Compress
-                if ($existingComparableJson -ceq $comparableJsonContent) {
-                    continue
-                }
-            }
-            catch {
-            }
-        }
-
-        if ($existingContent -ceq $jsonContent) {
-            continue
-        }
-
-        Write-TextFile -Path $path -Content $jsonContent
-    }
+    Sync-BrowserDataFile -Paths $mappingPaths -Values $finalMappingsWithRegistry.ToArray()
 
     Write-Host ("API mappings: {0} total ({1} new, {2} updated, {3} removed)" -f $finalMappingsWithRegistry.Count, ($newCount + $registryNewCount), ($updatedCount + $registryUpdatedCount), $removedCount) -ForegroundColor Green
 }
 
-function Update-TrackedRequestPrefixes {
-    $trackedPrefixes = @(Get-PortalSurfaceTrackedRequestPrefixes -RepositoryRoot $repoRoot)
-    $jsonContent = ConvertTo-Json -InputObject $trackedPrefixes -Depth 5
-    $updatedCount = 0
+function Sync-BrowserDataFile {
+    param(
+        [string[]]$Paths,
+        [AllowEmptyCollection()][object[]]$Values
+    )
 
-    foreach ($path in $trackedPrefixPaths) {
-        $existingContent = if (Test-Path -Path $path) { (Get-Content -Path $path -Raw).TrimStart([char]0xFEFF) } else { '' }
-        if ($existingContent -ceq $jsonContent) {
-            continue
+    # Preserve the seed's formatting on a semantic no-op. Both packages ship the same bytes.
+    $source = $Paths[0]
+    $current = if (Test-Path -LiteralPath $source) { Get-Content -LiteralPath $source -Raw }
+    $existing = $null
+    if (-not [string]::IsNullOrWhiteSpace($current) -and (Test-Json -Json $current -ErrorAction SilentlyContinue)) {
+        try {
+            $existing = ConvertFrom-Json -InputObject $current -NoEnumerate -DateKind String -ErrorAction Stop
         }
-
-        Write-TextFile -Path $path -Content $jsonContent
-        $updatedCount++
+        catch {
+            Write-Verbose "Regenerating invalid JSON in $source"
+        }
+    }
+    if ((ConvertTo-Json -InputObject $existing -Depth 20 -Compress) -cne
+        (ConvertTo-Json -InputObject $Values -Depth 20 -Compress)) {
+        Write-TextFile -Path $source -Content (ConvertTo-Json -InputObject $Values -Depth 20)
     }
 
-    Write-Host ("Tracked request prefixes: {0} total ({1} file{2} updated)" -f $trackedPrefixes.Count, $updatedCount, $(if ($updatedCount -eq 1) { '' } else { 's' })) -ForegroundColor Green
+    $hash = (Get-FileHash -LiteralPath $source).Hash
+    foreach ($path in $Paths | Select-Object -Skip 1) {
+        if (-not (Test-Path -LiteralPath $path) -or (Get-FileHash -LiteralPath $path).Hash -ne $hash) {
+            Copy-Item -LiteralPath $source -Destination $path
+        }
+    }
+}
+
+function Update-TrackedRequestPrefixes {
+    $trackedPrefixes = @(Get-PortalSurfaceTrackedRequestPrefixes -RepositoryRoot $repoRoot)
+    Sync-BrowserDataFile -Paths $trackedPrefixPaths -Values $trackedPrefixes
+    Write-Host ("Tracked request prefixes: {0} total" -f $trackedPrefixes.Count) -ForegroundColor Green
 }
 
 $cmdlets = Get-PublicCmdletMetadata
