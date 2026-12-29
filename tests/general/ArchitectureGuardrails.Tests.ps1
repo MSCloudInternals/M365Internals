@@ -88,14 +88,49 @@ Describe 'M365Internals architecture guardrails' {
         if (!$public.Count) { throw 'No public command scripts found.' }
     }
 
-    It 'keeps internal scripts and top-level helpers within the existing baseline' {
-        # Count internal scripts separately from the top-level helpers in shared files.
-        @($scripts | Where-Object Path -like 'internal/*').Count | Should -BeLessOrEqual 28
-        $helpers = foreach ($file in $scripts | Where-Object Path -notlike 'functions/*.ps1') { $file.TopLevel }
-        # Shared route definitions replace three getter/setter maps. Six setters share payload preparation.
-        $sharedSettings = 'Get-M365AdminSettingDefinition', 'Get-M365AdminSettingsWritePayload'
-        @($helpers | Where-Object Name -in $sharedSettings).Count | Should -Be 2
-        @($helpers | Where-Object Name -notin $sharedSettings).Count | Should -BeLessOrEqual 146
+    Context 'Admin setting definitions' {
+        BeforeAll {
+            $data = Import-PowerShellDataFile -LiteralPath (Join-Path $root 'internal/data/AdminSettingDefinitions.psd1') -ErrorAction Stop
+            $methods = 'Post', 'Put', 'Patch'
+        }
+
+        It 'has valid routes, write methods and unambiguous aliases' {
+            foreach ($item in $data.Definitions.GetEnumerator()) {
+                $entry = $item.Value
+                ($entry.Path -is [string] -and $entry.Path -match '^/\S+$') | Should -BeTrue -Because $item.Key
+                if ($entry.ContainsKey('Method')) { $entry.Method -cin $methods | Should -BeTrue -Because $item.Key }
+            }
+            foreach ($alias in $data.Aliases.GetEnumerator()) {
+                $data.Definitions.ContainsKey($alias.Key) | Should -BeFalse -Because $alias.Key
+                $data.Definitions.ContainsKey($alias.Value) | Should -BeTrue -Because $alias.Key
+            }
+        }
+
+        It 'resolves public <_> selectors and every supported write' -ForEach 'Company', 'People', 'Security', 'App', 'UserOwnedApp', 'Microsoft365Group' {
+            $family = $_
+            foreach ($verb in 'Get', 'Set') {
+                $command = "$verb-M365Admin${family}Setting"
+                $parameters = $public.Where({ $_.Name -eq $command })[0].TopLevel[0].Body.ParamBlock.Parameters
+                $names = if ($command -eq 'Set-M365AdminUserOwnedAppSetting') {
+                    # Three Boolean parameters instead of a Name selector.
+                    'StoreAccess', 'LetUsersStartTrials', 'AutoClaimPolicy'
+                }
+                else {
+                    $attributes = $parameters.Where({ $_.Name.VariablePath.UserPath -eq 'Name' }).Attributes
+                    $attributes.Where({ $_.TypeName.Name -eq 'ValidateSet' }).PositionalArguments.Value
+                }
+                $names | Should -Not -BeNullOrEmpty
+                foreach ($name in $names) {
+                    if ($verb -eq 'Get' -and $name -in 'All', 'DataLocation', 'KeyboardShortcuts', 'PersonInfoOnProfileCards',
+                        'CloudAppDiscoveryUploadedStreams', 'CloudAppDiscoveryAggregatedAppsDetails') { continue }
+                    $key = $data.Aliases[$name] ?? $name
+                    $entry = $data.Definitions[$key]
+                    $entry | Should -Not -BeNullOrEmpty -Because "$command -Name $name"
+                    if ($verb -eq 'Set') { $entry.Method -cin $methods | Should -BeTrue -Because "$command $name" }
+                    if ($family -eq 'Company') { $entry.Name | Should -BeExactly $key }
+                }
+            }
+        }
     }
 
     It 'keeps top-level helper names unique and out of the manifest exports' {

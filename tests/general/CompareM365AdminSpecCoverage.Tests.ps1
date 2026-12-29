@@ -147,29 +147,54 @@ function Set-M365AdminExample {
         $comparison.HighConfidenceMissing.OperationId | Should -Be @('Sample.GetSyntheticBillingFlag')
     }
 
-    It 'uses the actual method in a synthetic tree with grouped helpers and stale declarations' {
+    It 'binds a spaced, reordered Name argument and ignores unrelated methods and computed selectors' {
+        $root = Join-Path $TestDrive 'lookups'
+        $null = New-Item -ItemType Directory -Path "$root/M365Internals/functions", "$root/M365Internals/internal/functions" -Force
+        Copy-Item "$repoRoot/M365Internals/internal/data" "$root/M365Internals/internal" -Recurse
+        "@{ FunctionsToExport = @('Set-M365AdminExample') }" | Set-Content "$root/M365Internals/M365Internals.psd1"
+        @'
+function Set-M365AdminExample {
+    param([ValidateSet('CustomThemes', 'Pronouns')]$Name, $TenantId)
+    $theme = Get-M365AdminSettingDefinition   -TenantId $TenantId `
+        -Name    'CustomThemes'
+    $people = Get-M365AdminSettingDefinition -Name Pronouns -TenantId $TenantId
+    $dynamic = Get-M365AdminSettingDefinition -Name ($Name.Trim())
+    Invoke-M365AdminSettingsWrite -Method $theme.Method -Path $theme.Path
+    Invoke-M365AdminSettingsWrite -Method $theme.Method -Path $people.Path
+    Invoke-M365AdminSettingsWrite -Method $dynamic.Method -Path $dynamic.Path
+}
+'@ | Set-Content "$root/M365Internals/functions/Set-M365AdminExample.ps1"
+        $commands = @{}
+        $inventory = Get-M365AdminSpecCoverageCmdletInventory -RepositoryRoot $root -CommandAsts $commands
+        $requests = Get-M365AdminSpecCoverageRoutes $root $commands $inventory | Where-Object Source -eq 'Request'
+        $requests | Should -HaveCount 1
+        $requests.Method | Should -BeExactly 'Put'
+        $requests.PathTemplate | Should -BeExactly '/admin/api/Settings/company/theme/v2'
+    }
+
+    It 'uses the actual method from a definition despite stale declarations' {
         $root = Join-Path $TestDrive 'synthetic'
-        foreach ($folder in 'M365Internals/functions', 'M365Internals/internal/functions', 'M365Ray', 'build/metadata', 'docs', 'tests') {
+        foreach ($folder in 'M365Internals/functions', 'M365Internals/internal/functions', 'M365Internals/internal/data', 'M365Ray', 'build/metadata', 'docs', 'tests') {
             $null = New-Item -ItemType Directory -Path (Join-Path $root $folder) -Force
         }
         Copy-Item (Join-Path $repoRoot 'build/PortalSurfaceRegistry.ps1') (Join-Path $root 'build')
         "@{ FunctionsToExport = @('Set-M365AdminAppSetting') }" | Set-Content "$root/M365Internals/M365Internals.psd1"
         @'
 function Set-M365AdminAppSetting {
-    param([ValidateSet('Store')]$Name)
-    $path = Get-M365AdminAppSettingPath -Name $Name
-    $request = @{ Path = $path; Method = 'Patch' }
+    param([ValidateSet('Store')]$Name, $TenantId)
+    $definition = Get-M365AdminSettingDefinition   -TenantId $TenantId `
+        -Name    $Name
+    $request = @{ Path = $definition.Path; Method = $definition.Method }
     Invoke-M365AdminRestMethod @request
     # /admin/api/billing/BillingModel
 }
 '@ | Set-Content "$root/M365Internals/functions/Set-M365AdminAppSetting.ps1"
         @'
-function Get-Unrelated { 'unused' }
-function Get-M365AdminAppSettingPath {
-    param($Name)
-    switch ($Name) { 'Store' { '/admin/api/settings/apps/store' } }
+@{
+    Definitions = @{ Example = @{ Path = '/admin/api/settings/apps/store'; Method = 'Patch' } }
+    Aliases = @{ Store = 'Example' }
 }
-'@ | Set-Content "$root/M365Internals/internal/functions/Settings.ps1"
+'@ | Set-Content "$root/M365Internals/internal/data/AdminSettingDefinitions.psd1"
         @'
 {"CmdletOperations":[{"Cmdlet":"Set-M365AdminAppSetting","Method":"Post","PathTemplate":"/admin/api/settings/apps/store"}],
  "PlaywrightPlans":[],"InteractiveSurfaces":[]}

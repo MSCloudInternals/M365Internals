@@ -1,4 +1,5 @@
 ﻿$script:m365SettingsReadbackContext = $null
+$script:m365AdminSettings = Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot '../data/AdminSettingDefinitions.psd1') -ErrorAction Stop
 
 function Get-M365AdminSettingSection {
     <#
@@ -78,7 +79,7 @@ function Get-M365AdminSettingSection {
 function Get-M365AdminSettingDefinition {
     <#
     .SYNOPSIS
-        Resolves a Company, People, or Security setting endpoint.
+        Resolves a setting selector or alias to its admin portal endpoint.
 
     .DESCRIPTION
         Returns the route and the write method for writable settings. Company
@@ -89,7 +90,7 @@ function Get-M365AdminSettingDefinition {
         Setting selector accepted by the calling command.
 
     .PARAMETER TenantId
-        Tenant identifier used by People admin service routes.
+        Tenant identifier for People and ownerless group policy routes.
 
     .EXAMPLE
         Get-M365AdminSettingDefinition -Name CustomThemes
@@ -103,40 +104,14 @@ function Get-M365AdminSettingDefinition {
         [string]$TenantId
     )
 
-    switch ($Name) {
-        { $_ -in 'Theme', 'CustomThemes' } { @{ Name = 'Theme'; Path = '/admin/api/Settings/company/theme/v2'; Method = 'Put' } }
-        { $_ -in 'Tile', 'CustomTilesForApps' } { @{ Name = 'Tile'; Path = '/admin/api/Settings/company/tile'; Method = 'Post' } }
-        { $_ -in 'HelpDesk', 'HelpDeskInformation' } { @{ Name = 'HelpDesk'; Path = '/admin/api/Settings/company/helpdesk'; Method = 'Post' } }
-        { $_ -in 'Profile', 'OrganizationInformation' } { @{ Name = 'Profile'; Path = '/admin/api/Settings/company/profile'; Method = 'Post' } }
-        { $_ -in 'ReleaseTrack', 'ReleasePreferences' } { @{ Name = 'ReleaseTrack'; Path = '/admin/api/Settings/company/releasetrack'; Method = 'Post' } }
-        { $_ -in 'SendFromAddress', 'SendEmailNotificationsFromYourDomain' } { @{ Name = 'SendFromAddress'; Path = '/admin/api/Settings/company/sendfromaddress'; Method = 'Post' } }
-        'SupportIntegration' { @{ Name = 'SupportIntegration'; Path = '/admin/api/supportRepository/my' } }
-        'SharePointSiteCreationSources' { @{ Name = 'SharePointSiteCreationSources'; Path = '/_api/SPO.Tenant/GetSPOSiteCreationSources' } }
-        'SharePointInternalTenantSettings' {
-            @{ Name = 'SharePointInternalTenantSettings'; Path = '/_api/SPOInternalUseOnly.Tenant?$select=DefaultSharingLinkType,DefaultLinkPermission,MajorVersionLimit,ExpireVersionsAfterDays' }
-        }
+    $key = $script:m365AdminSettings.Aliases[$Name] ?? $Name
+    $entry = $script:m365AdminSettings.Definitions[$key]
+    if (!$entry) { throw "Unknown admin setting '$Name'." }
 
-        'ProfileCardProperties' { @{ Path = '/fd/peopleadminservice/{0}/profilecard/properties' -f $TenantId } }
-        'ConnectorProperties' { @{ Path = '/fd/peopleadminservice/{0}/connectorProperties' -f $TenantId } }
-        'NamePronunciation' { @{ Path = '/fd/peopleadminservice/{0}/settings/namePronunciation' -f $TenantId; Method = 'Patch' } }
-        'Pronouns' { @{ Path = '/fd/peopleadminservice/{0}/settings/pronouns' -f $TenantId; Method = 'Patch' } }
-
-        { $_ -in 'ActivityBasedTimeout', 'IdleSessionTimeout' } { @{ Path = '/admin/api/settings/security/activitybasedtimeout' } }
-        { $_ -in 'BaselineSecurityMode', 'SecurityDefaults' } { @{ Path = '/admin/api/identitysecurity/securitydefaults'; Method = 'Patch' } }
-        { $_ -in 'BingDataCollection', 'HelpAndSupportQueryCollection' } { @{ Path = '/admin/api/settings/security/bingdatacollection'; Method = 'Post' } }
-        { $_ -in 'CustomerLockbox', 'PrivilegedAccess', 'TenantLockbox' } { @{ Path = '/admin/api/Settings/security/tenantLockbox'; Method = 'Post' } }
-        'DataAccess' { @{ Path = '/admin/api/settings/security/dataaccess'; Method = 'Post' } }
-        { $_ -in 'GuestUserPolicy', 'Sharing' } { @{ Path = '/admin/api/Settings/security/guestUserPolicy'; Method = 'Post' } }
-        'MicrosoftGraphDataConnectApplications' { @{ Path = '/admin/api/settings/apps/o365dataplan' } }
-        'MultiFactorAuth' { @{ Path = '/admin/api/settings/security/multifactorauth' } }
-        'O365GuestUser' { @{ Path = '/admin/api/settings/security/o365guestuser'; Method = 'Post' } }
-        { $_ -in 'PasswordExpirationPolicy', 'PasswordPolicy' } { @{ Path = '/admin/api/Settings/security/passwordpolicy'; Method = 'Post' } }
-        { $_ -in 'PrivacyPolicy', 'PrivacyProfile' } { @{ Path = '/admin/api/Settings/security/privacypolicy'; Method = 'Post' } }
-        'SecuritySettings' { @{ Path = '/admin/api/securitysettings/settings' } }
-        'SecuritySettingsStatus' { @{ Path = '/admin/api/securitysettings/settings/status' } }
-        'SecuritySettingsOptIn' { @{ Path = '/admin/api/securitysettings/optIn' } }
-        'SelfServicePasswordReset' { @{ Path = '/admin/api/tenant/AADLink' } }
-    }
+    # Format only the caller's copy so the cached template survives tenant changes.
+    $definition = $entry.Clone()
+    if ($TenantId) { $definition.Path = $definition.Path -f $TenantId }
+    return $definition
 }
 
 function Get-M365AdminSettingsWritePayload {
@@ -428,79 +403,6 @@ function Invoke-M365AdminSettingsReadback {
 
     if ($null -ne $WriteResult) {
         $PSCmdlet.WriteObject($WriteResult, $false)
-    }
-}
-
-function Get-M365AdminAppSettingPath {
-    <#
-    .SYNOPSIS
-        Resolves the admin-center path for an app setting name.
-
-    .DESCRIPTION
-        Maps app settings and user-owned app settings to their admin center paths.
-        Each public command validates its own supported names.
-
-    .PARAMETER Name
-        The app setting name to resolve.
-
-    .EXAMPLE
-        Get-M365AdminAppSettingPath -Name Bookings
-
-        Returns the Bookings app settings endpoint path.
-    #>
-    [OutputType([string])]
-    [CmdletBinding()]
-    param (
-        [Parameter(Mandatory)]
-        [ValidateSet('AutoClaimPolicy', 'Bookings', 'Briefing', 'Calendar', 'CalendarSharing', 'Cortana', 'DirectorySynchronization', 'Dynamics365ConnectionGraph', 'Dynamics365CustomerVoice', 'Dynamics365SalesInsights', 'DynamicsCrm', 'EndUserCommunications', 'InAppPurchasesAllowed', 'Learning', 'LoopPolicy', 'Mail', 'Microsoft365Groups', 'Microsoft365OnTheWeb', 'MicrosoftCommunicationToUsers', 'MicrosoftForms', 'MicrosoftGraphDataConnect', 'MicrosoftLoop', 'MicrosoftTeams', 'O365DataPlan', 'OfficeForms', 'OfficeFormsPro', 'OfficeOnline', 'OfficeOnTheWebPolicies', 'OfficeScripts', 'Planner', 'Project', 'SharePoint', 'SitesSharing', 'SkypeTeams', 'Store', 'StoreAccess', 'Sway', 'TeamsProvisioningCustomization', 'ToDo', 'UserOwnedAppsAndServices', 'UserSoftware', 'VivaLearning', 'Whiteboard')]
-        [string]$Name
-    )
-
-    process {
-        switch ($Name) {
-            'AutoClaimPolicy' { '/fd/m365licensing/v1/policies/autoclaim' }
-            'Bookings' { '/admin/api/settings/apps/bookings' }
-            'Briefing' { '/admin/api/settings/apps/briefing' }
-            'Calendar' { '/admin/api/settings/apps/calendarsharing' }
-            'CalendarSharing' { '/admin/api/settings/apps/calendarsharing' }
-            'Cortana' { '/admin/api/settings/apps/cortana' }
-            'DirectorySynchronization' { '/admin/api/settings/apps/dirsync' }
-            'Dynamics365ConnectionGraph' { '/admin/api/settings/apps/dcg' }
-            'Dynamics365CustomerVoice' { '/admin/api/settings/apps/officeformspro' }
-            'Dynamics365SalesInsights' { '/admin/api/settings/apps/dci' }
-            'DynamicsCrm' { '/admin/api/settings/apps/dynamicscrm' }
-            'EndUserCommunications' { '/admin/api/settings/apps/EndUserCommunications' }
-            'MicrosoftCommunicationToUsers' { '/admin/api/settings/apps/EndUserCommunications' }
-            'InAppPurchasesAllowed' { '/admin/api/storesettings/iwpurchaseallowed' }
-            'Learning' { '/admin/api/settings/apps/learning' }
-            'LoopPolicy' { '/admin/api/settings/apps/looppolicy' }
-            'MicrosoftLoop' { '/admin/api/settings/apps/looppolicy' }
-            'Mail' { '/admin/api/settings/apps/mail' }
-            'Microsoft365Groups' { '/admin/api/settings/apps/m365groups' }
-            'Microsoft365OnTheWeb' { '/admin/api/settings/apps/officeonline' }
-            'MicrosoftForms' { '/admin/api/settings/apps/officeforms' }
-            'MicrosoftGraphDataConnect' { '/admin/api/settings/apps/o365dataplan' }
-            'O365DataPlan' { '/admin/api/settings/apps/o365dataplan' }
-            'OfficeForms' { '/admin/api/settings/apps/officeforms' }
-            'OfficeFormsPro' { '/admin/api/settings/apps/officeformspro' }
-            'OfficeOnline' { '/admin/api/settings/apps/officeonline' }
-            'OfficeOnTheWebPolicies' { '/fd/ocps/user/v1.0/web/policies' }
-            'OfficeScripts' { '/admin/api/settings/apps/officescripts' }
-            'Planner' { '/admin/api/settings/apps/planner' }
-            'Project' { '/admin/api/settings/apps/projectonline' }
-            'SharePoint' { '/admin/api/settings/apps/sitessharing' }
-            'SitesSharing' { '/admin/api/settings/apps/sitessharing' }
-            'MicrosoftTeams' { '/admin/api/settings/apps/skypeteams' }
-            'SkypeTeams' { '/admin/api/settings/apps/skypeteams' }
-            'TeamsProvisioningCustomization' { '/admin/api/TeamsProvisioning/Customization' }
-            'ToDo' { '/admin/api/settings/apps/todo' }
-            'UserOwnedAppsAndServices' { '/admin/api/settings/apps/userownedapps' }
-            { $_ -in 'Store', 'StoreAccess' } { '/admin/api/settings/apps/store' }
-            'Sway' { '/admin/api/settings/apps/Sway' }
-            'UserSoftware' { '/admin/api/settings/apps/usersoftware' }
-            'VivaLearning' { '/admin/api/settings/apps/learning' }
-            'Whiteboard' { '/admin/api/settings/apps/whiteboard' }
-        }
     }
 }
 
