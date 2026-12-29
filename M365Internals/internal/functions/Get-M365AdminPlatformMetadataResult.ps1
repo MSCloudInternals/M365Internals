@@ -58,20 +58,24 @@
         ItemName = $ItemName
         Endpoint = $Endpoint
     }
-    $cached = Get-M365Cache -CacheKey $CacheKey -ErrorAction SilentlyContinue
-    if (-not $Force -and $cached -and $cached.NotValidAfter -gt (Get-Date)) {
-        Write-Verbose "Using cached M365 admin $Label"
-        $result = ConvertTo-M365AdminResult -InputObject $cached.Value @metadata
-        return Resolve-M365AdminOutput -DefaultValue $result -RawValue $cached.Value -Raw:$Raw -RawJson:$RawJson
-    }
     if ($Force) {
         Write-Verbose 'Force parameter specified, bypassing cache'
         Clear-M365Cache -CacheKey $CacheKey
     }
+    else {
+        $cached = Get-M365Cache -CacheKey $CacheKey -ErrorAction SilentlyContinue
+        if ($cached -and $cached.NotValidAfter -gt (Get-Date)) {
+            Write-Verbose "Using cached M365 admin $Label"
+            $result = ConvertTo-M365AdminResult -InputObject $cached.Value @metadata
+            return Resolve-M365AdminOutput -DefaultValue $result -RawValue $cached.Value -Raw:$Raw -RawJson:$RawJson
+        }
+    }
 
     try {
         $payload = Invoke-M365PortalRequest -Path $Endpoint -Headers (Get-M365PortalContextHeaders -Context Homepage)
-        Set-M365Cache -CacheKey $CacheKey -Value $payload -TTLMinutes $Minutes | Out-Null
+        if ($null -ne $payload) {
+            Set-M365Cache -CacheKey $CacheKey -Value $payload -TTLMinutes $Minutes | Out-Null
+        }
         $result = ConvertTo-M365AdminResult -InputObject $payload @metadata
         return Resolve-M365AdminOutput -DefaultValue $result -RawValue $payload -Raw:$Raw -RawJson:$RawJson
     }

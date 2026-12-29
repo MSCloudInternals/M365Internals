@@ -31,7 +31,7 @@
         Additional headers to merge with the selected session headers.
 
     .PARAMETER Body
-        The request body, if applicable.
+        The request body, if applicable. JSON serialization stops before dispatch if the body exceeds depth 100.
 
     .PARAMETER ExpectedConnection
         For full-document settings writes on the active session, supplies the original Generation and TenantId.
@@ -202,12 +202,7 @@
 
         if ($PSBoundParameters.ContainsKey('Body')) {
             if (($Body -isnot [string]) -and $resolvedContentType -match 'json') {
-                if ($guardConnection) {
-                    $invokeParams.Body = ConvertTo-Json -InputObject $Body -Depth 100 -WarningAction Stop -ErrorAction Stop
-                }
-                else {
-                    $invokeParams.Body = ConvertTo-Json -InputObject $Body -Depth 10
-                }
+                $invokeParams.Body = ConvertTo-Json -InputObject $Body -Depth 100 -WarningAction Stop -ErrorAction Stop
             }
             else {
                 $invokeParams.Body = $Body
