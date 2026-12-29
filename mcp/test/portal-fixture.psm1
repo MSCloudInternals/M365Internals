@@ -15,6 +15,7 @@ function New-FixtureSession([string]$Product) {
 }
 function Connect-PurviewPortal {
     param($ProfilePath,$BrowserPath,$TimeoutSeconds,$TenantId)
+    if ($TimeoutSeconds -ne 60) { throw 'unexpected Purview browser timeout' }
     Write-Host 'fixture diagnostic canary'
     if ($ProfilePath -and (Test-Path -LiteralPath $ProfilePath)) { throw 'fixture connection error canary' }
     $script:purviewPortalSession = New-FixtureSession purview
@@ -69,6 +70,11 @@ function Connect-M365Portal {
     if ($env:MSCI_WORKER_AUTH -eq 'passkey' -and -not $KeyFilePath) { throw 'missing fixture key' }
     if ($env:MSCI_WORKER_AUTH -eq 'browser' -and -not $Browser) { throw 'missing browser selector' }
     if ($env:MSCI_WORKER_AUTH -eq 'sso' -and -not $SSO) { throw 'missing SSO selector' }
+    if ($Browser -or $SSO) {
+        if ($TimeoutSeconds -ne 60) { throw 'unexpected M365 interactive timeout' }
+    } elseif ($PSBoundParameters.ContainsKey('TimeoutSeconds')) {
+        throw 'unexpected passkey timeout parameter'
+    }
     Write-Host 'fixture connection canary'
     $script:m365PortalSession = New-FixtureSession m365
     $script:m365PortalConnection = @{TenantId='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'}
@@ -332,9 +338,18 @@ function Invoke-M365PortalRequest {
         throw 'unexpected fixture endpoint'
     }
     $script:fixtureDomainReads++
-    if ($script:fixtureDomainReads -gt 1) {
-        @{ Content = '[]' }
-    } else {
-        @{ Content = '[{"Name":"example.test","Raw":"fixture-secret"}]' }
+    switch ($script:fixtureDomainReads) {
+        1 { @{ Content = '[{"Name":"example.test","Raw":"fixture-secret"}]' } }
+        2 { @{ Content = '{"Domains":[]}' } }
+        3 { @{ Content = '{"value":[{"Name":" ","DomainName":"alternate.test"},{"Name":12,"id":"fallback.test"}]}' } }
+        4 { @{ Content = '[{"Name":"first.test"},{}]' } }
+        5 { @{ Content = '[null]' } }
+        6 { @{ Content = '[[{"Name":"nested.test"}]]' } }
+        7 { @{ Content = '[{"Name":"\u0000"}]' } }
+        8 { @{ Content = ('[{"Name":"' + ('x' * 254) + '"}]') } }
+        9 { @{ Content = '[{"Name":42}]' } }
+        10 { @{ Content = '[{"Name":"\u200e"}]' } }
+        11 { @{ Content = '[{"DomainName":"one.test"},{"id":"two.test"}]' } }
+        default { @{ Content = '[]' } }
     }
 }

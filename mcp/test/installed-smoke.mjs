@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { toolRequestOptions } from '../server.mjs';
 
 const scratch = mkdtempSync(join(realpathSync(tmpdir()), 'msci-installed-'));
 const checkout = join(scratch, 'checkout with spaces');
@@ -43,7 +44,7 @@ async function smoke() {
   const errors = [];
   client.onerror = (error) => errors.push(error);
   async function check(name, expected, args = {}) {
-    const result = await client.callTool({ name, arguments: args });
+    const result = await client.callTool({ name, arguments: args }, undefined, toolRequestOptions);
     assert.doesNotMatch(JSON.stringify(result), /fixture-secret|canary/);
     assert.ok(!result.isError, name);
     assert.deepEqual(result.structuredContent, expected, name);

@@ -1,5 +1,7 @@
 let cmdletMapping = [];
+const captureLimit = 200;
 const capturedRequests = [];
+let discardedRequests = 0;
 const compiledMappingCache = new WeakMap();
 const fallbackCmdlet = 'Invoke-M365AdminRestMethod';
 let trackedPrefixes = null;
@@ -88,7 +90,6 @@ function processRequest(request) {
 
     Object.assign(requestData, findCmdletMatch(requestData));
 
-    capturedRequests.push(requestData);
     addRequestToUI(requestData);
 }
 
@@ -552,6 +553,11 @@ function addRequestToUI(data) {
 
     item.appendChild(summary);
     item.appendChild(details);
+    if (capturedRequests.length === captureLimit) {
+        capturedRequests.shift().row.remove();
+        discardedRequests++;
+    }
+    capturedRequests.push({ data, row: item });
     list.appendChild(item);
     updateCaptureState();
 }
@@ -678,6 +684,9 @@ function updateCaptureState() {
         captureState.textContent = 'Request filters could not load. Close and reopen DevTools to try again.';
     } else if (count > 0) {
         captureState.textContent = `${count} captured request${count === 1 ? '' : 's'}`;
+        if (discardedRequests > 0) {
+            captureState.textContent = `Showing the latest ${count} requests. ${discardedRequests} older request${discardedRequests === 1 ? '' : 's'} discarded.`;
+        }
     } else {
         captureState.textContent = 'No requests captured yet. Use the Microsoft 365 admin center in the inspected tab.';
     }
@@ -685,6 +694,7 @@ function updateCaptureState() {
 
 clearButton.addEventListener('click', () => {
     capturedRequests.length = 0;
+    discardedRequests = 0;
     document.getElementById('request-list').innerHTML = '';
     addDisclaimerToUI();
     updateCaptureState();
@@ -698,7 +708,7 @@ saveButton.addEventListener('click', () => {
     scriptContent += '# Best-effort mapping based on the current M365Internals cmdlet catalog.\n';
     scriptContent += '# Review the generated code and authentication context before running it.\n\n';
 
-    capturedRequests.forEach((request) => {
+    capturedRequests.forEach(({ data: request }) => {
         scriptContent += generatePowerShellCode(request) + '\n\n';
     });
 

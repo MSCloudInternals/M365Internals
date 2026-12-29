@@ -42,6 +42,12 @@ Use Node.js 20 or later and PowerShell 7.6 or later. Run `npm ci` here. Configur
 
 A failed reconnect preserves the old worker. Successful reconnect, disconnect and interrupted worker operations discard the affected worker's local state. Keep the two browser profiles separate if using browser sign-in for both.
 
+### Connection timeouts
+
+The worker passes a 60-second sign-in wait to M365 browser and SSO and to Purview browser sign-in. M365 passkey sign-in uses the outer MCP deadline. The server allows 150 seconds for the full connection, including worker startup, module import, sign-in and identity verification. On that deadline it returns `timeout` and closes the candidate worker.
+
+Configure the MCP client or host to allow at least 165 seconds for each connect tool call so the server can return its result. The bundled SDK clients use `{ timeout: 165_000 }` as the third argument to `callTool`. The SDK's default 60-second request timeout can cancel the call while the server is still connecting.
+
 ## Tools
 
 | Tool | Result |
@@ -50,7 +56,7 @@ A failed reconnect preserves the old worker. Successful reconnect, disconnect an
 | `m365_connect`, `purview_connect` | Verified connection using local configuration. |
 | `m365_disconnect`, `purview_disconnect` | Releases the local session. |
 | `m365_current_user` | Admin portal principal ID, display name and UPN. |
-| `m365_domains` | Domain names, up to 50. |
+| `m365_domains` | Domain names, up to 50. An empty array returns no items. Each row must provide a usable string in `Name`, `DomainName` or `id`, checked in that order. An unusable row returns `response_invalid`, even beyond the requested limit. |
 | `m365_directory_count` | Pass `{"resource":"users"}`, `{"resource":"devices"}` or `{"resource":"unlicensedUsers"}` to get `resource` and `count`. Graph totals for users and devices are eventually consistent. The unlicensed user total comes from the admin center. |
 | `m365_directory_sync_status` | Pass only `{}` to get five Booleans named `isDirSyncEnabled`, `isSyncNormal`, `isPasswordSyncEnabled`, `isPasswordSyncNormal` and `isDirSyncObjectErrors`. |
 | `m365_tenant_flag` | Pass exactly one field, `name`, as in `{"name":"reportsPrivacyEnabled"}`. Allowed names are `reportsPrivacyEnabled`, `unifiedStorageQuotaEligible` and `hasObjectsWithDirSyncErrors` (case-sensitive). The result contains only the requested `name` and a Boolean `value`. |
