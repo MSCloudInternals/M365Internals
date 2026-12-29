@@ -33,9 +33,9 @@ Three getters mix transports. AgentSetting uses `Invoke-M365AdminRestMethod` for
 | 1 | DirectorySyncError | Read-only POST with an empty JSON object and a 15-minute cache. Force refreshes the whole provider response. Filter, Skip and First select local rows only, defaulting to 100 rows with a maximum of 1,000. Raw streams selected rows and RawJson preserves the array. |
 | 1 | EnhancedRestoreStatus | Graph batch POST with separate 15-minute summary and raw entries. Force clears both. A subresponse status of 400 or higher suppresses both writes. |
 | 1 | IntuneDevice | Cache validated JSON text for 15 minutes. Force skips the lookup without evicting the old entry first. Reparse with NoEnumerate and string dates, require an array and project one summary per device. |
-| 1 | Notification | Keep one uncached single-attempt GET. Parse content with string dates and return the envelope including polling metadata. |
+| 1 | Notification | One uncached, single-attempt GET. The default `M365Admin.Notification` envelope retains date text, polling metadata and extra fields. Raw returns the untyped envelope. RawJson serializes it once. No polling follows. |
 | 4 | AppEnvironmentGroup, ManagedApp, Get-M365PowerPlatformEnvironment, Get-M365PowerPlatformRuleBasedPolicy | Each calls `Invoke-M365PowerPlatformRead` once. The getters build and validate their own endpoints. |
-| 2 | PeopleSetting, VivaSetting | Use `Get-M365AdminSettingSection`. VivaSetting also delegates to TenantSetting in All. |
+| 2 | PeopleSetting, VivaSetting | Use `Get-M365AdminSettingSection`. VivaSetting All shares the private account SKU read with TenantSetting. |
 | 2 | PartnerRelationship, SearchAndIntelligenceSetting | Delegate to PartnerClient or to SearchSetting, ReportSetting and Service respectively. Preserve the underlying caches and view composition. |
 | 2 | CommandCatalog, Get-M365PortalConnectionStatus | Local inspection. No getter request to consolidate. |
 
@@ -43,11 +43,13 @@ Three getters mix transports. AgentSetting uses `Invoke-M365AdminRestMethod` for
 
 PR #132 moved the four Power Platform requests to one private `Invoke-RestMethod` site in [M365PortalTransport.ps1](../M365Internals/internal/functions/M365PortalTransport.ps1). The helper uses bearer authentication, disables redirects and sends no portal context headers. It uses GET unless the caller supplies a query. Only ManagedApp supplies one, posted as compressed JSON. These reads have no module cache or `-Force`. The helper passes a top-level array intact to the getter. Default output adds a type name to a copy, `-Raw` enumerates the provider array and `-RawJson` serializes it whole, including `[]`.
 
-PR #133 replaced three direct portal sites with one private site in [Get-M365AdminSettingSection](../M365Internals/internal/functions/M365AdminSettings.ps1). Its eight public call sites use a getter-specific prefix and section name for the key, forward `-Force` and pass headers only when bound. A null result, including an empty pipeline, becomes a tenant-specific unavailable result. False, zero and empty strings remain values. Exceptions propagate.
+PR #133 replaced three direct portal sites with one private site in [Get-M365AdminSettingSection](../M365Internals/internal/functions/M365AdminSettings.ps1). Its eight public call sites use a getter-specific prefix and section name for the key, forward `-Force` and pass headers only when bound. A missing body, empty pipeline or JSON null produces a tenant-specific unavailable result. False, zero, empty strings and JSON arrays (including `[]`) remain values. Exceptions propagate.
 
 - CompanySetting has one section call site for canonical names. DataLocation retains two direct reads with DataLocation headers. KeyboardShortcuts is informational.
 - PeopleSetting has three section sites. The default PersonInfoOnProfileCards combines ProfileCardProperties and ConnectorProperties. A third site handles individual selections.
-- VivaSetting has four section sites. In `All`, Modules, Roles and GlintClient use Viva headers and AccountSkus uses TenantSetting's key. The named AccountSkus view uses the VivaSetting key with no Viva headers.
+- VivaSetting has four section sites. In `All`, Modules, Roles and GlintClient use Viva headers. The private `Get-M365AdminTenantAccountSkus` read uses the TenantSetting key. The named Viva AccountSkus view keeps its separate VivaSetting key. Neither SKU read sends Viva headers.
+
+The [section tests](../tests/functions/M365SettingSectionOutput.Tests.ps1) exercise mocked web responses through parsing and the real cache. People and Viva stream individual array rows by default and with `-Raw`. Company keeps its typed default wrappers with array `Items` and `RawData`, and streams individual raw rows. Grouped properties and `-RawJson` retain complete arrays on cold, forced and cached reads, including both Company DataLocation responses. TenantSetting AccountSkus streams rows, while Viva All retains the SKU collection. Both label copies of structured SKU objects by default and leave raw rows untyped.
 
 ## Cache and request headers
 
@@ -67,7 +69,7 @@ PR #133 replaced three direct portal sites with one private site in [Get-M365Adm
 
 ## Pipeline and aggregate output
 
-No getter declares pipeline input. 58 expose both `-Raw` and `-RawJson`. Notification and Get-M365PortalConnectionStatus expose neither. [Resolve-M365AdminOutput](../M365Internals/internal/functions/M365AdminOutput.ps1) uses the default value when no raw value is supplied. `-RawJson` takes precedence, leaves null as null and serializes a non-null value once at depth 30 by default. Plain `-Raw` normally enumerates arrays.
+No getter declares pipeline input. 59 expose both `-Raw` and `-RawJson`. Only `Get-M365PortalConnectionStatus` omits them. Its local `M365Portal.ConnectionStatus` result contains only `ConnectionPresent` and `RetainedBrowserProfile`. [Resolve-M365AdminOutput](../M365Internals/internal/functions/M365AdminOutput.ps1) uses the default value when no raw value is supplied. `-RawJson` takes precedence, leaves null as null and serializes a non-null value once at depth 30 by default. Plain `-Raw` normally enumerates arrays.
 
 `ConvertTo-M365AdminResult` retains `RawData` and adds metadata. `Add-M365TypeName` can label an envelope or a summary. Six getters use `New-M365AdminResultBundle` (AppSetting, BrandCenterSetting, CompanySetting, IntegratedAppSetting, Microsoft365BackupSetting and UserSetting).
 
@@ -80,6 +82,12 @@ No getter declares pipeline input. 58 expose both `-Raw` and `-RawJson`. Notific
 | TenantSetting AdminDashboardTenantSettings, DirectorySyncManagement, HasObjectsWithDirSyncErrors and UnifiedStorageQuotaEligibility | One default wrapper. A raw array stays one pipeline object. |
 
 `PreserveJsonArray` keeps empty and single-item arrays intact through parsing and cache hits. The views above use it except for CommandCatalog, which builds its output locally. UserSetting RememberPreferences and ReportSetting's InactiveUsers views, MWSUsers, UserCount and DeviceCount also opt in. These two getters still enumerate arrays with `-Raw`. The [pipeline tests](../tests/functions/Get-M365AdminPipeline.Tests.ps1) cover the distinction between preserving an array for JSON and streaming its rows.
+
+### Failure summaries
+
+The diagnostic helper recognizes explicit HTTP and status-code markers and the exact messages `Unauthorized` and `Forbidden`. Safe summaries use the numeric status and its standard name, or `Unknown` for an unnamed code. Only 4xx and 5xx statuses populate an unavailable result's `HttpStatusCode`. Missing or unclassified statuses retain the caller's fallback guidance. Provider text stays out of the summary.
+
+AppSetting uses the same recognition for the opt-in Briefing and Microsoft365Groups 404 fallback. Dynamics365ConnectionGraph, Dynamics365SalesInsights, OfficeScripts and UserOwnedAppsAndServices retain their narrower historical 400/404 message patterns. Other failures propagate.
 
 ### Grouped and flat reads
 

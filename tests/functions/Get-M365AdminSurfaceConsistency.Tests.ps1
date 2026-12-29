@@ -430,7 +430,7 @@ Describe 'legacy output typing' {
         Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $Path -ceq '/admin/api/tenant/accountSkus' -and $Method -eq 'Get' -and
             $CacheKey -ceq 'M365AdminTenantSetting:AccountSkus' -and $null -eq $Headers -and
-            -not $Force -and -not $PreserveJsonArray
+            -not $Force -and $PreserveJsonArray
         }
     }
 

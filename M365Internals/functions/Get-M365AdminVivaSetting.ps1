@@ -14,10 +14,12 @@
         Bypasses the cache and forces a fresh retrieval.
 
     .PARAMETER Raw
-        Returns the raw Viva payload for the selected section.
+        Returns the selected payload, streaming individual array rows. Grouped
+        views retain arrays in their properties.
 
     .PARAMETER RawJson
-        Returns the raw Viva payload serialized as formatted JSON.
+        Returns formatted JSON, preserving empty and single-item arrays. Takes
+        precedence over Raw.
 
     .EXAMPLE
         Get-M365AdminVivaSetting -Name Modules
@@ -52,23 +54,23 @@
             Force                  = $Force
         }
 
+        $path = switch ($Name) {
+            { $_ -in 'AccountSkus', 'All' } { '/admin/api/tenant/accountSkus' }
+            'GlintClient' { '/admin/api/viva/glint/lookupClient' }
+            'Modules' { '/admin/api/viva/modules' }
+            'Roles' { '/admin/api/viva/roles' }
+        }
+
         if ($Name -eq 'All') {
             $result = [pscustomobject]@{
                 Modules     = Get-M365AdminSettingSection -Name 'Modules' -Path '/admin/api/viva/modules' -Headers (Get-M365PortalContextHeaders -Context Viva) @sectionParams
                 Roles       = Get-M365AdminSettingSection -Name 'Roles' -Path '/admin/api/viva/roles' -Headers (Get-M365PortalContextHeaders -Context Viva) @sectionParams
                 GlintClient = Get-M365AdminSettingSection -Name 'GlintClient' -Path '/admin/api/viva/glint/lookupClient' -Headers (Get-M365PortalContextHeaders -Context Viva) @sectionParams
-                AccountSkus = Get-M365AdminTenantSetting -Name AccountSkus -Force:$Force
+                AccountSkus = Get-M365AdminTenantAccountSkus -Path $path -Force:$Force -Raw:($Raw -or $RawJson)
             }
 
                 $result = Add-M365TypeName -InputObject $result -TypeName 'M365Admin.VivaSetting'
                 return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
-        }
-
-        $path = switch ($Name) {
-            'AccountSkus' { '/admin/api/tenant/accountSkus' }
-            'GlintClient' { '/admin/api/viva/glint/lookupClient' }
-            'Modules' { '/admin/api/viva/modules' }
-            'Roles' { '/admin/api/viva/roles' }
         }
 
         $headers = if ($Name -eq 'AccountSkus') { $null } else { Get-M365PortalContextHeaders -Context Viva }

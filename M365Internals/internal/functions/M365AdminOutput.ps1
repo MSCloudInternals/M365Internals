@@ -304,8 +304,8 @@ function Resolve-M365AdminOutput {
         }
 
         if ($Raw) {
-            # Keep the existing pipeline enumeration for the plain raw view.
-            return $($resolvedRawValue)
+            # Enumerate once so a lone nested array remains one row.
+            return $resolvedRawValue
         }
 
         return $DefaultValue
@@ -438,17 +438,11 @@ function New-M365AdminUnavailableResultFromError {
     )
 
     process {
-        $httpStatusCode = $null
+        $httpStatusCode = Get-M365HttpStatusFromMessage -Message $ErrorMessage
+        if ($httpStatusCode -lt 400) { $httpStatusCode = $null }
         $description = $DefaultDescription
         $reason = $DefaultReason
         $suggestedAction = 'Retry later or inspect the Error field for the request failure summary.'
-
-        if (-not [string]::IsNullOrWhiteSpace($ErrorMessage)) {
-            $safeDetail = Get-M365SafeFailureDetail -Message $ErrorMessage
-            if ($safeDetail -match '^HTTP (?<StatusCode>[45][0-9]{2}) \(') {
-                $httpStatusCode = [int]$Matches.StatusCode
-            }
-        }
 
         switch ($httpStatusCode) {
             400 {

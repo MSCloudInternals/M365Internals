@@ -14,16 +14,17 @@
         Reports the local connection and browser-profile availability.
 
     .OUTPUTS
-        PSCustomObject
+        M365Portal.ConnectionStatus
         Local connection and retained browser-profile flags.
     #>
     [CmdletBinding()]
-    [OutputType([pscustomobject])]
+    [OutputType('M365Portal.ConnectionStatus', [pscustomobject])]
     param()
 
     $present = $null -ne $script:m365PortalSession -and $null -ne $script:m365PortalConnection
     $profilePath = $script:m365PortalRetainedProfilePath
     [pscustomobject]@{
+        PSTypeName = 'M365Portal.ConnectionStatus'
         ConnectionPresent = $present
         RetainedBrowserProfile = $present -and
             -not [string]::IsNullOrWhiteSpace($profilePath) -and

@@ -63,6 +63,39 @@ InModuleScope M365Internals {
             $result | Should -Be 'No HTTP status was available.'
         }
 
+        It 'classifies <Message> independently of display text and redacts provider details' -ForEach @(
+            @{ Message = 'Unauthorized'; Code = 401; Reason = 'AccessDenied'; Detail = 'HTTP 401 (Unauthorized).' }
+            @{ Message = 'Forbidden'; Code = 403; Reason = 'AccessDenied'; Detail = 'HTTP 403 (Forbidden).' }
+            @{ Message = 'status code: 409 canary'; Code = 409; Reason = 'Conflict'; Detail = 'HTTP 409 (Conflict).' }
+            @{ Message = 'HTTP error 599 canary'; Code = 599; Reason = 'Fallback'; Detail = 'HTTP 599 (Unknown).' }
+            @{ Message = 'HTTP 302 then HTTP 403 canary'; Code = $null; Reason = 'Fallback'; Detail = 'HTTP 302 (Found).' }
+            @{ Message = 'HTTP 600 canary'; Code = $null; Reason = 'Fallback'; Detail = 'No HTTP status was available.' }
+            @{ Message = 'Forbidden canary'; Code = $null; Reason = 'Fallback'; Detail = 'No HTTP status was available.' }
+            @{ Message = $null; Code = $null; Reason = 'Fallback'; Detail = $null }
+        ) {
+            $result = New-M365AdminUnavailableResultFromError -Name Test -Area settings -ErrorMessage $Message -DefaultReason Fallback
+            $result.HttpStatusCode | Should -Be $Code
+            $result.Reason | Should -BeExactly $Reason
+            $result.Error | Should -BeExactly $Detail
+            ConvertTo-Json -InputObject $result | Should -Not -Match 'canary'
+        }
+
+        It 'prefers service codes, then exception status, then explicit status over message text' {
+            $exception = [System.Net.Http.HttpRequestException]::new('HTTP 404 canary', $null, [Net.HttpStatusCode]::Forbidden)
+            $record = [System.Management.Automation.ErrorRecord]::new($exception, 'Test', 'InvalidOperation', $null)
+            Get-M365SafeFailureDetail -ErrorRecord $record -HttpStatusCode 429 -ServiceCode 123 | Should -BeExactly 'Service error code: 123.'
+            Get-M365SafeFailureDetail -ErrorRecord $record -HttpStatusCode 429 | Should -BeExactly 'HTTP 403 (Forbidden).'
+            Get-M365SafeFailureDetail -Message 'HTTP 404 canary' -HttpStatusCode 429 | Should -BeExactly 'HTTP 429 (TooManyRequests).'
+        }
+
+        It 'uses the numeric status even when the safe summary changes' {
+            Mock Get-M365SafeFailureDetail { 'Safe summary.' }
+            $result = New-M365AdminUnavailableResultFromError -Name Test -Area settings -ErrorMessage 'HTTP 503 canary'
+            $result.HttpStatusCode | Should -Be 503
+            $result.Reason | Should -BeExactly 'Transient'
+            $result.Error | Should -BeExactly 'Safe summary.'
+        }
+
         It 'does not echo the cache key in a cache-hit diagnostic' {
             Mock Get-M365Cache {
                 [pscustomobject]@{ NotValidAfter = (Get-Date).AddMinutes(5); Value = [pscustomobject]@{ Cached = $true } }

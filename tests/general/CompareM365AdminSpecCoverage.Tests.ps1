@@ -75,12 +75,23 @@
         $rows['Billing.GetPermissions'].MappedCmdlets | Should -Be @('Get-M365AdminMicrosoft365BackupSetting')
     }
 
+    It 'exposes paired raw switches on every getter except local connection status' {
+        $inventory = Get-M365AdminSpecCoverageCmdletInventory -RepositoryRoot $repoRoot -CommandAsts @{}
+        $getters = $inventory.Where({ $_.Verb -eq 'Get' })
+        $inventory.Count | Should -Be 81
+        $getters.Count | Should -Be 60
+        $getters.Where({ $_.HasForce }).Count | Should -Be 53
+        $getters.Where({ $_.HasRaw -and $_.HasRawJson }).Count | Should -Be 59
+        $getters.Where({ -not $_.HasRaw -and -not $_.HasRawJson }).Cmdlet | Should -BeExactly 'Get-M365PortalConnectionStatus'
+    }
+
     It 'attributes metadata and settings requests to their public commands and keeps writes method-specific' {
         $commands = @{}
         $inventory = Get-M365AdminSpecCoverageCmdletInventory -RepositoryRoot $repoRoot -CommandAsts $commands
         $expected = @{
             '/admin/api/coordinatedbootstrap/shellinfo' = @('Get Get-M365AdminShellInfo')
             '/adminportal/home/ClassicModernAdminDataStream?ref=/homepage' = @('Get Get-M365AdminHomeData')
+            '/admin/api/tenant/accountSkus' = @('Get Get-M365AdminTenantSetting', 'Get Get-M365AdminVivaSetting')
             '/admin/api/viva/modules' = @('Get Get-M365AdminVivaSetting')
             '/admin/api/Settings/company/theme/v2' = @('Get Get-M365AdminCompanySetting', 'Put Set-M365AdminCompanySetting')
             '/admin/api/Settings/company/helpdesk' = @('Get Get-M365AdminCompanySetting', 'Post Set-M365AdminCompanySetting')

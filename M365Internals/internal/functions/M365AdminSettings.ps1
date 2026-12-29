@@ -8,7 +8,8 @@ function Get-M365AdminSettingSection {
 
     .DESCRIPTION
         Uses the getter's cache prefix and section name to read the selected path.
-        Returns a tenant-specific unavailable result only when the read yields null.
+        Keeps JSON arrays intact, including empty arrays. A null response or empty
+        pipeline produces a tenant-specific unavailable result.
         Portal errors propagate to the caller.
 
     .PARAMETER Name
@@ -68,12 +69,57 @@ function Get-M365AdminSettingSection {
         $request.Headers = $Headers
     }
 
-    $result = Get-M365AdminPortalData -Path $Path @request
+    $result = Get-M365AdminPortalData -Path $Path -PreserveJsonArray @request
     if ($null -ne $result) {
-        return $result
+        $PSCmdlet.WriteObject($result, $false)
+        return
     }
 
     return New-M365AdminUnavailableResult -Name $Name -Description $UnavailableDescription -Reason 'TenantSpecific'
+}
+
+function Get-M365AdminTenantAccountSkus {
+    <#
+    .SYNOPSIS
+        Reads account SKUs for TenantSetting and the combined Viva view.
+
+    .DESCRIPTION
+        Keeps the tenant cache key and returns arrays intact so each caller can
+        choose between streaming rows and embedding the complete response.
+
+    .PARAMETER Path
+        Account SKU path selected by the getter.
+
+    .PARAMETER Force
+        Bypasses the tenant SKU cache.
+
+    .PARAMETER Raw
+        Skips the default type annotation on SKU objects.
+
+    .EXAMPLE
+        Get-M365AdminTenantAccountSkus -Path '/admin/api/tenant/accountSkus' -Force
+    #>
+    [CmdletBinding()]
+    param (
+        [Parameter(Mandatory)]
+        [string]$Path,
+        [switch]$Force,
+        [switch]$Raw
+    )
+
+    $skus = Get-M365AdminPortalData -Path $Path -Method Get -CacheKey 'M365AdminTenantSetting:AccountSkus' -PreserveJsonArray -Force:$Force
+    if (-not $Raw -and $null -ne $skus) {
+        # Copy only the outer collection and objects that receive a type name.
+        $rows = @($skus)
+        for ($i = 0; $i -lt $rows.Length; $i++) {
+            $row = $rows[$i]
+            if ($null -ne $row -and $row.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject]) {
+                $rows[$i] = Add-M365TypeName -InputObject $row.PSObject.Copy() -TypeName 'M365Admin.TenantSetting.AccountSkus'
+            }
+        }
+        $skus = $skus -is [array] ? $rows : $rows[0]
+    }
+    $PSCmdlet.WriteObject($skus, $false)
 }
 
 function Get-M365AdminSettingDefinition {

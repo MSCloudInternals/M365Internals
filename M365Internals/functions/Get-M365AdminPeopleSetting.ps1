@@ -14,10 +14,12 @@
         Bypasses the cache and forces a fresh retrieval.
 
     .PARAMETER Raw
-        Returns the raw People settings payload for the selected section.
+        Returns the selected payload, streaming individual array rows. Grouped
+        views retain arrays in their properties.
 
     .PARAMETER RawJson
-        Returns the raw People settings payload serialized as formatted JSON.
+        Returns formatted JSON, preserving empty and single-item arrays. Takes
+        precedence over Raw.
 
     .EXAMPLE
         Get-M365AdminPeopleSetting -Name PersonInfoOnProfileCards
