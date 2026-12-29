@@ -74,61 +74,35 @@
             'Whiteboard'
         )
 
-        function Get-AppSettingResult {
+        function Get-AppSettingView {
             param (
                 [Parameter(Mandatory)]
-                [string]$ResultName,
-
-                [Parameter(Mandatory)]
-                [string]$Path,
-
-                [Parameter()]
-                [hashtable]$ResultHeaders
+                [string]$Name
             )
 
+            $definition = Get-M365AdminSettingDefinition -Name $Name
+            $headers = if ($Name -in 'Microsoft365OnTheWeb', 'OfficeOnline') {
+                Get-M365PortalContextHeaders -Context OfficeOnline
+            }
             try {
-                return Get-M365AdminPortalData -Path $Path -CacheKey "M365AdminAppSetting:$ResultName" -Headers $ResultHeaders -Force:$bypassCache
+                $rawResult = Get-M365AdminPortalData -Path $definition.Path -CacheKey "M365AdminAppSetting:$Name" -Headers $headers -Force:$bypassCache
             }
             catch {
                 $fallbackNames = @('Dynamics365ConnectionGraph', 'Dynamics365SalesInsights', 'OfficeScripts', 'UserOwnedAppsAndServices')
                 $isUnavailableStatus = $_.Exception.Message -match '\b(?:HTTP (?:400|404) \(|400 \(Bad Request\)|404 \(Not Found\))'
-                $isOptInNotFound = $ResultName -in 'Briefing', 'Microsoft365Groups' -and
+                $isOptInNotFound = $Name -in 'Briefing', 'Microsoft365Groups' -and
                     (Get-M365SafeFailureDetail -Message $_.Exception.Message) -match '^HTTP 404\b'
-                if ($isOptInNotFound -or ($ResultName -in $fallbackNames -and $isUnavailableStatus)) {
-                    return New-M365AdminUnavailableResultFromError -Name $ResultName -Area 'app setting surface' -DefaultDescription 'This app setting endpoint currently does not return a usable payload in the current tenant.' -ErrorMessage $_.Exception.Message
+                if (-not ($isOptInNotFound -or ($Name -in $fallbackNames -and $isUnavailableStatus))) {
+                    throw
                 }
-
-                throw
+                $rawResult = New-M365AdminUnavailableResultFromError -Name $Name -Area 'app setting surface' -DefaultDescription 'This app setting endpoint currently does not return a usable payload in the current tenant.' -ErrorMessage $_.Exception.Message
             }
-        }
 
-        function Get-AppSettingHeader {
-            param (
-                [Parameter(Mandatory)]
-                [string]$RequestedName
-            )
-
-            switch ($RequestedName) {
-                'Microsoft365OnTheWeb' { return Get-M365PortalContextHeaders -Context OfficeOnline }
-                'OfficeOnline' { return Get-M365PortalContextHeaders -Context OfficeOnline }
-                default { return $null }
-            }
-        }
-
-        function Get-AppSettingView {
-            param (
-                [Parameter(Mandatory)]
-                [string]$RequestedName
-            )
-
-            $path = Get-M365AdminAppSettingPath -Name $RequestedName
-            $headers = Get-AppSettingHeader -RequestedName $RequestedName
-            $rawResult = Get-AppSettingResult -ResultName $RequestedName -Path $path -ResultHeaders $headers
-            $defaultResult = ConvertTo-M365AdminResult -InputObject $rawResult -TypeName ("M365Admin.AppSetting.{0}" -f $RequestedName) -Category 'App settings' -ItemName $RequestedName -Endpoint $path
+            $defaultResult = ConvertTo-M365AdminResult -InputObject $rawResult -TypeName ("M365Admin.AppSetting.{0}" -f $Name) -Category 'App settings' -ItemName $Name -Endpoint $definition.Path
 
             return [pscustomobject]@{
-                Name = $RequestedName
-                Path = $path
+                Name = $Name
+                Path = $definition.Path
                 Raw = $rawResult
                 Default = $defaultResult
             }
@@ -139,7 +113,7 @@
             $defaultResults = [ordered]@{}
 
             foreach ($itemName in $allNames) {
-                $view = Get-AppSettingView -RequestedName $itemName
+                $view = Get-AppSettingView -Name $itemName
                 $rawResults[$itemName] = $view.Raw
                 $defaultResults[$itemName] = $view.Default
             }
@@ -148,7 +122,7 @@
             return Resolve-M365AdminOutput -DefaultValue $result -RawValue ([pscustomobject]$rawResults) -Raw:$Raw -RawJson:$RawJson
         }
 
-        $view = Get-AppSettingView -RequestedName $Name
+        $view = Get-AppSettingView -Name $Name
         return Resolve-M365AdminOutput -DefaultValue $view.Default -RawValue $view.Raw -Raw:$Raw -RawJson:$RawJson
     }
 }

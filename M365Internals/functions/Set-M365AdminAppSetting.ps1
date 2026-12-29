@@ -53,19 +53,19 @@
 
     process {
         $writeContext = Get-M365AdminSettingsWriteContext
-        $path = Get-M365AdminAppSettingPath -Name $Name
+        $definition = Get-M365AdminSettingDefinition -Name $Name
         $headers = if ($Name -in @('Microsoft365OnTheWeb', 'OfficeOnline')) {
             Get-M365PortalContextHeaders -Context OfficeOnline
         }
-        $currentSettings = Get-M365AdminSettingsWriteBaseline -Path $path -Headers $headers
+        $currentSettings = Get-M365AdminSettingsWriteBaseline -Path $definition.Path -Headers $headers
         Assert-M365PortalConnectionGeneration @writeContext
         if ($Name -eq 'Store' -and $currentSettings -is [bool]) {
             $currentSettings = [pscustomobject]@{ Enabled = $currentSettings }
         }
         $body = Merge-M365AdminSettingsPayload -CurrentSettings $currentSettings -Settings $Settings
 
-        if ($PSCmdlet.ShouldProcess("App setting '$Name'", "POST $path")) {
-            Invoke-M365AdminSettingsWrite -Path $path -Method Post -Body $body -ExpectedConnection $writeContext -PassThru:$PassThru -Readback {
+        if ($PSCmdlet.ShouldProcess("App setting '$Name'", "$($definition.Method.ToUpperInvariant()) $($definition.Path)")) {
+            Invoke-M365AdminSettingsWrite -Path $definition.Path -Method $definition.Method -Body $body -ExpectedConnection $writeContext -PassThru:$PassThru -Readback {
                 Get-M365AdminAppSetting -Name $Name -Force
             }
         }

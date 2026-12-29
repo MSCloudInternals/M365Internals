@@ -53,17 +53,11 @@
 
     process {
         $writeContext = Get-M365AdminSettingsWriteContext
-        $path = if ($Name -eq 'GuestAccess') {
-            '/admin/api/settings/security/o365guestuser'
-        }
-        else {
-            '/admin/api/Settings/security/guestUserPolicy'
-        }
+        $definition = Get-M365AdminSettingDefinition -Name $Name
+        $body = Get-M365AdminSettingsWritePayload -Path $definition.Path -ExpectedConnection $writeContext -Settings $Settings
 
-        $body = Get-M365AdminSettingsWritePayload -Path $path -ExpectedConnection $writeContext -Settings $Settings
-
-        if ($PSCmdlet.ShouldProcess("Microsoft 365 Groups setting '$Name'", "POST $path")) {
-            Invoke-M365AdminSettingsWrite -Path $path -Method Post -Body $body -ExpectedConnection $writeContext -PassThru:$PassThru -Readback {
+        if ($PSCmdlet.ShouldProcess("Microsoft 365 Groups setting '$Name'", "$($definition.Method.ToUpperInvariant()) $($definition.Path)")) {
+            Invoke-M365AdminSettingsWrite -Path $definition.Path -Method $definition.Method -Body $body -ExpectedConnection $writeContext -PassThru:$PassThru -Readback {
                 Get-M365AdminMicrosoft365GroupSetting -Name $Name -Force
             }
         }

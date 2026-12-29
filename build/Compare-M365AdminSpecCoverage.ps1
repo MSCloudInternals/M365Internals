@@ -240,16 +240,14 @@ function Get-M365AdminSpecCoverageRoutes {
             if (!$inventory.ContainsKey($definition.Name)) { $CommandAsts[$definition.Name] = $definition.Body }
         }
     }
-    $appPaths = @{}
-    $resolver = $CommandAsts['Get-M365AdminAppSettingPath']
-    if ($resolver) {
-        $switch = $resolver.Find({ $args[0] -is [SwitchStatementAst] }, $true)
-        foreach ($clause in $switch.Clauses) {
-            # Includes shared labels such as { $_ -in 'Store', 'StoreAccess' }.
-            foreach ($label in $clause.Item1.FindAll({ $args[0] -is [StringConstantExpressionAst] }, $true)) {
-                $appPaths[$label.Value] = $clause.Item2.Statements[0].GetPureExpression().Value
-            }
-        }
+
+    $dataFile = 'M365Internals/internal/data/AdminSettingDefinitions.psd1'
+    $dataPath = Join-Path $RepositoryRoot $dataFile
+    $settingData = if (Test-Path -LiteralPath $dataPath) {
+        Import-PowerShellDataFile -LiteralPath $dataPath -ErrorAction Stop
+    }
+    foreach ($entry in $settingData.Definitions.Values) {
+        [pscustomobject]@{ Source = 'Code'; PathTemplate = $entry.Path; File = $dataFile }
     }
 
     $isRoute = {
@@ -257,31 +255,6 @@ function Get-M365AdminSpecCoverageRoutes {
             $args[0].Value -like '/*'
     }
     $settingsWriteMethods = 'Post', 'Put', 'Patch'
-    # Read the shared setting definitions without importing or executing the module.
-    $settingDefinitions = @{}
-    $resolver = $CommandAsts['Get-M365AdminSettingDefinition']
-    if ($resolver) {
-        $switch = $resolver.Find({ $args[0] -is [SwitchStatementAst] }, $false)
-        foreach ($clause in $switch.Clauses) {
-            if ($clause.Item2.Statements.Count -ne 1 -or
-                $clause.Item2.Statements[0] -isnot [PipelineAst]) { continue }
-            $entry = $clause.Item2.Statements[0].GetPureExpression()
-            if ($entry -isnot [HashtableAst]) { continue }
-            $fields = @{}
-            foreach ($pair in $entry.KeyValuePairs) {
-                $fields[$pair.Item1.Value] = $pair.Item2.GetPureExpression()
-            }
-            $path = $fields.Path
-            if ($path -is [BinaryExpressionAst] -and $path.Operator -eq 'Format' -and
-                $path.Right.Extent.Text -eq '$TenantId') { $path = $path.Left }
-            if ($path -isnot [StringConstantExpressionAst] -or $path.Value -notlike '/*') { continue }
-            if ($clause.Item1 -isnot [StringConstantExpressionAst] -and
-                $clause.Item1.Extent.Text -notmatch '^\{\s*\$_ -in ''\w+''(?:, ''\w+'')+\s*\}$') { continue }
-            foreach ($label in $clause.Item1.FindAll({ $args[0] -is [StringConstantExpressionAst] }, $true)) {
-                $settingDefinitions[$label.Value] = @{ Path = $path.Value; Method = $fields.Method.Value }
-            }
-        }
-    }
     # Settings paths are literal values or format templates. A literal embedded
     # in a command or concatenation does not establish the resulting route.
     $isSettingRoute = {
@@ -334,7 +307,7 @@ function Get-M365AdminSpecCoverageRoutes {
                 }
             }
             for ($i = 1; $i -lt $elements.Count - 1; $i++) {
-                if ($elements[$i].ParameterName -in 'Path', 'Method') {
+                if ($elements[$i] -is [CommandParameterAst] -and $elements[$i].ParameterName -in 'Path', 'Method') {
                     $arguments[$elements[$i].ParameterName] = $elements[$i + 1]
                 }
             }
@@ -343,25 +316,44 @@ function Get-M365AdminSpecCoverageRoutes {
             if ($settingsCall -and $elements[-1].ParameterName -eq 'Method') { continue }
             $method = if (!$arguments.Method) { 'Get' } else { $arguments.Method.Extent.Text.Trim('"', "'") }
             $path = $arguments.Path
-            if ($settingDefinitions.Count -and $path.Extent.Text -match '^\$(\w+)\.Path$') {
-                $definitionVariable = $Matches[1]
-                if (($write -and $method -ne ('${0}.Method' -f $definitionVariable)) -or
-                    (!$write -and $method -ne 'Get')) { continue }
-                $definition = $assignments.Where({ $_.Left.VariablePath.UserPath -eq $definitionVariable })
-                if ($definition.Count -ne 1 -or $definition[0].Extent.EndOffset -ge $call.Extent.StartOffset -or
-                    $definition[0].Right.Extent.Text -notmatch '^Get-M365AdminSettingDefinition -Name (\$Name|\w+)(?: -TenantId \$[\w.]+)?$') { continue }
-                $selector = $Matches[1]
+            if ($settingData -and $path -is [MemberExpressionAst] -and $path -isnot [InvokeMemberExpressionAst] -and
+                $path.Member.Value -eq 'Path' -and $path.Expression -is [VariableExpressionAst]) {
+                $variable = $path.Expression.VariablePath.UserPath
+                $definition = $assignments.Where({ $_.Left.VariablePath.UserPath -eq $variable })
+                if ($definition.Count -ne 1 -or $definition[0].Extent.EndOffset -ge $call.Extent.StartOffset) { continue }
+                $pipeline = $definition[0].Right
+                if ($pipeline -isnot [PipelineAst] -or $pipeline.PipelineElements.Count -ne 1) { continue }
+                $lookup = $pipeline.PipelineElements[0]
+                if ($lookup -isnot [CommandAst] -or $lookup.GetCommandName() -ne 'Get-M365AdminSettingDefinition') { continue }
+
+                $parts = $lookup.CommandElements
+                $parameter = $parts.Where({ $_ -is [CommandParameterAst] -and $_.ParameterName -eq 'Name' })
+                if ($parameter.Count -ne 1) { continue }
+                $selector = $parameter[0].Argument ?? $parts[$parts.IndexOf($parameter[0]) + 1]
                 $nameValues = $inventory[$name].NameValues
-                $settings = if ($selector -eq '$Name') { $nameValues } elseif ($selector -in $nameValues) { $selector }
+                $settings = if ($selector -is [VariableExpressionAst] -and $selector.VariablePath.UserPath -eq 'Name') {
+                    $nameValues
+                }
+                elseif ($selector -is [StringConstantExpressionAst] -and (!$nameValues.Count -or $selector.Value -in $nameValues)) {
+                    # The user-owned app setter uses Boolean parameters and literal lookups.
+                    $selector.Value
+                }
+
+                # Only use the declared write method when the same definition supplies both arguments.
+                $usesMethod = $arguments.Method -is [MemberExpressionAst] -and $arguments.Method -isnot [InvokeMemberExpressionAst] -and
+                    $arguments.Method.Member.Value -eq 'Method' -and $arguments.Method.Expression.VariablePath.UserPath -eq $variable
+                if ($usesMethod -and !$write -and $call.GetCommandName() -ne 'Invoke-M365AdminRestMethod') { continue }
+                if (!$usesMethod -and ($write -or $method -ne 'Get')) { continue }
+                $source = if ($name -like '*AppSetting') { 'AppSettingPath' } else { 'Request' }
                 foreach ($setting in $settings) {
-                    $entry = $settingDefinitions[$setting]
-                    if (!$entry -or ($write -and $entry.Method -notin $settingsWriteMethods)) { continue }
-                    $requestMethod = if ($write) { $entry.Method } else { 'Get' }
-                    [pscustomobject]@{ Source = 'Request'; PathTemplate = $entry.Path; Method = $requestMethod; RequestName = $name }
+                    $entry = $settingData.Definitions[$settingData.Aliases[$setting] ?? $setting]
+                    if (!$entry -or ($usesMethod -and $entry.Method -notin $settingsWriteMethods)) { continue }
+                    $requestMethod = if ($usesMethod) { $entry.Method } else { 'Get' }
+                    [pscustomobject]@{ Source = $source; PathTemplate = $entry.Path; Method = $requestMethod; RequestName = $name; Setting = $setting }
                 }
                 continue
             }
-            if ($write -and $method -notin $settingsWriteMethods -and $arguments.Method -isnot [VariableExpressionAst]) { continue }
+            if ($write -and $method -notin $settingsWriteMethods) { continue }
             if ($path -is [ParenExpressionAst]) {
                 $expression = $path.Pipeline.GetPureExpression()
                 if ($expression.Operator -eq 'Format') { $path = $expression.Left }
@@ -394,38 +386,6 @@ function Get-M365AdminSpecCoverageRoutes {
             $rhs = $assignment.Right
             $settingsCall = $uses.Settings -contains $true
             $routeFilter = if ($settingsCall) { $isSettingRoute } else { $isRoute }
-            if ($rhs.Extent.Text -match '^Get-M365AdminAppSettingPath\s+-Name\s+(\S+)$') {
-                $argument = $Matches[1]
-                $settings = if ($argument.StartsWith('$')) { $inventory[$name].NameValues } else { $argument }
-                foreach ($setting in $settings) {
-                    if ($appPaths[$setting] -and $method -match '^(Get|Post|Put|Patch|Delete)$') {
-                        [pscustomobject]@{ Source = 'AppSettingPath'; PathTemplate = $appPaths[$setting]; Method = $method; RequestName = $name; Setting = $setting }
-                    }
-                }
-                continue
-            }
-            if ($method.StartsWith('$')) {
-                # Support the setters' literal if ($Name -in @(...)) method selector only.
-                $selector = $assignments.Where({ $_.Left.Extent.Text -eq $method })
-                if ($selector.Count -ne 1 -or $rhs -isnot [SwitchStatementAst]) { continue }
-                $choice = $selector[0].Right
-                if ($choice -isnot [IfStatementAst] -or $choice.Clauses.Count -ne 1 -or
-                    $choice.Clauses[0].Item1.Extent.Text -notmatch '^\$Name\s+-in\s+@\(([^)]+)\)$') { continue }
-                if (!$choice.ElseClause) { continue }
-                $special = ($Matches[1] -replace "[' ]", '') -split ','
-                $yes = $choice.Clauses[0].Item2.Statements[0].GetPureExpression().Value
-                $no = $choice.ElseClause.Statements[0].GetPureExpression().Value
-                foreach ($clause in $rhs.Clauses) {
-                    $setting = $clause.Item1.Value
-                    if ($setting -notin $inventory[$name].NameValues) { continue }
-                    $selected = if ($setting -in $special) { $yes } else { $no }
-                    if ($settingsCall -and $selected -notin $settingsWriteMethods) { continue }
-                    foreach ($literal in $clause.Item2.FindAll($routeFilter, $true)) {
-                        [pscustomobject]@{ Source = 'Request'; PathTemplate = $literal.Value; Method = $selected; RequestName = $name }
-                    }
-                }
-                continue
-            }
             if ($method -notmatch '^(Get|Post|Put|Patch|Delete)$') { continue }
             if ($rhs -is [CommandExpressionAst] -and $rhs.Expression -is [IndexExpressionAst]) {
                 if ($settingsCall) { continue }

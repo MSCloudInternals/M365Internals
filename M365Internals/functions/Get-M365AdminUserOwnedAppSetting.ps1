@@ -50,15 +50,15 @@
         function Get-UserOwnedAppSettingResult {
             param (
                 [Parameter(Mandatory)]
-                [string]$ResultName
+                [string]$Name
             )
 
-            $path = Get-M365AdminAppSettingPath -Name $ResultName
+            $definition = Get-M365AdminSettingDefinition -Name $Name
             try {
-                return Get-M365AdminPortalData -Path $path -CacheKey "M365AdminUserOwnedAppSetting:$ResultName" -Force:$bypassCache
+                return Get-M365AdminPortalData -Path $definition.Path -CacheKey "M365AdminUserOwnedAppSetting:$Name" -Force:$bypassCache
             }
             catch {
-                return New-M365AdminUnavailableResultFromError -Name $ResultName -Area 'user-owned apps and services setting' -DefaultDescription 'This user-owned apps and services endpoint currently does not return a usable payload in the current tenant.' -ErrorMessage $_.Exception.Message
+                return New-M365AdminUnavailableResultFromError -Name $Name -Area 'user-owned apps and services setting' -DefaultDescription 'This user-owned apps and services endpoint currently does not return a usable payload in the current tenant.' -ErrorMessage $_.Exception.Message
             }
         }
 
@@ -100,9 +100,9 @@
         switch ($Name) {
             'All' {
                 $rawResult = [pscustomobject]@{
-                    StoreAccess           = Get-UserOwnedAppSettingResult -ResultName 'StoreAccess'
-                    InAppPurchasesAllowed = Get-UserOwnedAppSettingResult -ResultName 'InAppPurchasesAllowed'
-                    AutoClaimPolicy       = Get-UserOwnedAppSettingResult -ResultName 'AutoClaimPolicy'
+                    StoreAccess           = Get-UserOwnedAppSettingResult -Name 'StoreAccess'
+                    InAppPurchasesAllowed = Get-UserOwnedAppSettingResult -Name 'InAppPurchasesAllowed'
+                    AutoClaimPolicy       = Get-UserOwnedAppSettingResult -Name 'AutoClaimPolicy'
                 }
 
                 if ($Raw -or $RawJson) {
@@ -121,7 +121,7 @@
             }
         }
 
-        $rawResult = Get-UserOwnedAppSettingResult -ResultName $Name
+        $rawResult = Get-UserOwnedAppSettingResult -Name $Name
         if ($Raw -or $RawJson) {
             return Resolve-M365AdminOutput -RawValue $rawResult -Raw:$Raw -RawJson:$RawJson
         }

@@ -49,7 +49,8 @@
 
         function Get-OwnerlessGroupPolicyResult {
             try {
-                $result = Get-M365AdminPortalData -Path ("/fd/speedwayB2Service/v1.0/organizations('TID:{0}')/policy/ownerlessGroupPolicy" -f $tenantId) -CacheKey 'M365AdminMicrosoft365GroupSetting:OwnerlessGroupPolicy' -Force:$Force
+                $ownerless = Get-M365AdminSettingDefinition -Name OwnerlessGroupPolicy -TenantId $tenantId
+                $result = Get-M365AdminPortalData -Path $ownerless.Path -CacheKey 'M365AdminMicrosoft365GroupSetting:OwnerlessGroupPolicy' -Force:$Force
                 if ($null -ne $result) {
                     return $result
                 }
@@ -65,8 +66,10 @@
 
         switch ($Name) {
             'All' {
-                $guestAccess = Get-M365AdminPortalData -Path '/admin/api/settings/security/o365guestuser' -CacheKey 'M365AdminMicrosoft365GroupSetting:GuestAccess' -Force:$Force
-                $guestUserPolicy = Get-M365AdminPortalData -Path '/admin/api/Settings/security/guestUserPolicy' -CacheKey 'M365AdminMicrosoft365GroupSetting:GuestUserPolicy' -Force:$Force
+                $access = Get-M365AdminSettingDefinition -Name GuestAccess
+                $policy = Get-M365AdminSettingDefinition -Name GuestUserPolicy
+                $guestAccess = Get-M365AdminPortalData -Path $access.Path -CacheKey 'M365AdminMicrosoft365GroupSetting:GuestAccess' -Force:$Force
+                $guestUserPolicy = Get-M365AdminPortalData -Path $policy.Path -CacheKey 'M365AdminMicrosoft365GroupSetting:GuestUserPolicy' -Force:$Force
                 $ownerlessGroupPolicy = Get-OwnerlessGroupPolicyResult
 
                 $result = [pscustomobject]@{
@@ -78,18 +81,13 @@
                 $result = Add-M365TypeName -InputObject $result -TypeName 'M365Admin.Microsoft365GroupSetting'
                 return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
             }
-            'GuestAccess' {
-                $path = '/admin/api/settings/security/o365guestuser'
-            }
-            'GuestUserPolicy' {
-                $path = '/admin/api/Settings/security/guestUserPolicy'
-            }
             'OwnerlessGroupPolicy' {
                 return Resolve-M365AdminOutput -DefaultValue (Get-OwnerlessGroupPolicyResult) -Raw:$Raw -RawJson:$RawJson
             }
         }
 
-        $result = Get-M365AdminPortalData -Path $path -CacheKey "M365AdminMicrosoft365GroupSetting:$Name" -Force:$Force
+        $definition = Get-M365AdminSettingDefinition -Name $Name
+        $result = Get-M365AdminPortalData -Path $definition.Path -CacheKey "M365AdminMicrosoft365GroupSetting:$Name" -Force:$Force
         return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
     }
 }

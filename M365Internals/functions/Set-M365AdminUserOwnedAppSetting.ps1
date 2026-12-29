@@ -64,10 +64,10 @@
 
         try {
             if ($null -ne $LetUsersAccessOfficeStore) {
-                $storePath = Get-M365AdminAppSettingPath -Name StoreAccess
-                if ($PSCmdlet.ShouldProcess('User-owned apps Office Store access', "POST $storePath")) {
+                $store = Get-M365AdminSettingDefinition -Name StoreAccess
+                if ($PSCmdlet.ShouldProcess('User-owned apps Office Store access', "$($store.Method.ToUpperInvariant()) $($store.Path)")) {
                     Assert-M365PortalConnectionGeneration @writeContext
-                    $null = Invoke-M365AdminRestMethod -Path $storePath -Method Post -Body @{
+                    $null = Invoke-M365AdminRestMethod -Path $store.Path -Method $store.Method -Body @{
                         Enabled = $LetUsersAccessOfficeStore
                     } -ExpectedConnection $writeContext -ErrorAction Stop
                     $didUpdate = $true
@@ -76,19 +76,20 @@
 
             if ($null -ne $LetUsersStartTrials) {
                 $trialState = $LetUsersStartTrials.ToString().ToLowerInvariant()
-                $trialPath = "/admin/api/storesettings/iwpurchase/{0}" -f $trialState
-                if ($PSCmdlet.ShouldProcess('User-owned apps in-app purchases and trials', "PUT $trialPath")) {
+                $trial = Get-M365AdminSettingDefinition -Name LetUsersStartTrials
+                $trial.Path = $trial.Path -f $trialState
+                if ($PSCmdlet.ShouldProcess('User-owned apps in-app purchases and trials', "$($trial.Method.ToUpperInvariant()) $($trial.Path)")) {
                     Assert-M365PortalConnectionGeneration @writeContext
-                    $null = Invoke-M365AdminRestMethod -Path $trialPath -Method Put -ExpectedConnection $writeContext -ErrorAction Stop
+                    $null = Invoke-M365AdminRestMethod -Path $trial.Path -Method $trial.Method -ExpectedConnection $writeContext -ErrorAction Stop
                     $didUpdate = $true
                 }
             }
 
             if ($null -ne $LetUsersAutoClaimLicenses) {
-                $autoClaimPath = Get-M365AdminAppSettingPath -Name AutoClaimPolicy
-                if ($PSCmdlet.ShouldProcess('User-owned apps auto-claim licensing policy', "POST $autoClaimPath")) {
+                $autoClaim = Get-M365AdminSettingDefinition -Name AutoClaimPolicy
+                if ($PSCmdlet.ShouldProcess('User-owned apps auto-claim licensing policy', "$($autoClaim.Method.ToUpperInvariant()) $($autoClaim.Path)")) {
                     Assert-M365PortalConnectionGeneration @writeContext
-                    $null = Invoke-M365AdminRestMethod -Path $autoClaimPath -Method Post -Body @{
+                    $null = Invoke-M365AdminRestMethod -Path $autoClaim.Path -Method $autoClaim.Method -Body @{
                         policyValue = if ($LetUsersAutoClaimLicenses) { 'Enabled' } else { 'Disabled' }
                     } -ExpectedConnection $writeContext -ErrorAction Stop
                     $didUpdate = $true
@@ -112,11 +113,9 @@
         }
 
         if ($PassThru) {
-            $readPaths = @(
-                Get-M365AdminAppSettingPath -Name StoreAccess
-                Get-M365AdminAppSettingPath -Name InAppPurchasesAllowed
-                Get-M365AdminAppSettingPath -Name AutoClaimPolicy
-            )
+            $readPaths = foreach ($setting in 'StoreAccess', 'InAppPurchasesAllowed', 'AutoClaimPolicy') {
+                (Get-M365AdminSettingDefinition -Name $setting).Path
+            }
             Invoke-M365AdminSettingsReadback -ExpectedConnection $writeContext -RequestPath $readPaths -Readback {
                 Get-M365AdminUserOwnedAppSetting -Force
             }

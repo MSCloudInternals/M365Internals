@@ -7,7 +7,7 @@ Group closely related helpers in a script named for their shared domain. Keep un
 - `M365AdminCache.ps1` copies cache values and gets, sets, and clears entries.
 - `M365AdminCommandCatalog.ps1` defines catalog groups and assigns commands to them.
 - `M365AdminOutput.ps1` shapes typed results and bundles, builds unavailable results, summarizes Enhanced Restore counts, and selects the output format.
-- `M365AdminSettings.ps1` shares Company, People, and Security routes and write methods across getters and setters, resolves app setting paths, prepares guarded full-document payloads, and validates and runs readback.
+- `M365AdminSettings.ps1` loads [setting definitions](../data/AdminSettingDefinitions.psd1) once per module import, resolves aliases and tenant paths, prepares guarded full-document payloads, and validates and runs readback.
 - `M365McpBridge.ps1` captures portal context and reads the domain list for the MCP worker.
 - `M365PortalConnection.ps1` checks connection generation, tenant conflicts, and portal responses, updates connection settings and freshness, resolves tenant and shell identity, and copies web sessions.
 - `M365PortalTransport.ps1` validates portal URIs, builds request headers, handles cached portal reads and Graph requests, shares Power Platform reads through `Invoke-M365PowerPlatformRead`, and extracts safe failure details.
