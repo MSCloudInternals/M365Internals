@@ -1,14 +1,17 @@
 ﻿function ConvertFrom-M365Base64UrlSegment {
     <#
     .SYNOPSIS
-        Decodes a Base64Url-encoded text segment.
+        Decodes a Base64Url-encoded segment as text or bytes.
 
     .DESCRIPTION
-        Normalizes URL-safe Base64 characters and padding before decoding the value as UTF-8 text.
-        This is used when reading JWT payload segments returned by Entra and the Microsoft 365 admin portal.
+        Normalizes URL-safe Base64 characters and padding before decoding the value.
+        Returns UTF-8 text for JWT payloads or raw bytes for passkey data.
 
     .PARAMETER Value
         The Base64Url-encoded segment to decode.
+
+    .PARAMETER AsByteStream
+        Return the decoded byte array without interpreting it as text.
 
     .EXAMPLE
         ConvertFrom-M365Base64UrlSegment -Value 'eyJzdWIiOiIxMjMifQ'
@@ -16,12 +19,15 @@
         Decodes the supplied JWT segment into its UTF-8 JSON text.
 
     .OUTPUTS
-        String
+        String or Byte[]
     #>
+    [OutputType([string], [byte[]])]
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
-        [string]$Value
+        [string]$Value,
+
+        [switch]$AsByteStream
     )
 
     $normalizedValue = $Value.Replace('-', '+').Replace('_', '/')
@@ -31,5 +37,11 @@
         3 { $normalizedValue += '=' }
     }
 
-    [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($normalizedValue))
+    $bytes = [System.Convert]::FromBase64String($normalizedValue)
+    if ($AsByteStream) {
+        $PSCmdlet.WriteObject($bytes, $false)
+        return
+    }
+
+    [System.Text.Encoding]::UTF8.GetString($bytes)
 }

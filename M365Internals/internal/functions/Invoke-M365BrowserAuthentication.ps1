@@ -120,32 +120,6 @@ function Get-M365MacOSBrowserCandidateSet {
     return $candidateSet
 }
 
-function Resolve-M365MacOSBrowserPath {
-    <#
-    .SYNOPSIS
-        Locates a supported browser on macOS.
-
-    .DESCRIPTION
-        Uses the first match in the macOS candidate list and throws if no candidate matches.
-
-    .OUTPUTS
-        PSCustomObject with Path and Name.
-
-    .EXAMPLE
-        Get-Command -Name Resolve-M365MacOSBrowserPath -Syntax
-    #>
-    [CmdletBinding()]
-    param()
-
-    $match = Resolve-M365BrowserPathFromCandidateSet -Candidates (Get-M365MacOSBrowserCandidateSet)
-
-    if ($match) {
-        return $match
-    }
-
-    throw 'No supported Chromium-based browser was found on macOS. Install Microsoft Edge, Google Chrome, Brave, Chromium, or specify -BrowserPath.'
-}
-
 function Resolve-M365MacOSAppBundleExecutablePath {
     <#
     .SYNOPSIS
@@ -287,7 +261,13 @@ function Resolve-M365BrowserPath {
     }
 
     if ($IsMacOS) {
-        return Resolve-M365MacOSBrowserPath
+        $match = Resolve-M365BrowserPathFromCandidateSet -Candidates (Get-M365MacOSBrowserCandidateSet)
+
+        if ($match) {
+            return $match
+        }
+
+        throw 'No supported Chromium-based browser was found on macOS. Install Microsoft Edge, Google Chrome, Brave, Chromium, or specify -BrowserPath.'
     }
 
     if ($IsLinux) {
@@ -306,6 +286,9 @@ function Get-M365BrowserDefaultProfilePath {
         Builds a platform-specific path without creating the directory. Unsupported platforms raise an
         error.
 
+    .PARAMETER Sso
+        Selects the separate SSO user data directory.
+
     .OUTPUTS
         String containing the default user data path.
 
@@ -313,20 +296,26 @@ function Get-M365BrowserDefaultProfilePath {
         Get-Command -Name Get-M365BrowserDefaultProfilePath -Syntax
     #>
     [CmdletBinding()]
-    param()
+    param([switch]$Sso)
 
     if ($IsWindows) {
-        return Join-Path $env:LOCALAPPDATA 'M365Internals\BrowserProfile'
+        $name = if ($Sso) { 'SsoEdgeProfile' } else { 'BrowserProfile' }
+        return Join-Path $env:LOCALAPPDATA "M365Internals\$name"
     }
 
     if ($IsMacOS) {
-        return Join-Path $HOME 'Library/Application Support/M365Internals/BrowserProfile'
+        $name = if ($Sso) { 'SsoBrowserProfile' } else { 'BrowserProfile' }
+        return Join-Path $HOME "Library/Application Support/M365Internals/$name"
     }
 
     if ($IsLinux) {
-        return Join-Path $HOME '.config/M365Internals/browser-profile'
+        $name = if ($Sso) { 'sso-browser-profile' } else { 'browser-profile' }
+        return Join-Path $HOME ".config/M365Internals/$name"
     }
 
+    if ($Sso) {
+        throw 'Connect-M365PortalBySSO is not supported on this operating system.'
+    }
     throw 'Connect-M365Portal -Browser is not supported on this operating system.'
 }
 
@@ -349,33 +338,6 @@ function Get-M365BrowserProfileDirectoryName {
     param()
 
     return 'M365Internals'
-}
-
-function Get-M365BrowserNamedProfilePath {
-    <#
-    .SYNOPSIS
-        Builds the path to the dedicated profile subdirectory.
-
-    .DESCRIPTION
-        Joins the shared profile name to the user data root without creating the directory.
-
-    .PARAMETER UserDataDirectory
-        String path to the parent user data directory.
-
-    .OUTPUTS
-        String containing the combined path.
-
-    .EXAMPLE
-        Get-Command -Name Get-M365BrowserNamedProfilePath -Syntax
-    #>
-    [OutputType([string])]
-    [CmdletBinding()]
-    param(
-        [Parameter(Mandatory)]
-        [string]$UserDataDirectory
-    )
-
-    return Join-Path $UserDataDirectory (Get-M365BrowserProfileDirectoryName)
 }
 
 function ConvertTo-M365BrowserJsonConfigurationObject {
@@ -567,10 +529,14 @@ function Initialize-M365BrowserProfile {
 
     .DESCRIPTION
         When the named profile is absent, migrates the legacy default directory or creates a new
-        profile. Updates both shared and profile-specific settings on disk.
+        profile. SSO additionally prepares Default on Windows and reuses the
+        existing Chromium directory without changing preferences on Unix.
 
     .PARAMETER ProfilePath
         String path to the dedicated user data root.
+
+    .PARAMETER Sso
+        Prepares the SSO profile instead of migrating the named browser profile.
 
     .OUTPUTS
         None.
@@ -582,36 +548,57 @@ function Initialize-M365BrowserProfile {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
-        [string]$ProfilePath
+        [string]$ProfilePath,
+
+        [switch]$Sso
     )
+
+    if ($Sso -and -not $IsWindows) {
+        try {
+            $null = [IO.Directory]::CreateDirectory($ProfilePath, [IO.UnixFileMode]'UserRead,UserWrite,UserExecute')
+        } catch {
+            throw 'Cannot prepare the SSO profile. Use a writable dedicated filesystem directory.'
+        }
+        return
+    }
 
     if (-not (Test-Path -LiteralPath $ProfilePath)) {
         $null = New-Item -ItemType Directory -Path $ProfilePath -Force
     }
 
-    $legacyDefaultProfilePath = Join-Path $ProfilePath 'Default'
-    $namedProfilePath = Get-M365BrowserNamedProfilePath -UserDataDirectory $ProfilePath
-    if (-not (Test-Path -LiteralPath $namedProfilePath -PathType Container)) {
-        if (Test-Path -LiteralPath $legacyDefaultProfilePath -PathType Container) {
-            Move-Item -LiteralPath $legacyDefaultProfilePath -Destination $namedProfilePath -Force
-        }
-        else {
-            $null = New-Item -ItemType Directory -Path $namedProfilePath -Force
+    $defaultProfilePath = Join-Path $ProfilePath 'Default'
+    if ($Sso) {
+        $profileDirectory = $defaultProfilePath
+        if (-not (Test-Path -LiteralPath $profileDirectory)) {
+            $null = New-Item -ItemType Directory -Path $profileDirectory -Force
         }
     }
+    else {
+        $profileDirectoryName = Get-M365BrowserProfileDirectoryName
+        $profileDirectory = Join-Path $ProfilePath $profileDirectoryName
+        if (-not (Test-Path -LiteralPath $profileDirectory -PathType Container)) {
+            if (Test-Path -LiteralPath $defaultProfilePath -PathType Container) {
+                Move-Item -LiteralPath $defaultProfilePath -Destination $profileDirectory -Force
+            }
+            else {
+                $null = New-Item -ItemType Directory -Path $profileDirectory -Force
+            }
+        }
 
-    $profileDirectoryName = Get-M365BrowserProfileDirectoryName
-    $localStatePath = Join-Path $ProfilePath 'Local State'
-    $localState = Read-M365BrowserJsonConfigurationFile -Path $localStatePath
-    Set-M365BrowserJsonConfigurationValue -Configuration $localState -Path @('profile', 'last_used') -Value $profileDirectoryName
-    Write-M365BrowserJsonConfigurationFile -Path $localStatePath -Configuration $localState
+        $localStatePath = Join-Path $ProfilePath 'Local State'
+        $localState = Read-M365BrowserJsonConfigurationFile -Path $localStatePath
+        Set-M365BrowserJsonConfigurationValue -Configuration $localState -Path @('profile', 'last_used') -Value $profileDirectoryName
+        Write-M365BrowserJsonConfigurationFile -Path $localStatePath -Configuration $localState
+    }
 
-    $preferencesPath = Join-Path $namedProfilePath 'Preferences'
+    $preferencesPath = Join-Path $profileDirectory 'Preferences'
     $preferences = Read-M365BrowserJsonConfigurationFile -Path $preferencesPath
     Set-M365BrowserJsonConfigurationValue -Configuration $preferences -Path @('sync', 'requested') -Value $false
     Set-M365BrowserJsonConfigurationValue -Configuration $preferences -Path @('signin', 'allowed') -Value $true
     Set-M365BrowserJsonConfigurationValue -Configuration $preferences -Path @('browser', 'has_seen_welcome_page') -Value $true
-    Set-M365BrowserJsonConfigurationValue -Configuration $preferences -Path @('profile', 'name') -Value $profileDirectoryName
+    if (-not $Sso) {
+        Set-M365BrowserJsonConfigurationValue -Configuration $preferences -Path @('profile', 'name') -Value $profileDirectoryName
+    }
     Set-M365BrowserJsonConfigurationValue -Configuration $preferences -Path @('profile', 'exit_type') -Value 'Normal'
     Set-M365BrowserJsonConfigurationValue -Configuration $preferences -Path @('session', 'restore_on_startup') -Value 5
     Set-M365BrowserJsonConfigurationValue -Configuration $preferences -Path @('session', 'startup_urls') -Value @()
@@ -760,7 +747,7 @@ function Resolve-M365BrowserProfileConfiguration {
     }
 
     if (-not $ProfilePath) {
-        $ProfilePath = Get-M365BrowserDefaultProfilePath
+        $ProfilePath = Get-M365BrowserDefaultProfilePath -Sso:$Sso
     }
     try {
         $provider = $drive = $null
@@ -798,7 +785,8 @@ function Resolve-M365BrowserProfileConfiguration {
         Reset-M365BrowserProfileDirectory -ProfilePath $resolvedProfilePath -Sso:$Sso
     }
 
-    # Unix SSO reuses Chromium state in place. Other flows migrate Default to the named profile.
+    # Persistent Windows SSO migrates the named profile here before preparing
+    # Default inside the SSO cleanup boundary. Unix SSO skips migration.
     if (-not $Sso -or $IsWindows) {
         Initialize-M365BrowserProfile -ProfilePath $resolvedProfilePath
     }
@@ -976,6 +964,12 @@ function Get-M365BrowserLaunchArgumentList {
     .PARAMETER UserAgent
         Optional string overriding the client identification.
 
+    .PARAMETER Sso
+        Use SSO launch flags and let Chromium select the profile within the data directory.
+
+    .PARAMETER Visible
+        Omit headless arguments for SSO.
+
     .OUTPUTS
         Strings representing individual launch arguments.
 
@@ -1000,30 +994,47 @@ function Get-M365BrowserLaunchArgumentList {
         [Parameter(Mandatory)]
         [string]$StartUrl,
 
-        [string]$UserAgent
+        [string]$UserAgent,
+
+        [switch]$Sso,
+
+        [switch]$Visible
     )
 
     $arguments = @(
-        "--remote-debugging-port=$DebugPort",
-        "--user-data-dir=$ProfileDirectory",
-        "--profile-directory=$(Get-M365BrowserProfileDirectoryName)",
-        '--new-window',
-        '--no-first-run',
-        '--no-default-browser-check',
+        if ($UserAgent) {
+            "--user-agent=$UserAgent"
+        }
+        if ($UsePrivateSession) {
+            Get-M365BrowserPrivateModeArgument -Browser $Browser
+        }
+        if ($Sso -and -not $Visible) {
+            '--headless=new'
+            '--log-level=3'
+            '--disable-gpu'
+            '--disable-extensions'
+            '--disable-sync'
+            '--disable-background-networking'
+            '--disable-component-update'
+        }
+        "--remote-debugging-port=$DebugPort"
+        "--user-data-dir=$ProfileDirectory"
+        if (-not $Sso) {
+            "--profile-directory=$(Get-M365BrowserProfileDirectoryName)"
+            '--new-window'
+        }
+        '--no-first-run'
+        '--no-default-browser-check'
         '--disable-default-apps'
+        # Disabling WebToBrowserSignIn did not reliably prevent the interactive Edge account picker.
+        if ($Sso -and $IsWindows) {
+            '--remote-allow-origins=*'
+            '--disable-features=msEdgeSyncConsent,EdgeSync,msEdgeWelcomePage,msEdgeSidebarV2'
+        }
+        $StartUrl
     )
 
-    # Investigate the brief post-auth Edge account picker flash later. The WebToBrowserSignIn disable-features experiment did not provide a reliable improvement, so it is not enabled by default.
-
-    if ($UsePrivateSession) {
-        $arguments = @((Get-M365BrowserPrivateModeArgument -Browser $Browser)) + $arguments
-    }
-
-    if ($UserAgent) {
-        $arguments = @("--user-agent=$UserAgent") + $arguments
-    }
-
-    return [string[]]($arguments + @($StartUrl))
+    return [string[]]$arguments
 }
 
 function Start-M365BrowserProcess {
@@ -1032,8 +1043,8 @@ function Start-M365BrowserProcess {
         Starts the dedicated browser process.
 
     .DESCRIPTION
-        Formats arguments before launch. When output is redirected, the returned process carries both
-        file paths for later cleanup.
+        Formats arguments before launch. Interactive output files are tracked for cleanup.
+        SSO discards debugging output and reports launch failures without arguments.
 
     .PARAMETER BrowserPath
         String path to the resolved executable.
@@ -1043,6 +1054,12 @@ function Start-M365BrowserProcess {
 
     .PARAMETER SuppressBrowserOutput
         Switch requesting output redirection on non-Windows platforms.
+
+    .PARAMETER Sso
+        Selects SSO window, redirection and error handling.
+
+    .PARAMETER Visible
+        Keeps the SSO browser window visible on Windows.
 
     .OUTPUTS
         System.Diagnostics.Process for the launched application.
@@ -1060,47 +1077,48 @@ function Start-M365BrowserProcess {
         [Parameter(Mandatory)]
         [string[]]$ArgumentList,
 
-        [switch]$SuppressBrowserOutput
+        [switch]$SuppressBrowserOutput,
+
+        [switch]$Sso,
+
+        [switch]$Visible
     )
 
     $formattedArgumentList = Format-M365BrowserProcessArgumentList -Arguments $ArgumentList
 
-    if ($SuppressBrowserOutput -and -not $IsWindows) {
-        $redirectConfiguration = New-M365BrowserProcessRedirectConfiguration
-        $process = Start-Process -FilePath $BrowserPath -ArgumentList $formattedArgumentList -PassThru -RedirectStandardOutput $redirectConfiguration.StandardOutputPath -RedirectStandardError $redirectConfiguration.StandardErrorPath
-        $null = $process | Add-Member -NotePropertyName StandardOutputPath -NotePropertyValue $redirectConfiguration.StandardOutputPath -PassThru
-        $null = $process | Add-Member -NotePropertyName StandardErrorPath -NotePropertyValue $redirectConfiguration.StandardErrorPath -PassThru
-        return $process
+    $options = @{}
+    if ($Sso) {
+        $options.ErrorAction = 'Stop'
+        # Chromium prints its debugging endpoint to stderr even on successful startup.
+        if (-not $IsWindows) {
+            $options.RedirectStandardError = '/dev/null'
+        }
+        elseif (-not $Visible) {
+            $options.WindowStyle = 'Hidden'
+            $options.RedirectStandardError = 'NUL'
+        }
+    }
+    elseif ($SuppressBrowserOutput -and -not $IsWindows) {
+        $temporaryPath = [System.IO.Path]::GetTempPath()
+        $options.RedirectStandardOutput = [System.IO.Path]::Combine($temporaryPath, ('m365-browser-stdout-' + [guid]::NewGuid().ToString('N') + '.log'))
+        $options.RedirectStandardError = [System.IO.Path]::Combine($temporaryPath, ('m365-browser-stderr-' + [guid]::NewGuid().ToString('N') + '.log'))
     }
 
-    return Start-Process -FilePath $BrowserPath -ArgumentList $formattedArgumentList -PassThru
-}
-
-function New-M365BrowserProcessRedirectConfiguration {
-    <#
-    .SYNOPSIS
-        Generates temporary paths for browser output streams.
-
-    .DESCRIPTION
-        Assigns distinct names for standard output and standard error without creating files.
-
-    .OUTPUTS
-        PSCustomObject with StandardOutputPath and StandardErrorPath.
-
-    .EXAMPLE
-        Get-Command -Name New-M365BrowserProcessRedirectConfiguration -Syntax
-    #>
-    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Private helper that allocates temporary redirect file paths for browser process output.')]
-    [OutputType([pscustomobject])]
-    [CmdletBinding()]
-    param()
-
-    $temporaryPath = [System.IO.Path]::GetTempPath()
-
-    return [pscustomobject]@{
-        StandardOutputPath = [System.IO.Path]::Combine($temporaryPath, ('m365-browser-stdout-' + [guid]::NewGuid().ToString('N') + '.log'))
-        StandardErrorPath  = [System.IO.Path]::Combine($temporaryPath, ('m365-browser-stderr-' + [guid]::NewGuid().ToString('N') + '.log'))
+    try {
+        $process = Start-Process -FilePath $BrowserPath -ArgumentList $formattedArgumentList -PassThru @options
     }
+    catch {
+        if ($Sso) {
+            throw 'SSO browser launch failed. Check the browser installation and retry.'
+        }
+        throw
+    }
+
+    if ($options.ContainsKey('RedirectStandardOutput')) {
+        $process | Add-Member -NotePropertyName StandardOutputPath -NotePropertyValue $options.RedirectStandardOutput
+        $process | Add-Member -NotePropertyName StandardErrorPath -NotePropertyValue $options.RedirectStandardError
+    }
+    return $process
 }
 
 function Remove-M365BrowserProcessRedirectFiles {

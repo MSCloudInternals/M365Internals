@@ -63,21 +63,6 @@
     )
 
     process {
-        function ConvertFrom-Base64UrlString {
-            param (
-                [Parameter(Mandatory)]
-                [string]$Value
-            )
-
-            $normalized = $Value.Replace('-', '+').Replace('_', '/')
-            $paddingLength = (4 - ($normalized.Length % 4)) % 4
-            if ($paddingLength -gt 0) {
-                $normalized += ('=' * $paddingLength)
-            }
-
-            [Convert]::FromBase64String($normalized)
-        }
-
         function ConvertTo-Base64UrlString {
             param (
                 [Parameter(Mandatory)]
@@ -179,53 +164,6 @@
             }
         }
 
-        function Get-HiddenFormFieldMap {
-            param (
-                [Parameter(Mandatory)]
-                [string]$Html
-            )
-
-            $fields = @{}
-            $inputMatches = [System.Text.RegularExpressions.Regex]::Matches($Html, '<input\b[^>]*>', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
-            foreach ($inputMatch in $inputMatches) {
-                $tag = $inputMatch.Value
-                if ($tag -notmatch 'type=["'']hidden["'']') {
-                    continue
-                }
-
-                $nameMatch = [System.Text.RegularExpressions.Regex]::Match($tag, 'name=["''](?<name>[^"'']+)["'']', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
-                if (-not $nameMatch.Success) {
-                    continue
-                }
-
-                $valueMatch = [System.Text.RegularExpressions.Regex]::Match($tag, 'value=["''](?<value>[^"'']*)["'']', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
-                $fieldValue = if ($valueMatch.Success) {
-                    [System.Net.WebUtility]::HtmlDecode($valueMatch.Groups['value'].Value)
-                }
-                else {
-                    ''
-                }
-
-                $fields[$nameMatch.Groups['name'].Value] = $fieldValue
-            }
-
-            $fields
-        }
-
-        function Get-FormAction {
-            param (
-                [Parameter(Mandatory)]
-                [string]$Html
-            )
-
-            $formMatch = [regex]::Match($Html, '<form\b[^>]*action=["''](?<value>[^"'']+)["'']', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
-            if (-not $formMatch.Success) {
-                return $null
-            }
-
-            [System.Net.WebUtility]::HtmlDecode($formMatch.Groups['value'].Value)
-        }
-
         function Get-PasskeyRequestState {
             param (
                 [Parameter(Mandatory)]
@@ -294,7 +232,7 @@
             )
 
             $encodedValues = foreach ($credentialId in $PasskeyIds) {
-                [Convert]::ToBase64String((ConvertFrom-Base64UrlString -Value $credentialId))
+                [Convert]::ToBase64String((ConvertFrom-M365Base64UrlSegment -AsByteStream -Value $credentialId))
             }
 
             [string]::Join(',', $encodedValues)
@@ -779,7 +717,7 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
                             throw 'Azure Key Vault returned an empty signature value.'
                         }
 
-                        $signature = ConvertFrom-IeeeToDerSignature -IeeeSignature (ConvertFrom-Base64UrlString -Value $signResult.value)
+                        $signature = ConvertFrom-IeeeToDerSignature -IeeeSignature (ConvertFrom-M365Base64UrlSegment -AsByteStream -Value $signResult.value)
                         break
                     }
                     catch {
@@ -939,13 +877,7 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
                 throw 'Passkey assertion submission completed without returning an ESTSAUTHPERSISTENT cookie.'
             }
 
-            $submitFields = if ($submitResponse -and $submitResponse.Content) { Get-HiddenFormFieldMap -Html $submitResponse.Content } else { @{} }
-            $submitAction = if ($submitResponse -and $submitResponse.Content) { Get-FormAction -Html $submitResponse.Content } else { $null }
-
-            [pscustomobject]@{
-                HiddenFields = $submitFields
-                FormAction   = $submitAction
-            }
+            Get-M365HiddenForm -Html (${submitResponse}?.Content)
         }
 
         if ($PSVersionTable.PSVersion.Major -lt 7) {
@@ -1082,7 +1014,7 @@ Could not obtain an Azure Key Vault access token. Ensure one of the following:
 
         $fidoState = Get-FidoChallengeState -Session $webSession -LoginState $loginState -PasskeyIds @($passkeyCredential.credentialId) -Username $passkeyCredential.username -Agent $UserAgent
         $allowedCredentials = @($fidoState.Config.arrFidoAllowList)
-        $credentialIdStandardBase64 = [Convert]::ToBase64String((ConvertFrom-Base64UrlString -Value $passkeyCredential.credentialId))
+        $credentialIdStandardBase64 = [Convert]::ToBase64String((ConvertFrom-M365Base64UrlSegment -AsByteStream -Value $passkeyCredential.credentialId))
         if ($allowedCredentials.Count -gt 0 -and $allowedCredentials -notcontains $credentialIdStandardBase64) {
             throw 'The supplied software passkey is not present in the ESTS FIDO allow list for this sign-in flow.'
         }

@@ -186,6 +186,29 @@ $Config = {"pgid":"ConvergedSignIn","arrSessions":[{"id":"session-123"}],"urlLog
         }
     }
 
+    Describe 'Entra hidden form parsing' {
+        It 'decodes the action and hidden values, preserving empty fields and the last duplicate' {
+            $form = Get-M365HiddenForm -Html @'
+<FORM ACTION='/landing?a=1&amp;b=2'>
+<input type="hidden" name="state" value="old">
+<INPUT VALUE='a&amp;b' NAME='state' TYPE='HIDDEN'>
+<input name="empty" type="hidden">
+<input name="state" value="ignored" type="text">
+</FORM>
+'@
+            $form.FormAction | Should -BeExactly '/landing?a=1&b=2'
+            $form.HiddenFields.Count | Should -Be 2
+            $form.HiddenFields.state | Should -BeExactly 'a&b'
+            $form.HiddenFields.empty | Should -BeExactly ''
+        }
+
+        It 'returns an empty map and null action without content' {
+            $form = Get-M365HiddenForm -Html $null
+            $form.HiddenFields.Count | Should -Be 0
+            $form.FormAction | Should -BeNullOrEmpty
+        }
+    }
+
     Describe 'JWT freshness helpers' {
         It 'omits raw claims by default' {
             $expiresAt = [DateTimeOffset]::UtcNow.AddMinutes(30).ToUnixTimeSeconds()
@@ -211,7 +234,18 @@ $Config = {"pgid":"ConvergedSignIn","arrSessions":[{"id":"session-123"}],"urlLog
             $metadata.Claims.preferred_username | Should -Be 'admin@contoso.com'
         }
 
+        It 'returns one byte array for binary segments, including a single byte' {
+            $bytes = ConvertFrom-M365Base64UrlSegment -Value '-_8' -AsByteStream
+            $bytes.GetType() | Should -Be ([byte[]])
+            [Convert]::ToHexString($bytes) | Should -BeExactly 'FBFF'
+            $singleByte = ConvertFrom-M365Base64UrlSegment -Value 'AA' -AsByteStream
+            $singleByte.GetType() | Should -Be ([byte[]])
+            $singleByte[0] | Should -Be 0
+            ConvertFrom-M365Base64UrlSegment -Value 'w6k' | Should -BeExactly 'é'
+        }
+
         It 'throws a clear error for invalid base64url length' {
+            { ConvertFrom-M365Base64UrlSegment -Value 'a' -AsByteStream } | Should -Throw '*Base64Url value has an invalid length*'
             { ConvertFrom-M365Base64UrlSegment -Value 'a' } | Should -Throw '*Base64Url value has an invalid length*'
         }
     }
@@ -308,11 +342,12 @@ $Config = {"pgid":"ConvergedSignIn","arrSessions":[{"id":"session-123"}],"urlLog
         }
 
         It 'returns SSO launch arguments that can be formatted for spaced profile paths' {
-            $arguments = Get-M365SsoLaunchArgumentList `
-                -ProfilePath 'C:\Users\Test User\AppData\Local\M365Internals\SSO Profile' `
+            $arguments = Get-M365BrowserLaunchArgumentList -Sso `
+                -Browser ([pscustomobject]@{ Name = 'Microsoft Edge'; Path = 'C:\Edge\msedge.exe' }) `
+                -UsePrivateSession:$true `
+                -ProfileDirectory 'C:\Users\Test User\AppData\Local\M365Internals\SSO Profile' `
                 -DebugPort 9333 `
                 -StartUrl 'https://admin.cloud.microsoft/' `
-                -PrivateModeArgument '--inprivate' `
                 -UserAgent 'Mozilla/5.0 Test Agent'
 
             $formattedArguments = Format-M365BrowserProcessArgumentList -Arguments $arguments
