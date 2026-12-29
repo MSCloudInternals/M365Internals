@@ -92,8 +92,10 @@ Describe 'M365Internals architecture guardrails' {
         # Count internal scripts separately from the top-level helpers in shared files.
         @($scripts | Where-Object Path -like 'internal/*').Count | Should -BeLessOrEqual 28
         $helpers = foreach ($file in $scripts | Where-Object Path -notlike 'functions/*.ps1') { $file.TopLevel }
-        # Two shared helpers replace three nested functions and seven repeated setter lifecycles.
-        @($helpers).Count | Should -BeLessOrEqual 146
+        # Shared route definitions replace three getter/setter maps. Six setters share payload preparation.
+        $sharedSettings = 'Get-M365AdminSettingDefinition', 'Get-M365AdminSettingsWritePayload'
+        @($helpers | Where-Object Name -in $sharedSettings).Count | Should -Be 2
+        @($helpers | Where-Object Name -notin $sharedSettings).Count | Should -BeLessOrEqual 146
     }
 
     It 'keeps top-level helper names unique and out of the manifest exports' {

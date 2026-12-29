@@ -61,29 +61,12 @@
 
     process {
         $writeContext = Get-M365AdminSettingsWriteContext
-        $path = switch ($Name) {
-            'CustomThemes' { '/admin/api/Settings/company/theme/v2' }
-            'CustomTilesForApps' { '/admin/api/Settings/company/tile' }
-            'HelpDesk' { '/admin/api/Settings/company/helpdesk' }
-            'HelpDeskInformation' { '/admin/api/Settings/company/helpdesk' }
-            'OrganizationInformation' { '/admin/api/Settings/company/profile' }
-            'Profile' { '/admin/api/Settings/company/profile' }
-            'ReleasePreferences' { '/admin/api/Settings/company/releasetrack' }
-            'ReleaseTrack' { '/admin/api/Settings/company/releasetrack' }
-            'SendEmailNotificationsFromYourDomain' { '/admin/api/Settings/company/sendfromaddress' }
-            'SendFromAddress' { '/admin/api/Settings/company/sendfromaddress' }
-            'Theme' { '/admin/api/Settings/company/theme/v2' }
-            'Tile' { '/admin/api/Settings/company/tile' }
-        }
-
-        $method = if ($Name -in @('CustomThemes', 'Theme')) { 'Put' } else { 'Post' }
-        $currentSettings = Get-M365AdminSettingsWriteBaseline -Path $path
-        Assert-M365PortalConnectionGeneration @writeContext
-        $body = Merge-M365AdminSettingsPayload -CurrentSettings $currentSettings -Settings $Settings
+        $definition = Get-M365AdminSettingDefinition -Name $Name
+        $body = Get-M365AdminSettingsWritePayload -Path $definition.Path -ExpectedConnection $writeContext -Settings $Settings
         $mergedKeys = @($Settings.Keys | Sort-Object) -join ', '
 
-        if ($PSCmdlet.ShouldProcess("Company setting '$Name'", "$method $path (merge keys: $mergedKeys)")) {
-            Invoke-M365AdminSettingsWrite -Path $path -Method $method -Body $body -ExpectedConnection $writeContext -PassThru:$PassThru -Readback {
+        if ($PSCmdlet.ShouldProcess("Company setting '$Name'", "$($definition.Method) $($definition.Path) (merge keys: $mergedKeys)")) {
+            Invoke-M365AdminSettingsWrite -Path $definition.Path -Method $definition.Method -Body $body -ExpectedConnection $writeContext -PassThru:$PassThru -Readback {
                 Get-M365AdminCompanySetting -Name $Name -Force
             }
         }
