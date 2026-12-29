@@ -7,38 +7,8 @@ function ConvertTo-PortalSurfaceOrderedData {
     )
 
     process {
-        if ($null -eq $InputObject) {
-            return $null
-        }
-
-        if ($InputObject -is [System.Collections.IDictionary]) {
-            $ordered = [ordered]@{}
-            foreach ($key in $InputObject.Keys) {
-                $ordered[$key] = ConvertTo-PortalSurfaceOrderedData -InputObject $InputObject[$key]
-            }
-
-            return $ordered
-        }
-
-        if ($InputObject -is [pscustomobject]) {
-            $ordered = [ordered]@{}
-            foreach ($property in $InputObject.PSObject.Properties) {
-                $ordered[$property.Name] = ConvertTo-PortalSurfaceOrderedData -InputObject $property.Value
-            }
-
-            return $ordered
-        }
-
-        if (($InputObject -is [System.Collections.IEnumerable]) -and -not ($InputObject -is [string])) {
-            $items = @()
-            foreach ($item in $InputObject) {
-                $items += ,(ConvertTo-PortalSurfaceOrderedData -InputObject $item)
-            }
-
-            return ,$items
-        }
-
-        return $InputObject
+        # An empty substitution table gives the same ordered, deep copy.
+        Resolve-PortalSurfaceTemplateValue -InputObject $InputObject -PlaceholderValues @{}
     }
 }
 
@@ -321,7 +291,19 @@ function Test-PortalSurfaceRegistry {
         Add-PortalSurfaceValidationIssue -Issues $issues -Code 'DuplicateWriteProbePlanId' -Location 'WriteProbePlans' -Message ("The write probe plan id '{0}' appears more than once." -f $duplicatePlanId.Name)
     }
 
-    foreach ($mapping in @($Registry.CmdletMappingOverrides)) {
+    # The historical key holds the complete first-match order for both browsers.
+    if ($Registry.CmdletMappingOverrides -isnot [array]) {
+        Add-PortalSurfaceValidationIssue -Issues $issues -Code 'InvalidMappingList' -Location 'CmdletMappingOverrides' -Message 'Expected an ordered array of browser mappings.'
+    }
+    $mappingKeys = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($mapping in $Registry.CmdletMappingOverrides) {
+        if ($null -eq $mapping) {
+            Add-PortalSurfaceValidationIssue -Issues $issues -Code 'InvalidMapping' -Location 'CmdletMappingOverrides' -Message 'A browser mapping cannot be null.'
+            continue
+        }
+        if (!$mappingKeys.Add("$($mapping.Cmdlet)|$($mapping.ApiUri)")) {
+            Add-PortalSurfaceValidationIssue -Issues $issues -Code 'DuplicateCmdletMapping' -Location "CmdletMappingOverrides/$($mapping.Cmdlet)" -Message "Duplicate cmdlet and URI '$($mapping.ApiUri)'."
+        }
         $validationMapping = $mapping
         if ($mapping.ApiUri -is [string] -and $mapping.ApiUri.Contains('{')) {
             # Mask local bindings on a copy, leaving the authority, fragment and
@@ -604,6 +586,7 @@ function Resolve-PortalSurfaceTemplateValue {
         }
 
         if ($InputObject -is [string]) {
+            if (!$PlaceholderValues.Count) { return $InputObject }
             $resolved = [string]$InputObject
             foreach ($entry in @($PlaceholderValues.GetEnumerator() | Sort-Object { $_.Key.Length } -Descending)) {
                 $resolved = $resolved.Replace(("{{{0}}}" -f $entry.Key), [string]$entry.Value)
@@ -685,20 +668,19 @@ function Get-PortalSurfaceTrackedRequestPrefixes {
         [string]$RepositoryRoot,
 
         [Parameter()]
-        [string]$RegistryPath
+        [string]$RegistryPath,
+
+        [Parameter()]
+        $ValidatedRegistry
     )
 
-    $registry = Get-PortalSurfaceRegistry -RepositoryRoot $RepositoryRoot -RegistryPath $RegistryPath
-    $prefixes = [System.Collections.Generic.List[string]]::new()
-    $seenPrefixes = New-Object System.Collections.Generic.HashSet[string]
-
-    foreach ($prefix in @($registry.TrackedPrefixes)) {
-        if ($seenPrefixes.Add([string]$prefix)) {
-            $prefixes.Add([string]$prefix) | Out-Null
-        }
+    if ($null -eq $ValidatedRegistry) {
+        $ValidatedRegistry = Get-PortalSurfaceRegistry -RepositoryRoot $RepositoryRoot -RegistryPath $RegistryPath
     }
-
-    return @($prefixes.ToArray())
+    $seen = [System.Collections.Generic.HashSet[string]]::new()
+    foreach ($prefix in $ValidatedRegistry.TrackedPrefixes) {
+        if ($seen.Add([string]$prefix)) { [string]$prefix }
+    }
 }
 
 function Get-PortalSurfaceResolvedHeaderProfiles {
@@ -742,8 +724,9 @@ function Get-PortalSurfaceResolvedRequestHeaders {
         }
     }
 
-    if ((Test-PortalSurfaceProperty -InputObject $Request -Name 'Headers') -and $null -ne (Get-PortalSurfacePropertyValue -InputObject $Request -Name 'Headers')) {
-        $explicitHeaders = Resolve-PortalSurfaceTemplateValue -InputObject (Get-PortalSurfacePropertyValue -InputObject $Request -Name 'Headers') -PlaceholderValues $PlaceholderValues
+    $headers = Get-PortalSurfacePropertyValue -InputObject $Request -Name 'Headers'
+    if ($null -ne $headers) {
+        $explicitHeaders = Resolve-PortalSurfaceTemplateValue -InputObject $headers -PlaceholderValues $PlaceholderValues
         foreach ($entry in @($explicitHeaders.GetEnumerator())) {
             $resolvedHeaders[$entry.Key] = $entry.Value
         }
@@ -764,8 +747,8 @@ function Expand-PortalSurfaceBrowserRequest {
         [hashtable]$ExpansionValues
     )
 
-    $expansionKey = if (Test-PortalSurfaceProperty -InputObject $Request -Name 'ExpansionValuesKey') { [string](Get-PortalSurfacePropertyValue -InputObject $Request -Name 'ExpansionValuesKey') } else { $null }
-    $placeholderName = if (Test-PortalSurfaceProperty -InputObject $Request -Name 'ExpansionPlaceholderName') { [string](Get-PortalSurfacePropertyValue -InputObject $Request -Name 'ExpansionPlaceholderName') } else { $null }
+    $expansionKey = [string](Get-PortalSurfacePropertyValue -InputObject $Request -Name 'ExpansionValuesKey')
+    $placeholderName = [string](Get-PortalSurfacePropertyValue -InputObject $Request -Name 'ExpansionPlaceholderName')
 
     if ([string]::IsNullOrWhiteSpace($expansionKey)) {
         return @(Resolve-PortalSurfaceTemplateValue -InputObject $Request -PlaceholderValues $BasePlaceholderValues)
@@ -879,11 +862,12 @@ function Get-PortalSurfaceKnownRequests {
 
         [Parameter()]
         [AllowEmptyCollection()]
-        [string[]]$PlanIds
+        [string[]]$PlanIds,
+
+        [switch]$IncludeSource
     )
 
     $plans = Get-PortalSurfacePlanRecords -Registry $Registry -PlanIds $PlanIds
-    $knownRequests = [System.Collections.Generic.List[object]]::new()
 
     foreach ($plan in $plans) {
         foreach ($group in @($plan.Groups)) {
@@ -900,7 +884,8 @@ function Get-PortalSurfaceKnownRequests {
                     $knownRequest.MatchBodyIncludes = @((Get-PortalSurfacePropertyValue -InputObject $request -Name 'MatchBodyIncludes'))
                 }
 
-                $knownRequests.Add($knownRequest) | Out-Null
+                if ($IncludeSource) { $knownRequest.Source = 'PlaywrightPlan' }
+                $knownRequest
             }
         }
     }
@@ -918,11 +903,10 @@ function Get-PortalSurfaceKnownRequests {
                 PathTemplate = [string](Get-PortalSurfacePropertyValue -InputObject $surface -Name 'PathTemplate')
                 Method = if (Test-PortalSurfaceProperty -InputObject $surface -Name 'Method') { [string](Get-PortalSurfacePropertyValue -InputObject $surface -Name 'Method') } else { 'Get' }
             }
-            $knownRequests.Add($knownRequest) | Out-Null
+            if ($IncludeSource) { $knownRequest.Source = 'InteractiveSurface' }
+            $knownRequest
         }
     }
-
-    return @($knownRequests.ToArray())
 }
 
 function New-PortalSurfaceDiscoveryPlan {
@@ -1058,20 +1042,10 @@ function New-PortalSurfaceWriteProbePlan {
                     $requestRecord.Method = [string](Get-PortalSurfacePropertyValue -InputObject $expandedRequest -Name 'Method')
                 }
 
-                if (Test-PortalSurfaceProperty -InputObject $expandedRequest -Name 'BodySource') {
-                    $requestRecord.BodySource = [string](Get-PortalSurfacePropertyValue -InputObject $expandedRequest -Name 'BodySource')
-                }
-
-                if (Test-PortalSurfaceProperty -InputObject $expandedRequest -Name 'BodyWrapperProperty') {
-                    $requestRecord.BodyWrapperProperty = [string](Get-PortalSurfacePropertyValue -InputObject $expandedRequest -Name 'BodyWrapperProperty')
-                }
-
-                if (Test-PortalSurfaceProperty -InputObject $expandedRequest -Name 'ContentType') {
-                    $requestRecord.ContentType = [string](Get-PortalSurfacePropertyValue -InputObject $expandedRequest -Name 'ContentType')
-                }
-
-                if (Test-PortalSurfaceProperty -InputObject $expandedRequest -Name 'Notes') {
-                    $requestRecord.Notes = [string](Get-PortalSurfacePropertyValue -InputObject $expandedRequest -Name 'Notes')
+                foreach ($field in 'BodySource', 'BodyWrapperProperty', 'ContentType', 'Notes') {
+                    if (Test-PortalSurfaceProperty -InputObject $expandedRequest -Name $field) {
+                        $requestRecord[$field] = [string]$expandedRequest[$field]
+                    }
                 }
 
                 $headers = Get-PortalSurfaceResolvedRequestHeaders -Request $expandedRequest -ResolvedProfiles $resolvedProfiles -PlaceholderValues $resolvedPlaceholderValues
@@ -1098,11 +1072,16 @@ function Convert-PortalSurfaceRegistryToCmdletApiMappings {
         [string]$RepositoryRoot,
 
         [Parameter()]
-        [string]$RegistryPath
+        [string]$RegistryPath,
+
+        [Parameter()]
+        $ValidatedRegistry
     )
 
-    $registry = Get-PortalSurfaceRegistry -RepositoryRoot $RepositoryRoot -RegistryPath $RegistryPath
-    $mappings = foreach ($mapping in @($registry.CmdletMappingOverrides)) {
+    if ($null -eq $ValidatedRegistry) {
+        $ValidatedRegistry = Get-PortalSurfaceRegistry -RepositoryRoot $RepositoryRoot -RegistryPath $RegistryPath
+    }
+    foreach ($mapping in $ValidatedRegistry.CmdletMappingOverrides) {
         $entry = [ordered]@{
             Cmdlet = [string]$mapping.Cmdlet
             ApiUri = [string]$mapping.ApiUri
@@ -1124,8 +1103,6 @@ function Convert-PortalSurfaceRegistryToCmdletApiMappings {
             $entry.MatchBodyIncludes = [string[]]@($mapping.MatchBodyIncludes)
         }
 
-        ConvertTo-PortalSurfaceOrderedData -InputObject $entry
+        $entry
     }
-
-    return @($mappings)
 }

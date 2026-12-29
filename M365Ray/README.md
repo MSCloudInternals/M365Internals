@@ -23,6 +23,7 @@ M365Ray is a DevTools extension for the Microsoft 365 admin portal that watches 
 
 - The generated PowerShell is best-effort and should be reviewed before you run it.
 - Native cmdlet mappings intentionally prefer public `M365Internals` cmdlets over raw replay snippets.
-- `CmdletApiMapping.json` and `TrackedRequestPrefixes.json` are maintained through the cmdlet sync pipeline and can be enriched by the canonical portal surface registry in `build/metadata/portal-surface-registry.json`.
+- Edit the [portal surface registry](../build/metadata/portal-surface-registry.json) to change request matching. `CmdletMappingOverrides` is the historical name for the full list of mappings. The first matching entry wins. `TrackedPrefixes` controls capture.
+- From the repository root, run `pwsh -NoProfile -File build/Sync-CmdletDocumentation.ps1` to regenerate `CmdletApiMapping.json` and `TrackedRequestPrefixes.json` for Chromium and Firefox. Sync overwrites manual edits to those files.
 - Cookie copying is intended for local, temporary debugging only.
 - The danger zone exposes sensitive admin portal cookies. Treat them like live credentials.

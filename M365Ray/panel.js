@@ -137,7 +137,31 @@ function getDisplayPath(requestUrl) {
     return url.pathname + url.search;
 }
 
-// Keep these fixed payloads aligned with Get-M365AdminSearchSetting and Get-M365AdminUserSetting.
+// Match only the fields the corresponding getter can reproduce.
+const nonEmptyString = value => typeof value === 'string' && value.length > 0;
+const groupFields = {
+    GroupTypes: null, SearchString: '', SortDirection: 0, SortField: 'GroupName',
+    PageToken: value => value === null || nonEmptyString(value)
+};
+const settingFields = new Map([
+    ['fixed:Qnas', { ServiceType: nonEmptyString, Filter: nonEmptyString }],
+    ['fixed:ContextualAlerts', {}],
+    ['fixed:ListUsers', {
+        ListAction: -1, SortDirection: 0, SortPropertyName: 'DisplayName', ListContext: null,
+        SearchText: '', SelectedView: null, SelectedViewType: null, ServerContext: null
+    }]
+    // Roles derives PrincipalId from the replay session, even for an empty capture.
+]);
+
+function matchesFields(body, fields) {
+    if (!fields || !body || typeof body !== 'object' || Array.isArray(body)) {
+        return false;
+    }
+    const entries = Object.entries(fields);
+    return Object.keys(body).length === entries.length && entries.every(([key, expected]) =>
+        typeof expected === 'function' ? expected(body[key]) : body[key] === expected);
+}
+
 const firstRunExperience = [
     'SearchHomepageBannerFirstTime',
     'SearchHomepageBannerReturning',
@@ -145,10 +169,6 @@ const firstRunExperience = [
     'SearchHomepageAnalyticsFirstTime',
     'SearchHomepageAnalyticsReturning'
 ];
-const listUsers = {
-    ListAction: -1, SortDirection: 0, SortPropertyName: 'DisplayName', ListContext: null,
-    SearchText: '', SelectedView: null, SelectedViewType: null, ServerContext: null
-};
 
 function matchesSettingPost(name, { body, formContentType, mediaType }) {
     if (name === 'fixed:TokenWithExpiry') {
@@ -163,24 +183,7 @@ function matchesSettingPost(name, { body, formContentType, mediaType }) {
         return Array.isArray(body) && body.length === firstRunExperience.length
             && firstRunExperience.every((value, index) => body[index] === value);
     }
-    if (!body || typeof body !== 'object' || Array.isArray(body)) {
-        return false;
-    }
-
-    const count = Object.keys(body).length;
-    switch (name) {
-        case 'fixed:Qnas':
-            return count === 2 && typeof body.ServiceType === 'string' && body.ServiceType.length > 0
-                && typeof body.Filter === 'string' && body.Filter.length > 0;
-        case 'fixed:ContextualAlerts':
-            return count === 0;
-        case 'fixed:ListUsers':
-            return count === Object.keys(listUsers).length
-                && Object.entries(listUsers).every(([key, value]) => body[key] === value);
-        // Roles derives PrincipalId from the replay session, even for an empty capture.
-        default:
-            return false;
-    }
+    return matchesFields(body, settingFields.get(name));
 }
 
 // Get-M365AdminEnhancedRestoreStatus uses these IDs to interpret the filtered counts.
@@ -242,13 +245,8 @@ function findCmdletMatch(data) {
             continue;
         }
 
-        if (map.Cmdlet === 'Get-M365AdminGroup' && method === 'POST') {
-            const body = data.body;
-            if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== 5
-                || body.GroupTypes !== null || body.SearchString !== '' || body.SortDirection !== 0 || body.SortField !== 'GroupName'
-                || (body.PageToken !== null && (typeof body.PageToken !== 'string' || body.PageToken.length === 0))) {
-                continue;
-            }
+        if (map.Cmdlet === 'Get-M365AdminGroup' && method === 'POST' && !matchesFields(data.body, groupFields)) {
+            continue;
         }
 
         return {
@@ -273,8 +271,9 @@ function compileMapping(map) {
 
     // URL.pathname encodes braces. Only opt in full, explicitly bound GET segments
     // on bare templates. Match the original URL before URL can fold dot segments.
-    const route = /^(https:\/\/admin\.cloud\.microsoft\/[^{}?#]*\/)\{(ProductId|StreamId)\}(\/[^{}?#]+)$/.exec(map.ApiUri);
-    if (route && (map.Method || 'GET').toUpperCase() === 'GET' && map.Parameters?.[route[2]] === 'route:' + route[2]) {
+    const route = /^(https:\/\/admin\.cloud\.microsoft\/[^{}?#]*\/)\{([A-Za-z_][A-Za-z0-9_]*)\}(\/[^{}?#]+)$/.exec(map.ApiUri);
+    if (route && (map.Method || 'GET').toUpperCase() === 'GET'
+        && Object.hasOwn(map.Parameters || {}, route[2]) && map.Parameters[route[2]] === 'route:' + route[2]) {
         const [, prefix, routeName, suffix] = route;
         const compiled = {
             routeName,
@@ -355,7 +354,7 @@ function matchStringRoute(compiled, url) {
         return null;
     }
 
-    // Mirror ProductId and StreamId validation in the billing and security getters.
+    // Keep route IDs as strings and reject anything that can change path structure.
     const id = decodeURIComponent(match[1]);
     if (!id || id !== id.trim() || id === '.' || id === '..' || /[/\\%?#\p{Cc}]/u.test(id)) {
         return null;

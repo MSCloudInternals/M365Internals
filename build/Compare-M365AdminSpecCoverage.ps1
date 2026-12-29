@@ -15,6 +15,7 @@ param(
 )
 
 Set-StrictMode -Version 1.0
+. (Join-Path $PSScriptRoot 'PortalSurfaceRegistry.ps1')
 
 function Get-M365AdminSpecOperations {
     [CmdletBinding()]
@@ -125,108 +126,75 @@ function Get-M365AdminSpecCoverageRegistryOperations {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
-        [string]$RepositoryRoot
+        [string]$RepositoryRoot,
+        $Registry = (Import-PortalSurfaceRegistry -RepositoryRoot $RepositoryRoot)
     )
 
-    . (Join-Path (Join-Path $RepositoryRoot 'build') 'PortalSurfaceRegistry.ps1')
-    $registry = Import-PortalSurfaceRegistry -RepositoryRoot $RepositoryRoot
-
-    $operations = [System.Collections.Generic.List[object]]::new()
-
-    if ($registry.PSObject.Properties.Name -contains 'CmdletOperations') {
-        foreach ($operation in @($registry.CmdletOperations)) {
-            $operations.Add([pscustomobject]@{
+    $operations = @(
+        foreach ($operation in $registry.CmdletOperations) {
+            [pscustomobject]@{
                 Source = 'CmdletOperation'
                 PlanId = ''
                 GroupName = 'CmdletOperations'
                 RequestName = [string]$operation.Cmdlet
                 Method = [string]$operation.Method
                 PathTemplate = [string]$operation.PathTemplate
-            }) | Out-Null
-        }
-    }
-
-    foreach ($plan in @($registry.PlaywrightPlans)) {
-        foreach ($group in @($plan.Groups)) {
-            foreach ($request in @($group.Requests)) {
-                $operations.Add([pscustomobject]@{
-                    Source = 'PlaywrightPlan'
-                    PlanId = [string]$plan.Id
-                    GroupName = [string]$group.Name
-                    RequestName = [string]$request.Name
-                    Method = if ($request.PSObject.Properties.Name -contains 'Method') { [string]$request.Method } else { 'Get' }
-                    PathTemplate = [string]$request.PathTemplate
-                }) | Out-Null
             }
         }
-    }
 
-    foreach ($surface in @($registry.InteractiveSurfaces)) {
-        if (-not ($surface.PSObject.Properties.Name -contains 'PathTemplate')) {
-            continue
+        # Use the same request selection and default methods as discovery.
+        foreach ($request in Get-PortalSurfaceKnownRequests -Registry $registry -IncludeSource) {
+            [pscustomobject]@{
+                Source = $request.Source
+                PlanId = [string]$request.PlanId
+                GroupName = [string]$request.GroupName
+                RequestName = $request.Name
+                Method = $request.Method
+                PathTemplate = $request.PathTemplate
+            }
         }
 
-        $operations.Add([pscustomobject]@{
-            Source = 'InteractiveSurface'
-            PlanId = 'interactive'
-            GroupName = 'InteractiveSurfaces'
-            RequestName = [string]$surface.Name
-            Method = if ($surface.PSObject.Properties.Name -contains 'Method') { [string]$surface.Method } else { 'Get' }
-            PathTemplate = [string]$surface.PathTemplate
-        }) | Out-Null
-    }
-
-    if ($registry.PSObject.Properties.Name -contains 'WriteProbePlans') {
-        foreach ($plan in @($registry.WriteProbePlans)) {
-            foreach ($request in @($plan.Requests)) {
-                $methods = if ($request.PSObject.Properties.Name -contains 'Methods') {
-                    @($request.Methods)
-                }
-                elseif ($request.PSObject.Properties.Name -contains 'Method') {
-                    @($request.Method)
-                }
-                else {
-                    @()
-                }
-
+        foreach ($plan in Get-PortalSurfaceWriteProbePlanRecords -Registry $registry) {
+            foreach ($request in $plan.Requests) {
+                $methods = if (Test-PortalSurfaceProperty $request 'Methods') { $request.Methods } else { $request.Method }
                 foreach ($method in $methods) {
-                    $operations.Add([pscustomobject]@{
+                    [pscustomobject]@{
                         Source = 'WriteProbePlan'
                         PlanId = [string]$plan.Id
                         GroupName = [string]$request.Name
                         RequestName = [string]$request.Name
                         Method = [string]$method
                         PathTemplate = [string]$request.PathTemplate
-                    }) | Out-Null
+                    }
                 }
             }
         }
-    }
-
-    return @($operations.ToArray() | Sort-Object PathTemplate, Method, RequestName)
+    )
+    $operations | Sort-Object PathTemplate, Method, RequestName
 }
 
 function Get-M365AdminSpecCoverageRoutes {
-    param($RepositoryRoot, $CommandAsts, $CmdletInventory)
+    param($RepositoryRoot, $CommandAsts, $CmdletInventory, $Registry)
 
     $inventory = @{}
     foreach ($entry in $CmdletInventory) { $inventory[$entry.Cmdlet] = $entry }
-    $mappingFile = Join-Path $RepositoryRoot 'M365Ray/CmdletApiMapping.json'
-    if (Test-Path -LiteralPath $mappingFile) {
-        foreach ($mapping in (Get-Content -LiteralPath $mappingFile -Raw | ConvertFrom-Json)) {
-            if ($mapping.ApiUri -notmatch '^https://admin\.cloud\.microsoft(/.*)$') { continue }
-            $route = $Matches[1]
-            $command = $inventory[$mapping.Cmdlet]
-            $method = if ($mapping.Method) { $mapping.Method } elseif ($command.Verb -eq 'Get') { 'Get' }
-            $validName = $mapping.Parameters.Name -notlike 'fixed:*' -or
-                $mapping.Parameters.Name.Substring(6) -in $command.NameValues
-            [pscustomobject]@{
-                Source = 'CmdletApiMapping'
-                PathTemplate = $route
-                Method = $method
-                # A body-specific batch reader cannot implement arbitrary batches.
-                RequestName = if ($command -and $validName -and !$mapping.MatchBodyIncludes) { $command.Cmdlet }
-            }
+    # Standalone AST fixtures can omit the registry. Never read generated extension files.
+    if ($null -eq $Registry -and (Test-Path -LiteralPath (Get-PortalSurfaceRegistryPath -RepositoryRoot $RepositoryRoot))) {
+        $Registry = Import-PortalSurfaceRegistry -RepositoryRoot $RepositoryRoot
+    }
+    foreach ($mapping in $Registry.CmdletMappingOverrides) {
+        if ($mapping.ApiUri -notmatch '^https://admin\.cloud\.microsoft(/.*)$') { continue }
+        $route = $Matches[1]
+        $command = $inventory[$mapping.Cmdlet]
+        $method = if ($mapping.Method) { $mapping.Method } elseif ($command.Verb -eq 'Get') { 'Get' }
+        $validName = $mapping.Parameters.Name -notlike 'fixed:*' -or
+            $mapping.Parameters.Name.Substring(6) -in $command.NameValues
+        [pscustomobject]@{
+            Source = 'CmdletApiMapping'
+            PathTemplate = $route
+            Method = $method
+            # A body-specific batch reader cannot implement arbitrary batches.
+            RequestName = if ($command -and $validName -and !$mapping.MatchBodyIncludes) { $command.Cmdlet }
         }
     }
 
@@ -421,10 +389,12 @@ function Compare-M365AdminSpecCoverage {
     }
 
     $specOperations = @(Get-M365AdminSpecOperations -SpecRoot $resolvedSpecRoot)
-    $registryOperations = @(Get-M365AdminSpecCoverageRegistryOperations -RepositoryRoot $resolvedRepositoryRoot)
+    # Keep stale declarations visible as evidence, independently of the implementation.
+    $registry = Import-PortalSurfaceRegistry -RepositoryRoot $resolvedRepositoryRoot
+    $registryOperations = @(Get-M365AdminSpecCoverageRegistryOperations -RepositoryRoot $resolvedRepositoryRoot -Registry $registry)
     $commandAsts = @{}
     $cmdletInventory = @(Get-M365AdminSpecCoverageCmdletInventory -RepositoryRoot $resolvedRepositoryRoot -CommandAsts $commandAsts)
-    $routes = @(Get-M365AdminSpecCoverageRoutes $resolvedRepositoryRoot $commandAsts $cmdletInventory)
+    $routes = @(Get-M365AdminSpecCoverageRoutes $resolvedRepositoryRoot $commandAsts $cmdletInventory -Registry $registry)
     # Compare whole paths, ignoring query values and placeholder spelling. Keep
     # registry provenance separate from inferred calls and bare code references.
     $byPath = @{}

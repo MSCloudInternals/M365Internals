@@ -37,4 +37,4 @@ try {
 
 ## Generated files
 
-Run `./build/Sync-CmdletDocumentation.ps1` and inspect `git diff`. The script updates both README inventories, the manifest exports, API mappings and tracked prefixes. Keep manual route definitions in the [portal surface registry](../build/metadata/portal-surface-registry.json). The Chromium mapping supplies existing entries, and the Firefox copy must match byte for byte. Running sync again should leave the files unchanged.
+Run `./build/Sync-CmdletDocumentation.ps1` and inspect `git diff`. The script updates both README inventories and the manifest exports. It generates both browsers’ JSON files from `CmdletMappingOverrides` and `TrackedPrefixes` in the [portal surface registry](../build/metadata/portal-surface-registry.json). Keep mappings in first-match order. Both packages must match byte for byte, even after deleting the generated files and rerunning sync.

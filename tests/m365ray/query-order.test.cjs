@@ -163,6 +163,17 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
         assert.equal(match(url), 'Restricted');
         assert.equal(match(url + '?allotmentSourceState=ok'), fallback);
         assert.equal(match(url.replace('001', 'pre-001') + '?allotmentSourceState=ok'), fallback);
+
+        const template = productUrl.replace('{ProductId}', '{ItemId}');
+        panel.fixtureMappings = [
+            { ...billing, ApiUri: template, Parameters: { ItemId: 'route:itemId' } },
+            { ...billing, ApiUri: template, Cmdlet: 'ByItem', Parameters: { ItemId: 'route:ItemId' } }
+        ];
+        vm.runInContext('cmdletMapping = fixtureMappings', panel);
+        assert.equal(match(url), 'ByItem');
+        assert.equal(panel.findCmdletMatch({ url, method: 'GET' }).routeParams.ItemId, '001');
+        assert.equal(match(url.replace('001', '%2e%2e')), fallback);
+        assert.equal(match(url.replace('001', 'a%2Fb')), fallback);
     });
 
     test(packageName + ' matches request methods and preserves group pagination', async () => {
