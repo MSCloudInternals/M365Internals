@@ -115,6 +115,65 @@
             }
         }
 
+        # Seed both the interrupted key and the next key a continued -Force read would clear.
+        It 'stops <View> at the optional read without returning a partial result or continuing' -ForEach @(
+            @{
+                View = 'Copilot overview security'; Read = { Get-M365AdminCopilotOverview Security -Force }
+                Endpoint = '*/getNexusBootInfo'; Requests = 1
+                Keys = @('M365AdminCopilotOverview:PurviewBootInfo', 'M365AdminCopilotOverview:PurviewRoles')
+            }
+            @{
+                View = 'Agent templates'; Read = { Get-M365AdminAgentSetting Templates -Force }
+                Endpoint = '*/getagenttemplates'; Requests = 1
+                Keys = @('M365AdminAgentSetting:Templates', 'M365AdminAgentSetting:TemplatePolicies')
+            }
+            @{
+                View = 'Copilot settings shared section'; Read = { Get-M365AdminCopilotSetting -Force }
+                Endpoint = '*/securitycopilot/auth'; Requests = 3
+                Keys = @('M365AdminCopilotSetting:SecurityCopilotAuth', 'M365AdminCopilotSetting:AzureSubscriptions')
+            }
+            @{
+                View = 'Copilot settings nested audit'; Read = { Get-M365AdminCopilotSetting Optimize -Force }
+                Endpoint = '*/adtsch/AuditEnabled'; Requests = 6
+                Keys = @('M365AdminCopilotSetting:AuditEnabled', 'M365AdminCopilotSetting:AIBaselineSummary')
+            }
+            @{
+                View = 'Tenant collaboration'; Read = { Get-M365AdminTenantRelationship MultiTenantCollaboration -Force }
+                Endpoint = '*/tenantRelationships/multiTenantOrganization'; Requests = 1
+                Keys = @('M365AdminTenantRelationship:MultiTenantOrganization', 'M365AdminTenantRelationship:Tenants')
+            }
+            @{
+                View = 'User-owned apps'; Read = { Get-M365AdminUserOwnedAppSetting -Force }
+                Endpoint = '*/settings/apps/store'; Requests = 1
+                Keys = @('M365AdminUserOwnedAppSetting:StoreAccess', 'M365AdminUserOwnedAppSetting:InAppPurchasesAllowed')
+            }
+            @{
+                View = 'Copilot connector gallery state'; Read = { Get-M365AdminCopilotConnector -Force }
+                Endpoint = '*/fd/ssms/*'; Requests = 3
+                Keys = @('M365AdminCopilotConnector:GallerySettings', 'M365AdminCopilotConnector:Summary')
+            }
+        ) {
+            $Transition = 'other tenant'
+            Mock Invoke-WebRequest {
+                if ($Uri -like $Endpoint -and $script:m365PortalConnection.TenantId -eq $tenantA) { Invoke-FixtureChange }
+                $content = if ($Uri -like '*/connections/v2*') { '{"connections":[{"connectionId":"prior"}]}' } else { '{"Marker":"prior"}' }
+                @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = $content }
+            }
+
+            $output = [Collections.Generic.List[object]]::new()
+            $failure = try { & $Read | ForEach-Object { $output.Add($_) } } catch { $_ }
+
+            $failure.FullyQualifiedErrorId | Should -BeExactly 'M365CacheReadConnectionChanged'
+            $output.Count | Should -Be 0
+            Should -Invoke Invoke-WebRequest -Exactly -Times $Requests
+            Should -Invoke Invoke-RestMethod -Exactly -Times 0
+            Should -Invoke Invoke-M365PortalPostLandingBootstrap -Exactly -Times 0
+            $script:m365CacheStore.Count | Should -Be $Keys.Count
+            foreach ($key in $Keys) {
+                (Get-M365Cache -CacheKey $key -TenantId $tenantB).Value | Should -BeExactly 'replacement'
+            }
+        }
+
         Context 'Public fallback and recovery paths' {
             BeforeEach {
                 $Transition = 'other tenant'

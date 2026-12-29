@@ -66,6 +66,7 @@
                 & $ScriptBlock
             }
             catch {
+                if ($_.FullyQualifiedErrorId -eq 'M365CacheReadConnectionChanged') { throw }
                 New-M365AdminUnavailableResult -Name $ResultName -Description 'The Copilot overview section did not return a usable payload.' -Reason 'TenantSpecific' -ErrorMessage $_.Exception.Message
             }
         }
