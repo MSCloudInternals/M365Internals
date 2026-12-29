@@ -25,9 +25,15 @@
     .OUTPUTS
         M365Admin.HomeData
         The default wrapper includes platform metadata and RawData.
-        -Raw emits the payload and -RawJson returns JSON as a System.String.
+
+        System.Object
+        Raw returns the original payload, emitting array elements individually.
+
+        System.String
+        RawJson serializes the payload and takes precedence over Raw.
     #>
     [CmdletBinding()]
+    [OutputType('M365Admin.HomeData', [object], [string])]
     param (
         [Parameter()]
         [switch]$Force,

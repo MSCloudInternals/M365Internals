@@ -29,6 +29,7 @@
         'Connect-M365PortalBySoftwarePasskey',
         'Connect-M365PortalBySSO',
         'Connect-M365PortalByTemporaryAccessPass',
+        'Disconnect-M365Portal',
         'Get-M365AdminAgent',
         'Get-M365AdminAgentFrontierAccess',
         'Get-M365AdminAgentOverview',
