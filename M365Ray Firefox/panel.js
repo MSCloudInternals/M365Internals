@@ -267,6 +267,9 @@ function compileMapping(map) {
         return compiledMappingCache.get(map);
     }
 
+    const queryBindingKeys = new Set(Object.values(map.Parameters || {})
+        .filter(source => source.startsWith('query:')).map(source => source.slice(6).toLowerCase()));
+
     // URL.pathname encodes braces. Only opt in full, explicitly bound GET segments
     // on bare templates. Match the original URL before URL can fold dot segments.
     const route = /^(https:\/\/admin\.cloud\.microsoft\/[^{}?#]*\/)\{(ProductId|StreamId)\}(\/[^{}?#]+)$/.exec(map.ApiUri);
@@ -276,8 +279,7 @@ function compileMapping(map) {
             routeName,
             regex: new RegExp('^' + escapeRegex(prefix) + '([^/?#]+)' +
                 escapeRegex(suffix).replaceAll("'", "(?:'|%27)") + '(?:\\?([^#]+))?$'),
-            optionalKeys: new Set(Object.values(map.Parameters)
-                .filter(source => source.startsWith('query:')).map(source => source.slice(6)))
+            optionalKeys: queryBindingKeys
         };
         compiledMappingCache.set(map, compiled);
         return compiled;
@@ -298,6 +300,7 @@ function compileMapping(map) {
 
     const compiled = {
         queryKeys: canReorderQuery ? queryKeys : null,
+        requiredQueryKeys: queryBindingKeys,
         regex: new RegExp(regexText, 'i'),
         placeholderNames
     };
@@ -319,7 +322,24 @@ function matchMapping(compiled, url, pathWithSearch) {
         compiled.placeholderNames.forEach((name, index) => {
             routeParams[name] = normalizeScalarValue(decodeURIComponent(match[index + 1]));
         });
-        return { routeParams };
+
+        const queryParams = new Map();
+        if (compiled.requiredQueryKeys.size > 0) {
+            for (const [name, value] of new URL(url).searchParams) {
+                const key = name.toLowerCase();
+                if (!compiled.requiredQueryKeys.has(key)) {
+                    continue;
+                }
+                if (queryParams.has(key) || !value.trim()) {
+                    return null;
+                }
+                queryParams.set(key, normalizeScalarValue(value));
+            }
+            if (queryParams.size !== compiled.requiredQueryKeys.size) {
+                return null;
+            }
+        }
+        return { routeParams, queryParams };
     } catch (error) {
         if (error instanceof URIError) {
             return null;
@@ -347,7 +367,7 @@ function matchStringRoute(compiled, url) {
         if (separator <= 0) {
             return null;
         }
-        const key = decodeURIComponent(pair.slice(0, separator).replaceAll('+', ' '));
+        const key = decodeURIComponent(pair.slice(0, separator).replaceAll('+', ' ')).toLowerCase();
         const value = decodeURIComponent(pair.slice(separator + 1).replaceAll('+', ' '));
         if (!compiled.optionalKeys.has(key) || queryParams.has(key) || !value.trim() || /\p{Cc}/u.test(value)) {
             return null;
@@ -414,12 +434,7 @@ function resolveValue(data, sourcePath) {
     }
 
     if (sourcePath.startsWith('query:')) {
-        const queryName = sourcePath.substring(6);
-        if (data.queryParams) {
-            return data.queryParams.get(queryName);
-        }
-        const url = new URL(data.url);
-        return normalizeScalarValue(url.searchParams.get(queryName));
+        return data.queryParams?.get(sourcePath.slice(6).toLowerCase());
     }
 
     if (sourcePath.startsWith('route:')) {
