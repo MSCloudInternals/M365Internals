@@ -53,34 +53,23 @@
             Force                  = $Force.IsPresent
         }
 
-        switch ($Name) {
-            'PersonInfoOnProfileCards' {
-                $profileCardProperties = Get-M365AdminSettingSection -Name 'ProfileCardProperties' -Path ("/fd/peopleadminservice/{0}/profilecard/properties" -f $tenantId) @sectionParams
-                $connectorProperties = Get-M365AdminSettingSection -Name 'ConnectorProperties' -Path ("/fd/peopleadminservice/{0}/connectorProperties" -f $tenantId) @sectionParams
+        if ($Name -eq 'PersonInfoOnProfileCards') {
+            $profileCard = Get-M365AdminSettingDefinition -Name ProfileCardProperties -TenantId $tenantId
+            $connector = Get-M365AdminSettingDefinition -Name ConnectorProperties -TenantId $tenantId
+            $profileCardProperties = Get-M365AdminSettingSection -Name 'ProfileCardProperties' -Path $profileCard.Path @sectionParams
+            $connectorProperties = Get-M365AdminSettingSection -Name 'ConnectorProperties' -Path $connector.Path @sectionParams
 
-                $result = [pscustomobject]@{
-                    ProfileCardProperties = $profileCardProperties
-                    ConnectorProperties   = $connectorProperties
-                }
+            $result = [pscustomobject]@{
+                ProfileCardProperties = $profileCardProperties
+                ConnectorProperties   = $connectorProperties
+            }
 
-                $result = Add-M365TypeName -InputObject $result -TypeName 'M365Admin.PeopleSetting.PersonInfoOnProfileCards'
-                return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
-            }
-            'ProfileCardProperties' {
-                $path = "/fd/peopleadminservice/{0}/profilecard/properties" -f $tenantId
-            }
-            'ConnectorProperties' {
-                $path = "/fd/peopleadminservice/{0}/connectorProperties" -f $tenantId
-            }
-            'NamePronunciation' {
-                $path = "/fd/peopleadminservice/{0}/settings/namePronunciation" -f $tenantId
-            }
-            'Pronouns' {
-                $path = "/fd/peopleadminservice/{0}/settings/pronouns" -f $tenantId
-            }
+            $result = Add-M365TypeName -InputObject $result -TypeName 'M365Admin.PeopleSetting.PersonInfoOnProfileCards'
+            return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
         }
 
-        $result = Get-M365AdminSettingSection -Name $Name -Path $path @sectionParams
+        $definition = Get-M365AdminSettingDefinition -Name $Name -TenantId $tenantId
+        $result = Get-M365AdminSettingSection -Name $Name -Path $definition.Path @sectionParams
         return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
     }
 }

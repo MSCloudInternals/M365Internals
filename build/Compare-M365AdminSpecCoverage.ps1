@@ -257,6 +257,31 @@ function Get-M365AdminSpecCoverageRoutes {
             $args[0].Value -like '/*'
     }
     $settingsWriteMethods = 'Post', 'Put', 'Patch'
+    # Read the shared setting definitions without importing or executing the module.
+    $settingDefinitions = @{}
+    $resolver = $CommandAsts['Get-M365AdminSettingDefinition']
+    if ($resolver) {
+        $switch = $resolver.Find({ $args[0] -is [SwitchStatementAst] }, $false)
+        foreach ($clause in $switch.Clauses) {
+            if ($clause.Item2.Statements.Count -ne 1 -or
+                $clause.Item2.Statements[0] -isnot [PipelineAst]) { continue }
+            $entry = $clause.Item2.Statements[0].GetPureExpression()
+            if ($entry -isnot [HashtableAst]) { continue }
+            $fields = @{}
+            foreach ($pair in $entry.KeyValuePairs) {
+                $fields[$pair.Item1.Value] = $pair.Item2.GetPureExpression()
+            }
+            $path = $fields.Path
+            if ($path -is [BinaryExpressionAst] -and $path.Operator -eq 'Format' -and
+                $path.Right.Extent.Text -eq '$TenantId') { $path = $path.Left }
+            if ($path -isnot [StringConstantExpressionAst] -or $path.Value -notlike '/*') { continue }
+            if ($clause.Item1 -isnot [StringConstantExpressionAst] -and
+                $clause.Item1.Extent.Text -notmatch '^\{\s*\$_ -in ''\w+''(?:, ''\w+'')+\s*\}$') { continue }
+            foreach ($label in $clause.Item1.FindAll({ $args[0] -is [StringConstantExpressionAst] }, $true)) {
+                $settingDefinitions[$label.Value] = @{ Path = $path.Value; Method = $fields.Method.Value }
+            }
+        }
+    }
     # Settings paths are literal values or format templates. A literal embedded
     # in a command or concatenation does not establish the resulting route.
     $isSettingRoute = {
@@ -317,8 +342,26 @@ function Get-M365AdminSpecCoverageRoutes {
             if ($arguments.ContainsKey('Method') -and ($section -or !$arguments.Method)) { continue }
             if ($settingsCall -and $elements[-1].ParameterName -eq 'Method') { continue }
             $method = if (!$arguments.Method) { 'Get' } else { $arguments.Method.Extent.Text.Trim('"', "'") }
-            if ($write -and $method -notin $settingsWriteMethods -and $arguments.Method -isnot [VariableExpressionAst]) { continue }
             $path = $arguments.Path
+            if ($settingDefinitions.Count -and $path.Extent.Text -match '^\$(\w+)\.Path$') {
+                $definitionVariable = $Matches[1]
+                if (($write -and $method -ne ('${0}.Method' -f $definitionVariable)) -or
+                    (!$write -and $method -ne 'Get')) { continue }
+                $definition = $assignments.Where({ $_.Left.VariablePath.UserPath -eq $definitionVariable })
+                if ($definition.Count -ne 1 -or $definition[0].Extent.EndOffset -ge $call.Extent.StartOffset -or
+                    $definition[0].Right.Extent.Text -notmatch '^Get-M365AdminSettingDefinition -Name (\$Name|\w+)(?: -TenantId \$[\w.]+)?$') { continue }
+                $selector = $Matches[1]
+                $nameValues = $inventory[$name].NameValues
+                $settings = if ($selector -eq '$Name') { $nameValues } elseif ($selector -in $nameValues) { $selector }
+                foreach ($setting in $settings) {
+                    $entry = $settingDefinitions[$setting]
+                    if (!$entry -or ($write -and $entry.Method -notin $settingsWriteMethods)) { continue }
+                    $requestMethod = if ($write) { $entry.Method } else { 'Get' }
+                    [pscustomobject]@{ Source = 'Request'; PathTemplate = $entry.Path; Method = $requestMethod; RequestName = $name }
+                }
+                continue
+            }
+            if ($write -and $method -notin $settingsWriteMethods -and $arguments.Method -isnot [VariableExpressionAst]) { continue }
             if ($path -is [ParenExpressionAst]) {
                 $expression = $path.Pipeline.GetPureExpression()
                 if ($expression.Operator -eq 'Format') { $path = $expression.Left }

@@ -75,6 +75,108 @@ function Get-M365AdminSettingSection {
     return New-M365AdminUnavailableResult -Name $Name -Description $UnavailableDescription -Reason 'TenantSpecific'
 }
 
+function Get-M365AdminSettingDefinition {
+    <#
+    .SYNOPSIS
+        Resolves a Company, People, or Security setting endpoint.
+
+    .DESCRIPTION
+        Returns the route and the write method for writable settings. Company
+        definitions also supply the canonical name used for output and caching.
+        Public commands validate which selectors they accept.
+
+    .PARAMETER Name
+        Setting selector accepted by the calling command.
+
+    .PARAMETER TenantId
+        Tenant identifier used by People admin service routes.
+
+    .EXAMPLE
+        Get-M365AdminSettingDefinition -Name CustomThemes
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param (
+        [Parameter(Mandatory)]
+        [string]$Name,
+
+        [string]$TenantId
+    )
+
+    switch ($Name) {
+        { $_ -in 'Theme', 'CustomThemes' } { @{ Name = 'Theme'; Path = '/admin/api/Settings/company/theme/v2'; Method = 'Put' } }
+        { $_ -in 'Tile', 'CustomTilesForApps' } { @{ Name = 'Tile'; Path = '/admin/api/Settings/company/tile'; Method = 'Post' } }
+        { $_ -in 'HelpDesk', 'HelpDeskInformation' } { @{ Name = 'HelpDesk'; Path = '/admin/api/Settings/company/helpdesk'; Method = 'Post' } }
+        { $_ -in 'Profile', 'OrganizationInformation' } { @{ Name = 'Profile'; Path = '/admin/api/Settings/company/profile'; Method = 'Post' } }
+        { $_ -in 'ReleaseTrack', 'ReleasePreferences' } { @{ Name = 'ReleaseTrack'; Path = '/admin/api/Settings/company/releasetrack'; Method = 'Post' } }
+        { $_ -in 'SendFromAddress', 'SendEmailNotificationsFromYourDomain' } { @{ Name = 'SendFromAddress'; Path = '/admin/api/Settings/company/sendfromaddress'; Method = 'Post' } }
+        'SupportIntegration' { @{ Name = 'SupportIntegration'; Path = '/admin/api/supportRepository/my' } }
+        'SharePointSiteCreationSources' { @{ Name = 'SharePointSiteCreationSources'; Path = '/_api/SPO.Tenant/GetSPOSiteCreationSources' } }
+        'SharePointInternalTenantSettings' {
+            @{ Name = 'SharePointInternalTenantSettings'; Path = '/_api/SPOInternalUseOnly.Tenant?$select=DefaultSharingLinkType,DefaultLinkPermission,MajorVersionLimit,ExpireVersionsAfterDays' }
+        }
+
+        'ProfileCardProperties' { @{ Path = '/fd/peopleadminservice/{0}/profilecard/properties' -f $TenantId } }
+        'ConnectorProperties' { @{ Path = '/fd/peopleadminservice/{0}/connectorProperties' -f $TenantId } }
+        'NamePronunciation' { @{ Path = '/fd/peopleadminservice/{0}/settings/namePronunciation' -f $TenantId; Method = 'Patch' } }
+        'Pronouns' { @{ Path = '/fd/peopleadminservice/{0}/settings/pronouns' -f $TenantId; Method = 'Patch' } }
+
+        { $_ -in 'ActivityBasedTimeout', 'IdleSessionTimeout' } { @{ Path = '/admin/api/settings/security/activitybasedtimeout' } }
+        { $_ -in 'BaselineSecurityMode', 'SecurityDefaults' } { @{ Path = '/admin/api/identitysecurity/securitydefaults'; Method = 'Patch' } }
+        { $_ -in 'BingDataCollection', 'HelpAndSupportQueryCollection' } { @{ Path = '/admin/api/settings/security/bingdatacollection'; Method = 'Post' } }
+        { $_ -in 'CustomerLockbox', 'PrivilegedAccess', 'TenantLockbox' } { @{ Path = '/admin/api/Settings/security/tenantLockbox'; Method = 'Post' } }
+        'DataAccess' { @{ Path = '/admin/api/settings/security/dataaccess'; Method = 'Post' } }
+        { $_ -in 'GuestUserPolicy', 'Sharing' } { @{ Path = '/admin/api/Settings/security/guestUserPolicy'; Method = 'Post' } }
+        'MicrosoftGraphDataConnectApplications' { @{ Path = '/admin/api/settings/apps/o365dataplan' } }
+        'MultiFactorAuth' { @{ Path = '/admin/api/settings/security/multifactorauth' } }
+        'O365GuestUser' { @{ Path = '/admin/api/settings/security/o365guestuser'; Method = 'Post' } }
+        { $_ -in 'PasswordExpirationPolicy', 'PasswordPolicy' } { @{ Path = '/admin/api/Settings/security/passwordpolicy'; Method = 'Post' } }
+        { $_ -in 'PrivacyPolicy', 'PrivacyProfile' } { @{ Path = '/admin/api/Settings/security/privacypolicy'; Method = 'Post' } }
+        'SecuritySettings' { @{ Path = '/admin/api/securitysettings/settings' } }
+        'SecuritySettingsStatus' { @{ Path = '/admin/api/securitysettings/settings/status' } }
+        'SecuritySettingsOptIn' { @{ Path = '/admin/api/securitysettings/optIn' } }
+        'SelfServicePasswordReset' { @{ Path = '/admin/api/tenant/AADLink' } }
+    }
+}
+
+function Get-M365AdminSettingsWritePayload {
+    <#
+    .SYNOPSIS
+        Prepares a full-document settings update.
+
+    .DESCRIPTION
+        Reads the uncached baseline, verifies the captured connection, and merges
+        the requested values into the original JSON object.
+
+    .PARAMETER Path
+        Portal-relative path for the baseline read.
+
+    .PARAMETER ExpectedConnection
+        Generation and tenant captured before resolving the path.
+
+    .PARAMETER Settings
+        Values to overlay onto the baseline.
+
+    .EXAMPLE
+        Get-M365AdminSettingsWritePayload -Path $path -ExpectedConnection $writeContext -Settings @{ Enabled = $true }
+    #>
+    [CmdletBinding()]
+    param (
+        [Parameter(Mandatory)]
+        [string]$Path,
+
+        [Parameter(Mandatory)]
+        [hashtable]$ExpectedConnection,
+
+        [Parameter(Mandatory)]
+        [hashtable]$Settings
+    )
+
+    $currentSettings = Get-M365AdminSettingsWriteBaseline -Path $Path
+    Assert-M365PortalConnectionGeneration @ExpectedConnection
+    Merge-M365AdminSettingsPayload -CurrentSettings $currentSettings -Settings $Settings
+}
+
 function Get-M365AdminSettingsWriteContext {
     <#
     .SYNOPSIS
