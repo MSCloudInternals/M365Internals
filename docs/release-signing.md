@@ -84,10 +84,7 @@ publisher subject.
     -ExpectedSubject '<full approved subject>' -ExpectedProfileEku '<approved profile EKU OID>'
 ```
 
-The existing build-autoupdate workflows
-are separate manual entry points and are outside this signing procedure.
-Track publication under
-[issue #10](https://github.com/MSCloudInternals/M365Internals/issues/10).
+Set the version in the manifest before signing. Use the [Gallery workflow](#publish-the-verified-package) for publication.
 
 ## Prepublication checks
 
@@ -127,8 +124,6 @@ the complete file inventory and hashes before import, then checks the exports,
 full command catalog and help.
 The script removes its feed and saved copy. The staged directory remains for inspection.
 No Gallery key is needed. Use the signed artifact from protected main for release.
-The older version-build script copies the source module alone and omits the
-staged registry.
 
 ## Publish the verified package
 
