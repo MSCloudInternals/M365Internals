@@ -80,6 +80,23 @@
     )
 
     process {
+        $sharedViewData = $null
+
+        function Get-AgentViewLeaf {
+            param ([string]$LeafName)
+
+            if ($null -ne $sharedViewData -and $sharedViewData.ContainsKey($LeafName)) {
+                return Copy-M365CacheValue -Value $sharedViewData[$LeafName]
+            }
+
+            $payload = Get-M365AdminAgent -Name $LeafName -Force:$Force
+            if ($null -ne $sharedViewData -and $null -ne $payload) {
+                $sharedViewData[$LeafName] = $payload
+            }
+
+            return $payload
+        }
+
         function Get-AgentRawPayload {
             param (
                 [Parameter(Mandatory)]
@@ -100,38 +117,54 @@
                 }
                 'Registry' {
                     $result = [pscustomobject]@{
-                        SharedSettings = Get-M365AdminAgent -Name SharedSettings -Force:$Force
-                        AgentInsights = Get-M365AdminAgent -Name AgentInsights -Force:$Force
-                        RiskyAgents = Get-M365AdminAgent -Name RiskyAgents -Force:$Force
+                        SharedSettings = Get-AgentViewLeaf -LeafName SharedSettings
+                        AgentInsights = Get-AgentViewLeaf -LeafName AgentInsights
+                        RiskyAgents = Get-AgentViewLeaf -LeafName RiskyAgents
                         Agents = Get-M365AdminAgent -Name Agents -Force:$Force
                     }
                 }
                 'MapFrontier' {
                     $result = [pscustomobject]@{
-                        SharedSettings = Get-M365AdminAgent -Name SharedSettings -Force:$Force
-                        AgentInsights = Get-M365AdminAgent -Name AgentInsights -Force:$Force
-                        RiskyAgents = Get-M365AdminAgent -Name RiskyAgents -Force:$Force
+                        SharedSettings = Get-AgentViewLeaf -LeafName SharedSettings
+                        AgentInsights = Get-AgentViewLeaf -LeafName AgentInsights
+                        RiskyAgents = Get-AgentViewLeaf -LeafName RiskyAgents
                     }
                 }
                 'Requests' {
                     $result = [pscustomobject]@{
-                        SharedSettings = Get-M365AdminAgent -Name SharedSettings -Force:$Force
+                        SharedSettings = Get-AgentViewLeaf -LeafName SharedSettings
                         RequestSettings = Get-M365AdminAgent -Name RequestSettings -Force:$Force
-                        AgentInsights = Get-M365AdminAgent -Name AgentInsights -Force:$Force
-                        RiskyAgents = Get-M365AdminAgent -Name RiskyAgents -Force:$Force
+                        AgentInsights = Get-AgentViewLeaf -LeafName AgentInsights
+                        RiskyAgents = Get-AgentViewLeaf -LeafName RiskyAgents
                     }
                 }
                 'Catalog' {
                     $result = [pscustomobject]@{
-                        SharedSettings = Get-M365AdminAgent -Name SharedSettings -Force:$Force
-                        AgentInsights = Get-M365AdminAgent -Name AgentInsights -Force:$Force
-                        RiskyAgents = Get-M365AdminAgent -Name RiskyAgents -Force:$Force
+                        SharedSettings = Get-AgentViewLeaf -LeafName SharedSettings
+                        AgentInsights = Get-AgentViewLeaf -LeafName AgentInsights
+                        RiskyAgents = Get-AgentViewLeaf -LeafName RiskyAgents
                         CatalogItems = Get-M365AdminPortalData -Path '/fd/addins/api/actionableApps?workloads=MetaOS%2CSharedAgent&limit=200' -CacheKey 'M365AdminAgent:CatalogItems' -Force:$Force
                     }
                 }
             }
 
             return Add-M365TypeName -InputObject $result -TypeName "M365Admin.Agent.$ViewName.Raw"
+        }
+
+        function Get-AgentView {
+            param ([string]$ViewName)
+
+            $rawResult = Get-AgentRawPayload -ViewName $ViewName
+            if ($Raw -or $RawJson) {
+                return Resolve-M365AdminOutput -RawValue $rawResult -Raw:$Raw -RawJson:$RawJson
+            }
+
+            $properties = [ordered]@{}
+            foreach ($property in $rawResult.PSObject.Properties) {
+                $propertyName = if ($property.Name -eq 'SharedSettings') { 'Settings' } else { $property.Name }
+                $properties.Add($propertyName, $property.Value)
+            }
+            return Add-M365TypeName -InputObject ([pscustomobject]$properties) -TypeName "M365Admin.Agent.$ViewName"
         }
 
         $localSource = switch ($Name) {
@@ -151,11 +184,17 @@
                     return Resolve-M365AdminOutput -RawValue (Get-AgentRawPayload -ViewName All) -Raw:$Raw -RawJson:$RawJson
                 }
 
+                $generation = $script:m365PortalConnectionGeneration
+                $sharedViewData = @{}
                 $result = [pscustomobject]@{
-                    Registry    = Get-M365AdminAgent -Name Registry -Force:$Force
-                    MapFrontier = Get-M365AdminAgent -Name MapFrontier -Force:$Force
-                    Requests    = Get-M365AdminAgent -Name Requests -Force:$Force
-                    Catalog     = Get-M365AdminAgent -Name Catalog -Force:$Force
+                    Registry    = Get-AgentView -ViewName Registry
+                    MapFrontier = Get-AgentView -ViewName MapFrontier
+                    Requests    = Get-AgentView -ViewName Requests
+                    Catalog     = Get-AgentView -ViewName Catalog
+                }
+
+                if ($generation -ne $script:m365PortalConnectionGeneration) {
+                    throw 'The portal connection changed while reading the grouped agent data. Run the command again.'
                 }
 
                 return Add-M365TypeName -InputObject $result -TypeName 'M365Admin.Agent'
@@ -204,52 +243,8 @@
                 $result = Get-M365AdminPortalData -Path '/fd/addins/api/agents?workloads=SharedAgent&scopes=Shared&limit=200&creatorId=none' -CacheKey 'M365AdminAgent:Agents' -Force:$Force
                 return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
             }
-            'Registry' {
-                $rawResult = Get-AgentRawPayload -ViewName Registry
-                $result = [pscustomobject]@{
-                    Settings      = $rawResult.SharedSettings
-                    AgentInsights = $rawResult.AgentInsights
-                    RiskyAgents   = $rawResult.RiskyAgents
-                    Agents        = $rawResult.Agents
-                }
-
-                $result = Add-M365TypeName -InputObject $result -TypeName 'M365Admin.Agent.Registry'
-                return Resolve-M365AdminOutput -DefaultValue $result -RawValue $rawResult -Raw:$Raw -RawJson:$RawJson
-            }
-            'MapFrontier' {
-                $rawResult = Get-AgentRawPayload -ViewName MapFrontier
-                $result = [pscustomobject]@{
-                    Settings      = $rawResult.SharedSettings
-                    AgentInsights = $rawResult.AgentInsights
-                    RiskyAgents   = $rawResult.RiskyAgents
-                }
-
-                $result = Add-M365TypeName -InputObject $result -TypeName 'M365Admin.Agent.MapFrontier'
-                return Resolve-M365AdminOutput -DefaultValue $result -RawValue $rawResult -Raw:$Raw -RawJson:$RawJson
-            }
-            'Requests' {
-                $rawResult = Get-AgentRawPayload -ViewName Requests
-                $result = [pscustomobject]@{
-                    Settings        = $rawResult.SharedSettings
-                    RequestSettings = $rawResult.RequestSettings
-                    AgentInsights   = $rawResult.AgentInsights
-                    RiskyAgents     = $rawResult.RiskyAgents
-                }
-
-                $result = Add-M365TypeName -InputObject $result -TypeName 'M365Admin.Agent.Requests'
-                return Resolve-M365AdminOutput -DefaultValue $result -RawValue $rawResult -Raw:$Raw -RawJson:$RawJson
-            }
-            'Catalog' {
-                $rawResult = Get-AgentRawPayload -ViewName Catalog
-                $result = [pscustomobject]@{
-                    Settings      = $rawResult.SharedSettings
-                    AgentInsights = $rawResult.AgentInsights
-                    RiskyAgents   = $rawResult.RiskyAgents
-                    CatalogItems  = $rawResult.CatalogItems
-                }
-
-                $result = Add-M365TypeName -InputObject $result -TypeName 'M365Admin.Agent.Catalog'
-                return Resolve-M365AdminOutput -DefaultValue $result -RawValue $rawResult -Raw:$Raw -RawJson:$RawJson
+            { $_ -in 'Registry', 'MapFrontier', 'Requests', 'Catalog' } {
+                return Get-AgentView -ViewName $Name
             }
         }
     }
