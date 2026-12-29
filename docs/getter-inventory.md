@@ -6,11 +6,11 @@ For each file, PowerShell's `Parser.ParseFile` and `FindAll(..., $true)` count n
 
 ## Request families
 
-**44 getters contain 171 direct `Get-M365AdminPortalData` sites.** At PR #133 the count was 172 across the same 44 getters. Sharing the CopilotSetting compliance read reduced its count from 13 to 12. SearchAndIntelligenceSetting still delegates every read. SearchSetting funnels eight local `Get-SearchPortalData` calls through one site.
+**46 getters contain 173 direct `Get-M365AdminPortalData` sites.** At PR #133 the count was 172 across 44 getters. Sharing the CopilotSetting compliance read reduced its count from 13 to 12. HomeData and ShellInfo each added one direct site. SearchAndIntelligenceSetting still delegates every read. SearchSetting funnels eight local `Get-SearchPortalData` calls through one site.
 
 | Sites per file | Getters |
 | ---: | --- |
-| 1 | AgentFrontierAccess, AppSetting, BillingSetting, BookingsSetting, BrandCenterSetting, ContentUnderstandingSetting, CopilotCreditCost, CopilotPrompt, CopilotPromptReport, Feature, Group, Health, Navigation, NeptuneConfigurationPlan, NeptuneCreditRequest, PartnerClient, Recommendation, SearchSetting, SelfServicePurchaseSetting, Service, TenantRelationship, TenantSetting, UserOwnedAppSetting |
+| 1 | AgentFrontierAccess, AppSetting, BillingSetting, BookingsSetting, BrandCenterSetting, ContentUnderstandingSetting, CopilotCreditCost, CopilotPrompt, CopilotPromptReport, Feature, Group, Health, HomeData, Navigation, NeptuneConfigurationPlan, NeptuneCreditRequest, PartnerClient, Recommendation, SearchSetting, SelfServicePurchaseSetting, Service, ShellInfo, TenantRelationship, TenantSetting, UserOwnedAppSetting |
 | 2 | CompanySetting, CopilotPinPolicy, Domain, PayAsYouGoService, SecuritySetting |
 | 3 | EdgeSiteList, ReportSetting |
 | 4 | Microsoft365GroupSetting |
@@ -26,11 +26,10 @@ The [portal helper](../M365Internals/internal/functions/M365PortalTransport.ps1)
 
 Three getters mix transports. AgentSetting uses `Invoke-M365AdminRestMethod` for the UserRoles POST and MicrosoftEdgeSetting uses it for a device count GET. Both bypass the portal data cache. Group uses the helper for Labels and Permissions and a separate Groups POST described below.
 
-**The other 16 getters** have no direct `Get-M365AdminPortalData` call.
+**The other 14 getters** have no direct `Get-M365AdminPortalData` call.
 
 | Count | Getters | Contract and decision |
 | ---: | --- | --- |
-| 2 | HomeData, ShellInfo | Share the Homepage GET and platform metadata wrapper described below. |
 | 1 | DirectorySyncError | Read-only POST with an empty JSON object and a 15-minute cache. Force refreshes the whole provider response. Filter, Skip and First select local rows only, defaulting to 100 rows with a maximum of 1,000. Raw streams selected rows and RawJson preserves the array. |
 | 1 | EnhancedRestoreStatus | Graph batch POST with separate 15-minute summary and raw entries. Force clears both. A subresponse status of 400 or higher suppresses both writes. |
 | 1 | IntuneDevice | Cache validated JSON text for 15 minutes. Force skips the lookup without evicting the old entry first. Reparse with NoEnumerate and string dates, require an array and project one summary per device. |
@@ -142,7 +141,7 @@ Pass IDs and filter values unencoded. Each getter encodes them once and appends 
 
 ## Platform metadata and historical measurements
 
-HomeData and ShellInfo had the same cache lookup, expiry check, Force clear, Homepage headers (including `x-adminapp-request` set to `/homepage`), request, cache write, conversion and error handling. Get-M365AdminPlatformMetadataResult now owns that sequence. The two public functions retain their parameters and begin blocks. Across the pair including the helper, request sites fell from 2 to 1, cache write sites from 2 to 1 and conversion sites from 4 to 2. Keeping separate hit and miss conversions preserves the original catch boundary. The broader portal helper would change error wrapping, null handling and request construction.
+`Get-M365AdminHomeData` and `Get-M365AdminShellInfo` call `Get-M365AdminPortalData -PreserveJsonArray` directly with Homepage headers, including `x-adminapp-request: /homepage`. The shared transport handles requests and caching, preserves the top-level array, and uses the original endpoint-specific failure messages. The dedicated `Get-M365AdminPlatformMetadataResult` helper was removed.
 
 | Getter | Cache key | TTL in minutes | Endpoint |
 | --- | --- | ---: | --- |
@@ -151,7 +150,7 @@ HomeData and ShellInfo had the same cache lookup, expiry check, Force clear, Hom
 
 On cache hits and fresh reads, HomeData and ShellInfo return one `M365Admin.HomeData` or `M365Admin.ShellInfo` wrapper by default. Each includes `ItemName`, `Category`, `Endpoint` and the original payload in `RawData`. For array payloads, the wrapper also exposes `Items`. The `-Raw` view emits each element separately and `-RawJson` serializes the entire array.
 
-The original Pester 6.2.0 comparison ran the same eight cases before and after extraction. All eight passed in each run. The fixture emits one intact array at the mocked Invoke-M365PortalRequest boundary and simulates cache entries. Each row below applies independently to both getters. Request counts are incremental for cold default, cached Raw, cached RawJson and forced RawJson in order.
+The original Pester 6.2.0 comparison ran the same eight cases before and after the dedicated helper was extracted. All eight passed in each run. The fixture emitted one intact array at the mocked `Invoke-M365PortalRequest` boundary and simulated cache entries. Each row below applies independently to both getters. Request counts are incremental for cold default, cached Raw, cached RawJson and forced RawJson in order.
 
 | Input rows | Default wrappers before → after | Raw rows before → after | JSON array length before → after | Requests before | Requests after |
 | ---: | --- | --- | --- | --- | --- |
@@ -159,9 +158,9 @@ The original Pester 6.2.0 comparison ran the same eight cases before and after e
 | 1 | 1 → 1 | 1 → 1 | 1 → 1 | 1, 0, 0, 1 | 1, 0, 0, 1 |
 | 3 | 1 → 1 | 3 → 3 | 3 → 3 | 1, 0, 0, 1 | 1, 0, 0, 1 |
 
-Across six successful sequences, 24 getter calls made 12 mocked requests in each run. Two additional expired-cache cases check endpoint-specific failures and zero writes. The benefit is one implementation to maintain. These measurements cover getter behavior with synthetic payloads and exclude transport parsing, retries and live service behavior.
+Across six successful sequences, 24 getter calls made 12 mocked requests in each run. Two additional expired-cache cases checked endpoint-specific failures and zero writes. These historical measurements covered getter behavior with synthetic payloads and excluded transport parsing, retries and live service behavior.
 
-To check the current implementation against the same fixtures, run offline from the repository root in a fresh PowerShell process.
+The current suite mocks `Invoke-WebRequest` with JSON responses to verify array preservation through parsing, caching, and output formatting. Run it offline from the repository root in a fresh PowerShell process.
 
 ```powershell
 Import-Module Pester -RequiredVersion 6.2.0

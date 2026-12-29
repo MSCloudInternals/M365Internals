@@ -10,8 +10,8 @@ const troubleshootingUrl = 'https://admin.cloud.microsoft/admin/api/Domains/Chec
 const literalUrl = 'https://admin.cloud.microsoft/admin/api/QueryOrderFixture';
 const fallback = 'Invoke-M365AdminRestMethod';
 
-test('shared panel scripts and data have byte parity', () => {
-    for (const file of ['panel.js', 'CmdletApiMapping.json', 'TrackedRequestPrefixes.json']) {
+test('shared extension assets and data have byte parity', () => {
+    for (const file of ['panel.js', 'panel.css', 'devtools.js', 'CmdletApiMapping.json', 'TrackedRequestPrefixes.json']) {
         const read = packageName => fs.readFileSync(path.join(__dirname, '../..', packageName, file));
         assert.ok(read('M365Ray').equals(read('M365Ray Firefox')), file);
     }

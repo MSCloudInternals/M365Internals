@@ -50,18 +50,17 @@
         [switch]$RawJson
     )
 
-    begin {
-        Update-M365PortalConnectionSettings
-    }
-
     process {
-        $metadata = @{
-            ItemName = 'ShellInfo'
-            Label    = 'shell info'
-            Endpoint = '/admin/api/coordinatedbootstrap/shellinfo'
-            CacheKey = 'ShellInfo'
-            Minutes  = 15
+        $endpoint = '/admin/api/coordinatedbootstrap/shellinfo'
+        $request = @{
+            Path          = $endpoint
+            Headers       = Get-M365PortalContextHeaders -Context Homepage
+            CacheKey      = 'ShellInfo'
+            CacheMinutes  = 15
+            FailurePrefix = 'Failed to retrieve M365 admin shell info:'
         }
-        Get-M365AdminPlatformMetadataResult @metadata -Force:$Force -Raw:$Raw -RawJson:$RawJson
+        $payload = Get-M365AdminPortalData @request -Force:$Force -PreserveJsonArray
+        $result = ConvertTo-M365AdminResult -InputObject $payload -TypeName 'M365Admin.ShellInfo' -Category 'Platform metadata' -ItemName 'ShellInfo' -Endpoint $endpoint
+        Resolve-M365AdminOutput -DefaultValue $result -RawValue $payload -Raw:$Raw -RawJson:$RawJson
     }
 }

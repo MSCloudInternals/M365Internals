@@ -45,18 +45,17 @@
         [switch]$RawJson
     )
 
-    begin {
-        Update-M365PortalConnectionSettings
-    }
-
     process {
-        $metadata = @{
-            ItemName = 'HomeData'
-            Label    = 'home data'
-            Endpoint = '/adminportal/home/ClassicModernAdminDataStream?ref=/homepage'
-            CacheKey = 'M365AdminHomeData'
-            Minutes  = 5
+        $endpoint = '/adminportal/home/ClassicModernAdminDataStream?ref=/homepage'
+        $request = @{
+            Path          = $endpoint
+            Headers       = Get-M365PortalContextHeaders -Context Homepage
+            CacheKey      = 'M365AdminHomeData'
+            CacheMinutes  = 5
+            FailurePrefix = 'Failed to retrieve M365 admin home data:'
         }
-        Get-M365AdminPlatformMetadataResult @metadata -Force:$Force -Raw:$Raw -RawJson:$RawJson
+        $payload = Get-M365AdminPortalData @request -Force:$Force -PreserveJsonArray
+        $result = ConvertTo-M365AdminResult -InputObject $payload -TypeName 'M365Admin.HomeData' -Category 'Platform metadata' -ItemName 'HomeData' -Endpoint $endpoint
+        Resolve-M365AdminOutput -DefaultValue $result -RawValue $payload -Raw:$Raw -RawJson:$RawJson
     }
 }
