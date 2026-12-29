@@ -49,6 +49,16 @@ InModuleScope M365Internals {
             Should -Invoke Invoke-M365PortalRequest -Exactly -Times 2 -ParameterFilter { $Path -eq $Endpoint -and $Headers.fixture -eq 'homepage' }
         }
 
+        It 'does not cache missing metadata and fetches the next response' {
+            $script:metadataRows = $null
+            (& $command -Force -RawJson) | Should -BeNullOrEmpty
+            Should -Invoke Get-M365Cache -Exactly -Times 0
+            Should -Invoke Set-M365Cache -Exactly -Times 0
+            $script:metadataRows = [pscustomobject]@{ Id = 7 }
+            (& $command -Raw).Id | Should -Be 7
+            Should -Invoke Invoke-M365PortalRequest -Exactly -Times 2
+        }
+
         It 'refreshes expired data and retains the endpoint-specific failure' {
             $script:metadataEntry = @{ Value = 'old'; NotValidAfter = (Get-Date).AddMinutes(-1) }
             Mock Invoke-M365PortalRequest { throw 'fixture' }

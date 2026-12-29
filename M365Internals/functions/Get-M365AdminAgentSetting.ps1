@@ -58,6 +58,19 @@
             Get-M365AdminPortalData -Path '/fd/addins/api/v2/settings?keys=MetaOSCopilotExtensibilitySettings,AreFirstPartyAppsAllowed,AreThirdPartyAppsAllowed,AreLOBAppsAllowed,AdminRoles,AllowOrgWideSharing' -CacheKey 'M365AdminAgentSetting:Settings' -Force:$Force
         }
 
+        function Get-GroupedAgentSettingsData {
+            if ($sharedSettings.ContainsKey('Payload')) {
+                return Copy-M365CacheValue -Value $sharedSettings.Payload
+            }
+
+            $payload = Get-AgentSettingsData
+            if ($null -ne $payload) {
+                $sharedSettings.Payload = $payload
+            }
+
+            return $payload
+        }
+
         function Get-AgentSettingResult {
             param (
                 [Parameter(Mandatory)]
@@ -102,19 +115,68 @@
             return Add-M365TypeName -InputObject $result -TypeName 'M365Admin.AgentSetting.Raw'
         }
 
+        function ConvertTo-AgentSettingView {
+            param ([string]$ViewName, [object]$Settings)
+
+            switch ($ViewName) {
+                'AllowedAgentTypes' {
+                    $result = [pscustomobject]@{
+                        AllowMicrosoftBuiltAgents = $settings.settings.areFirstPartyAppsAllowed
+                        AllowExternalPublisherAgents = $settings.settings.areThirdPartyAppsAllowed
+                        AllowOrgBuiltAgents = $settings.settings.areLOBAppsAllowed
+                        RequiredAdminRoles = @($settings.settings.adminRoles ?? @())
+                        Extensibility = $settings.settings.metaOSCopilotExtensibilitySettings
+                        RawSettings = $settings
+                    }
+
+                    return Add-M365TypeName -InputObject $result -TypeName 'M365Admin.AgentSetting.AllowedAgentTypes'
+                }
+                'Sharing' {
+                    $result = [pscustomobject]@{
+                        IsSettingApplicable = $settings.settings.allowOrgWideSharing.isSettingApplicable
+                        AssignmentCategory = $settings.settings.allowOrgWideSharing.userAssignmentCategory
+                        Members = @($settings.settings.allowOrgWideSharing.members ?? @())
+                        RawSettings = $settings
+                    }
+
+                    return Add-M365TypeName -InputObject $result -TypeName 'M365Admin.AgentSetting.Sharing'
+                }
+                'UserAccess' {
+                    $result = [pscustomobject]@{
+                        IsApplicable = $settings.settings.metaOSCopilotExtensibilitySettings.isCopilotExtensibilityApplicable
+                        AssignmentCategory = $settings.settings.metaOSCopilotExtensibilitySettings.userAssignmentCategory
+                        Members = @($settings.settings.metaOSCopilotExtensibilitySettings.members ?? @())
+                        RawSettings = $settings
+                    }
+
+                    return Add-M365TypeName -InputObject $result -TypeName 'M365Admin.AgentSetting.UserAccess'
+                }
+            }
+        }
+
         switch ($Name) {
             'All' {
+                $generation = $script:m365PortalConnectionGeneration
                 if ($Raw -or $RawJson) {
-                    return Resolve-M365AdminOutput -RawValue (Get-AllRawPayload) -Raw:$Raw -RawJson:$RawJson
+                    $result = Get-AllRawPayload
+                }
+                else {
+                    $sharedSettings = @{}
+                    $result = [pscustomobject]@{
+                        AllowedAgentTypes = ConvertTo-AgentSettingView -ViewName AllowedAgentTypes -Settings (Get-GroupedAgentSettingsData)
+                        Sharing           = ConvertTo-AgentSettingView -ViewName Sharing -Settings (Get-GroupedAgentSettingsData)
+                        Templates         = Get-TemplatesPayload
+                        UserAccess        = ConvertTo-AgentSettingView -ViewName UserAccess -Settings (Get-GroupedAgentSettingsData)
+                    }
                 }
 
-                $result = [pscustomobject]@{
-                    AllowedAgentTypes = Get-M365AdminAgentSetting -Name AllowedAgentTypes -Force:$Force
-                    Sharing = Get-M365AdminAgentSetting -Name Sharing -Force:$Force
-                    Templates = Get-M365AdminAgentSetting -Name Templates -Force:$Force
-                    UserAccess = Get-M365AdminAgentSetting -Name UserAccess -Force:$Force
+                if ($generation -ne $script:m365PortalConnectionGeneration) {
+                    throw 'The portal connection changed while reading the grouped agent data. Run the command again.'
                 }
 
+                if ($Raw -or $RawJson) {
+                    return Resolve-M365AdminOutput -RawValue $result -Raw:$Raw -RawJson:$RawJson
+                }
                 return Add-M365TypeName -InputObject $result -TypeName 'M365Admin.AgentSetting'
             }
             'EligibilityConfig' {
@@ -126,46 +188,15 @@
                 $result = Get-M365AdminPortalData -Path '/admin/api/agentmanagement/preferences' -CacheKey 'M365AdminAgentSetting:ManagementPreferences' -Headers $headers -Force:$Force
                 return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
             }
-            'AllowedAgentTypes' {
-                $settings = Get-AgentSettingsData
-                $result = [pscustomobject]@{
-                    AllowMicrosoftBuiltAgents = $settings.settings.areFirstPartyAppsAllowed
-                    AllowExternalPublisherAgents = $settings.settings.areThirdPartyAppsAllowed
-                    AllowOrgBuiltAgents = $settings.settings.areLOBAppsAllowed
-                    RequiredAdminRoles = @($settings.settings.adminRoles ?? @())
-                    Extensibility = $settings.settings.metaOSCopilotExtensibilitySettings
-                    RawSettings = $settings
-                }
-
-                $result = Add-M365TypeName -InputObject $result -TypeName 'M365Admin.AgentSetting.AllowedAgentTypes'
-                return Resolve-M365AdminOutput -DefaultValue $result -RawValue $settings -Raw:$Raw -RawJson:$RawJson
-            }
-            'Sharing' {
-                $settings = Get-AgentSettingsData
-                $result = [pscustomobject]@{
-                    IsSettingApplicable = $settings.settings.allowOrgWideSharing.isSettingApplicable
-                    AssignmentCategory = $settings.settings.allowOrgWideSharing.userAssignmentCategory
-                    Members = @($settings.settings.allowOrgWideSharing.members ?? @())
-                    RawSettings = $settings
-                }
-
-                $result = Add-M365TypeName -InputObject $result -TypeName 'M365Admin.AgentSetting.Sharing'
-                return Resolve-M365AdminOutput -DefaultValue $result -RawValue $settings -Raw:$Raw -RawJson:$RawJson
-            }
             'Templates' {
                 return Resolve-M365AdminOutput -DefaultValue (Get-TemplatesPayload) -Raw:$Raw -RawJson:$RawJson
             }
-            'UserAccess' {
+            { $_ -in 'AllowedAgentTypes', 'Sharing', 'UserAccess' } {
                 $settings = Get-AgentSettingsData
-                $result = [pscustomobject]@{
-                    IsApplicable = $settings.settings.metaOSCopilotExtensibilitySettings.isCopilotExtensibilityApplicable
-                    AssignmentCategory = $settings.settings.metaOSCopilotExtensibilitySettings.userAssignmentCategory
-                    Members = @($settings.settings.metaOSCopilotExtensibilitySettings.members ?? @())
-                    RawSettings = $settings
+                if ($Raw -or $RawJson) {
+                    return Resolve-M365AdminOutput -RawValue $settings -Raw:$Raw -RawJson:$RawJson
                 }
-
-                $result = Add-M365TypeName -InputObject $result -TypeName 'M365Admin.AgentSetting.UserAccess'
-                return Resolve-M365AdminOutput -DefaultValue $result -RawValue $settings -Raw:$Raw -RawJson:$RawJson
+                return ConvertTo-AgentSettingView -ViewName $Name -Settings $settings
             }
         }
     }

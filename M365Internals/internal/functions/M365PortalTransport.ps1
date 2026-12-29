@@ -375,19 +375,21 @@ function Get-M365AdminPortalData {
     }
 
     process {
-        $currentCacheValue = Get-M365Cache -CacheKey $CacheKey -ErrorAction SilentlyContinue
-        if (-not $script:m365SettingsReadbackContext -and -not $Force -and $currentCacheValue -and $currentCacheValue.NotValidAfter -gt (Get-Date)) {
-            Write-Verbose 'Using cached Microsoft 365 admin portal data.'
-            if ($PreserveJsonArray -and $currentCacheValue.Value -is [array]) {
-                $PSCmdlet.WriteObject($currentCacheValue.Value, $false)
-                return
-            }
-
-            return $currentCacheValue.Value
-        }
-        elseif ($Force) {
+        if ($Force) {
             Write-Verbose 'Force parameter specified, bypassing cache'
             Clear-M365Cache -CacheKey $CacheKey
+        }
+        elseif (-not $script:m365SettingsReadbackContext) {
+            $currentCacheValue = Get-M365Cache -CacheKey $CacheKey -ErrorAction SilentlyContinue
+            if ($currentCacheValue -and $currentCacheValue.NotValidAfter -gt (Get-Date)) {
+                Write-Verbose 'Using cached Microsoft 365 admin portal data.'
+                if ($PreserveJsonArray -and $currentCacheValue.Value -is [array]) {
+                    $PSCmdlet.WriteObject($currentCacheValue.Value, $false)
+                    return
+                }
+
+                return $currentCacheValue.Value
+            }
         }
 
         $uri = if ($Path -match '^https://') {
@@ -589,7 +591,7 @@ function Invoke-M365AdminGraphRequest {
         }
         else {
             $invokeParams.ContentType = $ContentType
-            $invokeParams.Body = $Body | ConvertTo-Json -Depth 20 -Compress
+            $invokeParams.Body = ConvertTo-Json -InputObject $Body -Depth 100 -Compress -WarningAction Stop -ErrorAction Stop
         }
     }
 

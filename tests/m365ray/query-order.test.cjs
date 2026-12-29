@@ -10,6 +10,13 @@ const troubleshootingUrl = 'https://admin.cloud.microsoft/admin/api/Domains/Chec
 const literalUrl = 'https://admin.cloud.microsoft/admin/api/QueryOrderFixture';
 const fallback = 'Invoke-M365AdminRestMethod';
 
+test('shared panel scripts and data have byte parity', () => {
+    for (const file of ['panel.js', 'CmdletApiMapping.json', 'TrackedRequestPrefixes.json']) {
+        const read = packageName => fs.readFileSync(path.join(__dirname, '../..', packageName, file));
+        assert.ok(read('M365Ray').equals(read('M365Ray Firefox')), file);
+    }
+});
+
 async function loadPanel(packageName) {
     const directory = path.join(__dirname, '../..', packageName);
     const read = (name) => fs.readFileSync(path.join(directory, name), 'utf8').replace(/^\uFEFF/, '');
@@ -90,6 +97,8 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
             [productUrl.replace('{ProductId}', '000123'), billing + " -ProductId '000123'"],
             [productUrl.replace('{ProductId}', 'false') + '?allotmentSourceState=001',
                 billing + " -ProductId 'false' -AllotmentSourceState '001'"],
+            [productUrl.replace('{ProductId}', 'false') + '?AllotmentSOURCEState=001',
+                billing + " -ProductId 'false' -AllotmentSourceState '001'"],
             [productUrl.replace('{ProductId}', 'A%20B+C%26D%27s') +
                 '?allotmentSourceType=Paid%2Btrial&allotmentSourceState=false&allotmentSourceOwnerType=Org+%26+Team',
                 billing + " -ProductId 'A B+C&D''s' -AllotmentSourceOwnerType 'Org & Team'" +
@@ -134,6 +143,7 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
         reject(stream.replace('P90D', 'P30D'));
         reject(stream.replace('microsoft.graph', 'microsoftXgraph'));
         reject(stream + '?$filter=a&%24filter=b');
+        reject(stream + '?$filter=a&%24FILTER=b');
         reject(stream + '?allotmentSourceType=a');
         reject(productUrl.replace('{ProductId}', 'abc') + '?$filter=x');
     });
@@ -253,7 +263,9 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
         const panel = await loadPanel(packageName);
         for (const [label, query] of [
             ['template order', 'domainName=demo%2Bteam+lab.example&canRefreshCache=false'],
-            ['reverse order', 'canRefreshCache=false&domainName=demo%2Bteam+lab.example']
+            ['reverse order', 'canRefreshCache=false&domainName=demo%2Bteam+lab.example'],
+            ['mixed case in template order', 'DomainName=demo%2Bteam+lab.example&CANREFRESHCACHE=false'],
+            ['mixed case in reverse order', 'CanRefreshCache=false&DOMAINNAME=demo%2Bteam+lab.example']
         ]) {
             await t.test(label, () => {
                 const data = { url: troubleshootingUrl + '?' + query, method: 'GET' };
@@ -275,12 +287,45 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
             ['invalid encoding', 'domainName=%FF&canRefreshCache=false'],
             ['empty placeholder', 'canRefreshCache=false&domainName='],
             ['repeated key replacing required key', 'domainName=demo.example&domainName=other.example'],
+            ['case variant replacing required key', 'domainName=demo.example&DomainName=other.example'],
             ['repeated key alongside required keys', 'domainName=demo.example&canRefreshCache=false&domainName=other.example'],
             ['extra key', 'canRefreshCache=false&domainName=demo.example&extra=1']
         ]) {
             await t.test(label, () => {
                 const data = { url: troubleshootingUrl + '?' + query, method: 'GET' };
                 assert.equal(panel.findCmdletMatch(data).cmdlet, fallback);
+            });
+        }
+    });
+
+    test(packageName + ' exports mixed-case DNS health bindings with false and zero', async () => {
+        const panel = await loadPanel(packageName);
+        const url = troubleshootingUrl.replace('CheckIsTroubleshootingAllowed', 'CheckDnsHealth')
+            + '?DNSHEALTHCHECKSCENARIO=0&CanRefreshCache=false&OVERRIDESKIP=false&DomainName=demo.example';
+        panel.processRequest({ request: { url, method: 'GET' } });
+        const captured = vm.runInContext('capturedRequests.at(-1)', panel);
+        assert.equal(panel.generatePowerShellCode(captured).split('\n')[1],
+            "Get-M365AdminDomain -DnsHealth -DomainName 'demo.example' -OverrideSkip $false"
+            + " -CanRefreshCache $false -DnsHealthCheckScenario 0");
+    });
+
+    test(packageName + ' falls back when a matching template has no unique required query binding', async (t) => {
+        const panel = await loadPanel(packageName);
+        panel.fixtureMappings = [
+            { ApiUri: literalUrl + '?mode=fixed&MODE={Value}', Cmdlet: 'Duplicate',
+                Parameters: { Value: 'query:mode' } },
+            { ApiUri: literalUrl + '?value={Value}', Cmdlet: 'Missing',
+                Parameters: { Value: 'query:missing' } }
+        ];
+        vm.runInContext('cmdletMapping = fixtureMappings', panel);
+
+        for (const query of ['mode=fixed&MODE=demo', 'value=demo']) {
+            await t.test(query, () => {
+                const data = { url: literalUrl + '?' + query, method: 'GET' };
+                const mapping = panel.findCmdletMatch(data);
+                assert.equal(mapping.cmdlet, fallback);
+                assert.ok(panel.generatePowerShellCode({ ...data, ...mapping }).endsWith(
+                    "-Path '/admin/api/QueryOrderFixture?" + query + "' -Method 'GET'"));
             });
         }
     });

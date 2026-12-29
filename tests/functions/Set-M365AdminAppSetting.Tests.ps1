@@ -200,7 +200,11 @@ Describe 'Settings write baseline transport' {
         }
         Mock -ModuleName M365Internals Invoke-WebRequest { $script:baselineResponse }
 
-        $expected = if ($ContentType -eq 'text/html') { '*admin HTML shell*' } else { '*current settings payload*' }
+        $expected = switch ($Label) {
+            'HTML' { '*admin HTML shell*' }
+            'invalid JSON' { '*Could not decode the declared JSON response*' }
+            default { '*current settings payload*' }
+        }
         { Set-M365AdminAppSetting -Name Bookings -Settings @{ Enabled = $true } -WhatIf -ErrorAction SilentlyContinue } |
             Should -Throw $expected
 

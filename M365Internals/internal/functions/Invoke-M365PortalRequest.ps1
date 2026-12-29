@@ -267,7 +267,7 @@
             }
             else {
                 $invokeParams.ContentType = 'application/json'
-                $invokeParams.Body = ConvertTo-Json -InputObject $Body -Depth 10
+                $invokeParams.Body = ConvertTo-Json -InputObject $Body -Depth 100 -WarningAction Stop -ErrorAction Stop
             }
         }
 
@@ -330,12 +330,15 @@
     }
 
     $responseContentType = $response.Headers['Content-Type']
-    if ($responseContentType -match 'json' -and -not [string]::IsNullOrWhiteSpace($response.Content)) {
+    if ($responseContentType -match '^\s*[^/;\s]+/(?:json|x-json|[^;\s]+\+json)\s*(?:;|$)') {
+        if ([string]::IsNullOrWhiteSpace($response.Content)) {
+            return
+        }
         try {
-            return $response.Content | ConvertFrom-Json -Depth 20 -NoEnumerate:$PreserveJsonArray -DateKind $DateKind
+            return ConvertFrom-Json -InputObject $response.Content -NoEnumerate:$PreserveJsonArray -DateKind $DateKind -ErrorAction Stop
         }
         catch {
-            return $response.Content
+            throw "Portal request failed ($Method). Could not decode the declared JSON response."
         }
     }
 

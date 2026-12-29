@@ -52,7 +52,7 @@ PR #133 replaced three direct portal sites with one private site in [Get-M365Adm
 
 ## Cache and request headers
 
-53 getters expose `-Force`. The [in-memory cache](../M365Internals/internal/functions/M365AdminCache.ps1) prefixes keys with the tenant ID when available, removes expired entries on lookup and copies values on storage and retrieval. The portal helper caches non-null results for 15 minutes. Force clears the selected key before requesting fresh data. Output switches normally reuse that key. Preserve the inputs that distinguish requests, including the Qnas body hash, DashboardLayout category and culture, and the case-sensitive MWSUsers entity name encoded as UTF-8 hex.
+53 getters expose `-Force`. The [in-memory cache](../M365Internals/internal/functions/M365AdminCache.ps1) prefixes keys with the tenant ID when available, removes expired entries on lookup and copies values on storage and retrieval. The portal helper caches non-null results for 15 minutes. Cache writes also prune expired entries at most once per minute. Force skips copying the old value and clears the selected key before requesting fresh data. Output switches normally reuse that key. Preserve the inputs that distinguish requests, including the Qnas body hash, DashboardLayout category and culture, and the case-sensitive MWSUsers entity name encoded as UTF-8 hex.
 
 [Invoke-M365PortalRequest](../M365Internals/internal/functions/Invoke-M365PortalRequest.ps1) copies the base headers and overlays request headers. A profile's HTTP `Cache-Control: no-cache` does not disable the module cache. Keep the context with the view, even when two views use the same transport.
 
@@ -120,7 +120,7 @@ Six getters expose eight ways to request a subsequent page. Each leaves progress
 | AgentTool Registry | Pass nextLink as ContinuationToken, escaped into the GET query with pageSize 500 | Cache by view and page. The request uses `x-adminapp-request` set to `/agents/tools/all/plugins`. |
 | AgentTool PendingRequests | Pass nextPageToken as ContinuationToken in the POST body with pageSize 500, initially null | Separate view key. The request uses `/agents/tools/requests`. |
 | Health MessageCenterMessages and ServiceHealthActiveCM | Set Top and Skip per view. Optional Filter values are URI-encoded once. | Append the SHA-256 hex digest of the full UTF-8 query path to the view key to distinguish filter case and offsets. |
-| Group Groups | Pass PageToken in the sorted POST body, initially null. The request uses `/orgsettings/payasyougo` as its page header. | Parse raw Content at depth 20, cache parsed data for 15 minutes and wrap the default result |
+| Group Groups | Pass PageToken in the sorted POST body, initially null. The request uses `/orgsettings/payasyougo` as its page header. | Parse raw Content with arrays and opaque PageToken text intact, cache non-null data for 15 minutes and wrap the default result |
 | ManagedApp | POST SkipToken alongside Top (default 100) in query options | Uncached provider response |
 | AppEnvironmentGroup | Supply @odata.nextLink as NextLink. The getter requires HTTPS on api.powerplatform.com port 443, the environmentGroups collection path and no user info or fragment. | Uncached provider response |
 | Get-M365PowerPlatformEnvironment | Select Top and Skip in the GET query | Uncached envelope retains opaque next-link metadata |

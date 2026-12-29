@@ -169,8 +169,19 @@ function Set-M365Cache {
         [string]$TenantId
     )
 
+    $now = Get-Date
     if (-not $script:m365CacheStore) {
         $script:m365CacheStore = @{}
+        $script:m365CacheNextPruneAt = $now.AddMinutes(1)
+    }
+    elseif ($null -eq $script:m365CacheNextPruneAt -or $now -ge $script:m365CacheNextPruneAt) {
+        # Caller-derived keys may never be read again. Limit expiry scans to once per minute.
+        foreach ($key in @($script:m365CacheStore.Keys)) {
+            if ($script:m365CacheStore[$key].NotValidAfter -le $now) {
+                $script:m365CacheStore.Remove($key)
+            }
+        }
+        $script:m365CacheNextPruneAt = $now.AddMinutes(1)
     }
 
     $resolvedTenantId = if ($TenantId) {
@@ -191,8 +202,8 @@ function Set-M365Cache {
         CacheKey      = $CacheKey
         TenantId      = $resolvedTenantId
         Value         = $Value
-        CachedAt      = Get-Date
-        NotValidAfter = (Get-Date).AddMinutes($TTLMinutes)
+        CachedAt      = $now
+        NotValidAfter = $now.AddMinutes($TTLMinutes)
     }
     $cacheEntry.PSObject.TypeNames.Insert(0, 'M365.CacheEntry')
 
