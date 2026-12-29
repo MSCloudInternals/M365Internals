@@ -22,6 +22,7 @@
                     }
                     'same tenant' { Set-FixtureConnection $tenantA }
                     'other tenant' { Set-FixtureConnection $tenantB }
+                    'other tenant with failed dispatch' { Set-FixtureConnection $tenantB }
                     'tenant only' { $script:m365PortalConnection.TenantId = $tenantB }
                 }
 
@@ -30,6 +31,7 @@
                 }
                 $script:m365PortalSession | Add-Member -NotePropertyName M365TokenRefreshSatisfiedUntilUtc -NotePropertyValue $refreshUntil -Force
                 $script:m365PortalConnection.TokenRefreshSatisfiedUntilUtc = $refreshUntil
+                if ($Transition -eq 'other tenant with failed dispatch') { throw 'Unauthorized private detail' }
             }
         }
 
@@ -38,6 +40,7 @@
             $tenantB = '22222222-2222-2222-2222-222222222222'
             $refreshUntil = [datetime]::UtcNow.AddHours(2)
             Set-FixtureConnection $tenantA
+            Mock Invoke-M365PortalPostLandingBootstrap {}
             Mock Invoke-WebRequest {
                 Invoke-FixtureChange
                 $content = if ($Uri -like '*/Intune/devices') { '[{"DisplayName":"prior"}]' } else { '{"Marker":"prior"}' }
@@ -63,9 +66,10 @@
             @{ View = 'Restore'; Keys = @('M365AdminEnhancedRestoreStatus', 'M365AdminEnhancedRestoreStatus:Raw'); Read = { Get-M365AdminEnhancedRestoreStatus -Raw -Force } }
             @{ View = 'Broker'; Keys = @('M365AdminAccessToken:GraphAT:main'); Read = { Get-M365AdminAccessToken -TokenType GraphAT -Scenario main -Force } }
         ) {
-            It 'discards the response after <Transition> without replay or changing replacement state' -ForEach @(
+            It 'stops after <Transition> without replay or changing replacement state' -ForEach @(
                 @{ Transition = 'same tenant' }
                 @{ Transition = 'other tenant' }
+                @{ Transition = 'other tenant with failed dispatch' }
                 @{ Transition = 'tenant only' }
                 @{ Transition = 'disconnect' }
             ) {
@@ -87,7 +91,9 @@
                     $script:m365PortalConnection.TokenRefreshSatisfiedUntilUtc | Should -Be $refreshUntil
                 }
                 $output.Count | Should -Be 0
+                $failure.FullyQualifiedErrorId | Should -BeExactly 'M365CacheReadConnectionChanged'
                 $failure.Exception.Message | Should -BeExactly 'The Microsoft 365 admin portal connection changed during the read. Verify the active connection or run Connect-M365Portal, then retry the command.'
+                Should -Invoke Invoke-M365PortalPostLandingBootstrap -Times 0 -Exactly
                 Should -Invoke Invoke-WebRequest -Times ([int]($View -in 'Portal', 'Groups', 'Intune')) -Exactly
                 Should -Invoke Invoke-RestMethod -Times ([int]($View -in 'Directory', 'Restore', 'Broker')) -Exactly
             }
@@ -106,6 +112,135 @@
                     $script:m365PortalSession.M365TokenMetadata.Source | Should -Be 'prior'
                     $script:m365PortalConnection.TokenMetadata.Source | Should -Be 'prior'
                 }
+            }
+        }
+
+        Context 'Public fallback and recovery paths' {
+            BeforeEach {
+                $Transition = 'other tenant'
+                $Keys = @('M365AdminSearchSetting:ConfigurationSettings', 'M365AdminBrandCenterSetting:Configuration')
+                $json = @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{"Marker":"prior"}' }
+                $shell = @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'text/html' }; Content = '<html>private detail</html>' }
+            }
+
+            It 'stops <View> at the changed connection without fallback or recovery' -ForEach @(
+                @{ View = 'Configurations success'; Read = { Get-M365AdminSearchSetting Configurations -Force } }
+                @{ View = 'Configurations error'; Read = { Get-M365AdminSearchSetting Configurations -Force }; Failure = 'Unauthorized' }
+                @{ View = 'Configurations HTML'; Read = { Get-M365AdminSearchSetting Configurations -Force }; Failure = 'HTML' }
+                @{ View = 'News'; Read = { Get-M365AdminSearchSetting News -Force } }
+                @{ View = 'First run'; Read = { Get-M365AdminSearchSetting FirstRunExperience -Force } }
+                @{ View = 'Qnas'; Read = { Get-M365AdminSearchSetting Qnas -Force }; Failure = 'Unauthorized' }
+                @{ View = 'Grouped Search'; Read = { Get-M365AdminSearchAndIntelligenceSetting -Force } }
+                @{ View = 'Named Search'; Read = { Get-M365AdminSearchAndIntelligenceSetting Configurations -Force } }
+                @{ View = 'Usage analytics'; Read = { Get-M365AdminSearchAndIntelligenceSetting Insights -Force } }
+                @{ View = 'BrandCenter token'; Read = { Get-M365AdminBrandCenterSetting -Force } }
+                @{ View = 'BrandCenter token error'; Read = { Get-M365AdminBrandCenterSetting -Force }; Failure = 'Unauthorized' }
+            ) {
+                Mock Invoke-WebRequest {
+                    Invoke-FixtureChange
+                    if ($Failure -eq 'Unauthorized') { throw 'Unauthorized private detail' }
+                    if ($Failure -eq 'HTML') { return $shell }
+                    $json
+                }
+                Mock Invoke-RestMethod {
+                    Invoke-FixtureChange
+                    if ($Failure) { throw 'private detail' }
+                    'prior'
+                }
+                { & $Read } | Should -Throw -ErrorId M365CacheReadConnectionChanged
+                $broker = $View -like 'BrandCenter*'
+                Should -Invoke Invoke-RestMethod -Exactly -Times ([int]$broker)
+                Should -Invoke Invoke-WebRequest -Exactly -Times ([int](-not $broker))
+                Should -Invoke Invoke-M365PortalPostLandingBootstrap -Exactly -Times 0
+                Should -Invoke Get-M365JwtTokenMetadata -Exactly -Times 0
+                foreach ($key in $Keys) {
+                    (Get-M365Cache -CacheKey $key).Value | Should -BeExactly 'replacement'
+                }
+            }
+
+            It 'propagates replacement during the inventory fallback itself' {
+                Mock Invoke-WebRequest -ParameterFilter { $Uri -like '*/configurations' } { throw 'HTTP 404' }
+                { Get-M365AdminSearchSetting Configurations -Force } | Should -Throw -ErrorId M365CacheReadConnectionChanged
+                Should -Invoke Invoke-WebRequest -Exactly -Times 2
+                (Get-M365Cache -CacheKey $Keys[0]).Value | Should -BeExactly 'replacement'
+            }
+
+            It 'stops after replacement on the one permitted retry' {
+                $state = @{ Attempts = 0 }
+                Mock Invoke-WebRequest {
+                    if (++$state.Attempts -eq 1) { return $shell }
+                    Invoke-FixtureChange
+                    throw 'Unauthorized private detail'
+                }
+                { Get-M365AdminSearchSetting Configurations -Force } | Should -Throw -ErrorId M365CacheReadConnectionChanged
+                Should -Invoke Invoke-WebRequest -Exactly -Times 2
+                Should -Invoke Invoke-M365PortalPostLandingBootstrap -Exactly -Times 1
+                (Get-M365Cache -CacheKey $Keys[0]).Value | Should -BeExactly 'replacement'
+            }
+
+            It 'stops on replacement at <Stage> during <Mode> recovery (step throws = <Throws>)' -ForEach @(
+                @{ Stage = 'internal refresh'; Mode = 'proactive'; Throws = $false; Updates = 2 }
+                @{ Stage = 'bootstrap'; Mode = 'proactive'; Throws = $true; Updates = 2 }
+                @{ Stage = 'bootstrap'; Mode = 'reactive'; Throws = $false; Updates = 2 }
+                @{ Stage = 'recovery refresh'; Mode = 'reactive'; Throws = $true; Updates = 3 }
+                @{ Stage = 'recovery refresh'; Mode = 'proactive'; Throws = $false; Updates = 3 }
+            ) {
+                $state = @{ Updates = 0 }
+                $script:m365PortalConnection.TokenFreshUntilUtc = [datetime]::UtcNow.AddMinutes(1)
+                Mock Test-M365PortalConnectionNeedsRefresh { $Mode -eq 'proactive' }
+                Mock Invoke-WebRequest { throw 'Unauthorized private detail' }
+                Mock Invoke-M365PortalPostLandingBootstrap {
+                    if ($Stage -eq 'bootstrap') {
+                        Invoke-FixtureChange
+                        if ($Throws) { throw 'private detail' }
+                    }
+                }
+                Mock Update-M365PortalConnectionSettings {
+                    $state.Updates++
+                    if ($Stage -ne 'bootstrap' -and $state.Updates -eq $Updates) {
+                        Invoke-FixtureChange
+                        if ($Throws) { throw 'private detail' }
+                    }
+                }
+                { Get-M365AdminSearchSetting Configurations -Force } | Should -Throw -ErrorId M365CacheReadConnectionChanged
+                Should -Invoke Invoke-WebRequest -Exactly -Times ([int]($Mode -eq 'reactive'))
+                Should -Invoke Invoke-M365PortalPostLandingBootstrap -Exactly -Times ([int]($Stage -ne 'internal refresh'))
+                Should -Invoke Update-M365PortalConnectionSettings -Exactly -Times $Updates
+                $script:m365PortalConnection.TokenRefreshSatisfiedUntilUtc | Should -Be $refreshUntil
+                (Get-M365Cache -CacheKey $Keys[0]).Value | Should -BeExactly 'replacement'
+            }
+
+            It 'still recovers once from <_> on an unchanged connection' -ForEach 'Unauthorized', 'HTML' {
+                $firstResponse = $_
+                $state = @{ Attempts = 0 }
+                Mock Invoke-WebRequest {
+                    if (++$state.Attempts -eq 1) {
+                        if ($firstResponse -eq 'Unauthorized') { throw 'Unauthorized private detail' }
+                        return $shell
+                    }
+                    $json
+                }
+                (Get-M365AdminSearchSetting Configurations -Force).Marker | Should -Be 'prior'
+                Should -Invoke Invoke-WebRequest -Exactly -Times 2
+                Should -Invoke Invoke-M365PortalPostLandingBootstrap -Exactly -Times 1
+                (Get-M365Cache -CacheKey 'M365AdminSearchSetting:Configurations').Value.Marker | Should -Be 'prior'
+            }
+
+            It 'still falls back to the Search inventory on an unchanged connection' {
+                Mock Invoke-WebRequest {
+                    if ($Uri -like '*/configurations') { throw 'HTTP 404' }
+                    $json.Content = '{"Settings":[{"SettingName":"fixture"}]}'
+                    $json
+                }
+                (Get-M365AdminSearchSetting Configurations -Force).Status | Should -Be 'Fallback'
+                Should -Invoke Invoke-WebRequest -Exactly -Times 2
+            }
+
+            It 'still uses cookie-only BrandCenter headers after an ordinary broker error' {
+                Mock Invoke-RestMethod { throw 'private detail' }
+                Mock Invoke-WebRequest { $json }
+                (Get-M365AdminBrandCenterSetting Configuration -Force -Raw).Marker | Should -Be 'prior'
+                Should -Invoke Invoke-WebRequest -Exactly -Times 1 -ParameterFilter { -not $Headers.ContainsKey('Authorization') }
             }
         }
 

@@ -90,6 +90,7 @@
             $result = Invoke-M365AdminGraphRequest -Path '/beta/$batch' -Method Post -AdminAppRequest '/Settings/enhancedRestore' -Body $batchBody
         }
         catch {
+            Assert-M365CacheReadConnection -Context $readContext
             throw "Failed to retrieve M365 admin enhanced restore status: $(Get-M365SafeFailureDetail -ErrorRecord $_)"
         }
 

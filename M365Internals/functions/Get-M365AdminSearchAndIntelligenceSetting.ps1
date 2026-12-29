@@ -120,6 +120,7 @@
                 }
             }
             catch {
+                if ($_.FullyQualifiedErrorId -eq 'M365CacheReadConnectionChanged') { throw }
                 if ($flat -or ($Name -ne 'All' -and $section -ne 'Configurations')) { throw }
 
                 $value = New-M365AdminUnavailableResult -Name $section -Description 'The Search & intelligence section did not return a usable payload.' -Reason 'TenantSpecific' -ErrorMessage $_.Exception.Message

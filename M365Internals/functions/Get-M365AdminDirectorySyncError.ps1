@@ -93,8 +93,12 @@
         else {
             if ($Force) { Clear-M365Cache -CacheKey $cacheKey }
             $readContext = Get-M365CacheReadContext
-            $rawResult = Invoke-M365AdminRestMethod -Path '/admin/api/dirsyncerrors/listdirsyncerrors' -Method Post -Body @{}
-            Assert-M365CacheReadConnection -Context $readContext
+            try {
+                $rawResult = Invoke-M365AdminRestMethod -Path '/admin/api/dirsyncerrors/listdirsyncerrors' -Method Post -Body @{}
+            }
+            finally {
+                Assert-M365CacheReadConnection -Context $readContext
+            }
             Set-M365Cache -CacheKey $cacheKey -Value $rawResult -TTLMinutes 15 | Out-Null
         }
 

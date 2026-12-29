@@ -86,6 +86,7 @@
                 $rawResult = Get-M365AdminPortalData -Path $Path -CacheKey "M365AdminService:$ResultName" -Force:$Force
             }
             catch {
+                if ($_.FullyQualifiedErrorId -eq 'M365CacheReadConnectionChanged') { throw }
                 $rawResult = New-M365AdminUnavailableResult -Name $ResultName -Description 'This service configuration endpoint currently does not return a usable payload in the current tenant.' -Reason 'TenantSpecific' -ErrorMessage $_.Exception.Message
             }
 

@@ -453,12 +453,16 @@ function Get-M365AdminPortalData {
             'https://admin.cloud.microsoft/{0}' -f $Path
         }
 
-        $readContext = Get-M365CacheReadContext
+        $readContext = if (-not $script:m365SettingsReadbackContext) { Get-M365CacheReadContext }
         try {
             $requestParams = @{
                 Uri     = $uri
                 Method  = $Method
                 Headers = $Headers
+            }
+
+            if ($readContext) {
+                $requestParams.CacheReadContext = $readContext
             }
 
             if ($PreserveJsonArray) {
@@ -476,6 +480,7 @@ function Get-M365AdminPortalData {
             $result = Invoke-M365PortalRequest @requestParams
         }
         catch {
+            if ($readContext) { Assert-M365CacheReadConnection -Context $readContext }
             throw "$FailurePrefix $(Get-M365SafeFailureDetail -ErrorRecord $_)"
         }
 

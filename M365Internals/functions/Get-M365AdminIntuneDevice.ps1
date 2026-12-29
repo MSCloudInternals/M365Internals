@@ -58,7 +58,7 @@
         }
         else {
             $readContext = Get-M365CacheReadContext
-            $response = Invoke-M365PortalRequest -Path '/admin/api/Intune/devices' -Method Get -RawResponse
+            $response = Invoke-M365PortalRequest -CacheReadContext $readContext -Path '/admin/api/Intune/devices' -Method Get -RawResponse
             $response.Content
         }
 

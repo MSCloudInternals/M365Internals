@@ -86,9 +86,11 @@
         $rawToken = Invoke-RestMethod -Debug:$false -Verbose:$false -Uri $uri -Method Get -ContentType 'application/json' -WebSession $script:m365PortalSession -Headers $resolvedHeaders -ErrorAction Stop
     }
     catch {
+        Assert-M365CacheReadConnection -Context $readContext
         throw "Failed to retrieve M365 admin access token '$TokenType': $(Get-M365SafeFailureDetail -ErrorRecord $_)"
     }
 
+    Assert-M365CacheReadConnection -Context $readContext
     $token = [string]$rawToken
     if ([string]::IsNullOrWhiteSpace($token)) {
         throw "The M365 admin access token endpoint returned an empty token for '$TokenType'."

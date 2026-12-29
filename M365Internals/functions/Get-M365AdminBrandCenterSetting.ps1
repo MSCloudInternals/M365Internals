@@ -57,6 +57,7 @@
                 }
             }
             catch {
+                if ($_.FullyQualifiedErrorId -eq 'M365CacheReadConnectionChanged') { throw }
                 Write-Verbose "Unable to acquire a SharePoint bearer token for Brand center. Falling back to cookie-only headers. $(Get-M365SafeFailureDetail -ErrorRecord $_)"
             }
 

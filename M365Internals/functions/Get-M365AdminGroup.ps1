@@ -90,7 +90,7 @@
             }
 
             $readContext = Get-M365CacheReadContext
-            $result = Invoke-M365PortalRequest -Path '/admin/api/groups/GetGroups' -Method Post -Headers @{ 'x-adminapp-request' = '/orgsettings/payasyougo' } -Body @{
+            $result = Invoke-M365PortalRequest -CacheReadContext $readContext -Path '/admin/api/groups/GetGroups' -Method Post -Headers @{ 'x-adminapp-request' = '/orgsettings/payasyougo' } -Body @{
                 PageToken = if ($PSBoundParameters.ContainsKey('PageToken')) { $PageToken } else { $null }
                 GroupTypes = $null
                 SearchString = ''

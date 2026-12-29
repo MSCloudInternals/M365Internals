@@ -112,7 +112,12 @@ function Assert-M365CacheReadConnection {
 
     $current = Get-M365CacheReadContext
     if ($Context.Generation -ne $current.Generation -or $Context.TenantId -ne $current.TenantId) {
-        throw 'The Microsoft 365 admin portal connection changed during the read. Verify the active connection or run Connect-M365Portal, then retry the command.'
+        throw [System.Management.Automation.ErrorRecord]::new(
+            [System.InvalidOperationException]::new('The Microsoft 365 admin portal connection changed during the read. Verify the active connection or run Connect-M365Portal, then retry the command.'),
+            'M365CacheReadConnectionChanged',
+            [System.Management.Automation.ErrorCategory]::InvalidOperation,
+            $null
+        )
     }
 }
 

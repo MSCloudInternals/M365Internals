@@ -49,6 +49,9 @@
     .PARAMETER DateKind
         Use String for settings baselines to preserve the exact text of timestamp fields.
 
+    .PARAMETER CacheReadContext
+        Keeps dispatch and recovery on the connection captured by a cached read.
+
     .PARAMETER PreserveJsonArray
         Keeps a top-level JSON array intact, including empty and single-item arrays.
 
@@ -89,7 +92,9 @@
         [switch]$PreserveJsonArray,
 
         [ValidateSet('Default', 'String')]
-        [string]$DateKind = 'Default'
+        [string]$DateKind = 'Default',
+
+        [hashtable]$CacheReadContext
     )
 
     $resolvedSession = if ($WebSession) { $WebSession } else { $script:m365PortalSession }
@@ -153,6 +158,7 @@
             return $false
         }
 
+        if ($CacheReadContext) { Assert-M365CacheReadConnection -Context $CacheReadContext }
         $bootstrapReplaySucceeded = $false
         try {
             $null = Invoke-M365PortalPostLandingBootstrap -WebSession $resolvedSession -UserAgent $resolvedSession.UserAgent
@@ -160,6 +166,9 @@
         }
         catch {
             Write-Verbose "The portal self-heal bootstrap replay did not complete successfully. $(Get-M365SafeFailureDetail -ErrorRecord $_)"
+        }
+        finally {
+            if ($CacheReadContext) { Assert-M365CacheReadConnection -Context $CacheReadContext }
         }
 
         try {
@@ -169,6 +178,9 @@
         catch {
             Write-Verbose "Refreshing the stored portal connection after the self-heal attempt failed. $(Get-M365SafeFailureDetail -ErrorRecord $_)"
             return $false
+        }
+        finally {
+            if ($CacheReadContext) { Assert-M365CacheReadConnection -Context $CacheReadContext }
         }
     }
 
@@ -193,7 +205,12 @@
         }
     }
     elseif ($usingStoredSession -and -not $SkipConnectionRefresh) {
-        $null = Update-M365PortalConnectionSettings
+        try {
+            $null = Update-M365PortalConnectionSettings
+        }
+        finally {
+            if ($CacheReadContext) { Assert-M365CacheReadConnection -Context $CacheReadContext }
+        }
 
         if ($allowAutoHeal -and (Test-M365PortalConnectionNeedsRefresh -Connection $script:m365PortalConnection -Headers $script:m365PortalHeaders)) {
             $lastRefreshAttemptAt = if ($resolvedSession.PSObject.Properties['M365LastTokenRefreshAttemptAt']) {
@@ -266,6 +283,7 @@
                 if ($script:m365SettingsReadbackContext) {
                     Assert-M365AdminSettingsReadback -Context $script:m365SettingsReadbackContext -Uri $invokeParams.Uri -WebSession $invokeParams.WebSession -Headers $invokeParams.Headers
                 }
+                if ($CacheReadContext) { Assert-M365CacheReadConnection -Context $CacheReadContext }
                 $response = Invoke-WebRequest -Debug:$false -Verbose:$false @invokeParams
             }
             finally {
@@ -276,6 +294,7 @@
             }
         }
         catch {
+            if ($CacheReadContext) { Assert-M365CacheReadConnection -Context $CacheReadContext }
             if ($attempt -lt $maxAttempts -and (Test-IsRetryablePortalRequestError -ErrorRecord $_) -and (Invoke-PortalRequestSelfHeal)) {
                 Write-Verbose "The portal request returned an authentication-related failure. Retrying once after refreshing the portal session state."
                 continue
@@ -284,6 +303,7 @@
             throw "Portal request failed ($Method). $(Get-M365SafeFailureDetail -ErrorRecord $_)"
         }
 
+        if ($CacheReadContext) { Assert-M365CacheReadConnection -Context $CacheReadContext }
         $status = $response.PSObject.Properties['StatusCode']
         if ($status -and $status.Value -eq [System.Net.HttpStatusCode]::NoContent) {
             if ($RawResponse) {
