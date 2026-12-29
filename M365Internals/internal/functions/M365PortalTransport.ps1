@@ -28,6 +28,50 @@
     }
 }
 
+function Resolve-M365AdminPortalUri {
+    <#
+    .SYNOPSIS
+        Builds the admin request URL without re-escaping it.
+    .DESCRIPTION
+        Keeps an explicit URI intact or prefixes a path with the portal origin.
+        The caller handles any origin checks.
+    .PARAMETER Uri
+        Explicit request URI.
+    .PARAMETER Path
+        Portal path with an optional leading slash.
+    .EXAMPLE
+        Resolve-M365AdminPortalUri -Path '/admin/api/example'
+    #>
+    param([string]$Uri, [string]$Path)
+
+    if ($Uri) { return $Uri }
+    if (-not $Path.StartsWith('/')) { $Path = "/$Path" }
+    return "https://admin.cloud.microsoft$Path"
+}
+
+function Merge-M365PortalHeaderMap {
+    <#
+    .SYNOPSIS
+        Combines request headers in order.
+    .DESCRIPTION
+        Returns a fresh case-insensitive hashtable. Later maps override earlier ones.
+    .PARAMETER Maps
+        Header dictionaries in order of increasing precedence. Null maps are skipped.
+    .EXAMPLE
+        Merge-M365PortalHeaderMap -Maps $defaults, $overrides
+    #>
+    param([System.Collections.IDictionary[]]$Maps)
+
+    $merged = @{}
+    foreach ($map in $Maps) {
+        if ($null -eq $map) { continue }
+        foreach ($entry in $map.GetEnumerator()) {
+            $merged[$entry.Key] = $entry.Value
+        }
+    }
+    return $merged
+}
+
 function Get-M365DefaultUserAgent {
     <#
     .SYNOPSIS
@@ -131,84 +175,62 @@ function Get-M365PortalContextHeaders {
         'x-edge-shopping-flag' = '1'
     }
 
-    $contextProfiles = @{
-        Homepage = @{
-            'Cache-Control'      = 'no-cache'
-            Pragma               = 'no-cache'
-            Referer              = 'https://admin.cloud.microsoft/?'
-            'x-adminapp-request' = '/homepage'
-            'x-ms-mac-appid'     = '050829af-7f24-4897-8f81-732bf47719ad'
+    $hostDefaults = if ($Context -ne 'DataLocation') {
+        @{
+            'Cache-Control'       = 'no-cache'
+            Pragma                = 'no-cache'
+            Referer               = 'https://admin.cloud.microsoft/?'
+            'x-ms-mac-appid'      = '050829af-7f24-4897-8f81-732bf47719ad'
             'x-ms-mac-hostingapp' = 'M365AdminPortal'
             'x-ms-mac-target-app' = 'MAC'
             'x-ms-mac-version'    = 'host-mac_2026.4.2.8'
-        }
-        MicrosoftSearch = @{
-            'Cache-Control'      = 'no-cache'
-            Pragma               = 'no-cache'
-            Referer              = 'https://admin.cloud.microsoft/?'
-            'x-adminapp-request' = '/MicrosoftSearch'
-            'x-ms-mac-appid'     = '36051945-c7f8-4505-8a9b-23f8ba62271e'
-            'x-ms-mac-hostingapp' = 'M365AdminPortal'
-            'x-ms-mac-target-app' = 'MAC'
-            'x-ms-mac-version'    = 'host-mac_2026.4.2.8'
-        }
-        EnhancedRestore = @{
-            'Cache-Control'      = 'no-cache'
-            Pragma               = 'no-cache'
-            Referer              = 'https://admin.cloud.microsoft/?'
-            'x-adminapp-request' = '/Settings/enhancedRestore'
-            'x-ms-mac-appid'     = '08a68b73-8058-4c59-8bd5-7b6833e2af21'
-            'x-ms-mac-hostingapp' = 'M365AdminPortal'
-            'x-ms-mac-target-app' = 'MAC'
-            'x-ms-mac-version'    = 'host-mac_2026.4.2.8'
-        }
-        BrandCenter = @{
-            'Cache-Control'      = 'no-cache'
-            Pragma               = 'no-cache'
-            Referer              = 'https://admin.cloud.microsoft/'
-            'x-adminapp-request' = '/brandcenter'
-            'x-ms-mac-appid'     = '9f8918eb-b2b7-4b90-b5bd-86b38f6d4d23'
-            'x-ms-mac-hostingapp' = 'M365AdminPortal'
-            'x-ms-mac-target-app' = 'SPO'
-            'x-ms-mac-version'    = 'host-mac_2026.4.2.8'
-        }
-        OfficeOnline = @{
-            'Cache-Control'      = 'no-cache'
-            Pragma               = 'no-cache'
-            Referer              = 'https://admin.cloud.microsoft/?'
-            'x-adminapp-request' = '/Settings/Services/:/Settings/L1/OfficeOnline'
-            'x-ms-mac-appid'     = '3fda709f-4f6c-4ba7-8da3-b3d031a4d675'
-            'x-ms-mac-hostingapp' = 'M365AdminPortal'
-            'x-ms-mac-target-app' = 'MAC'
-            'x-ms-mac-version'    = 'host-mac_2026.4.2.8'
-        }
-        Viva = @{
-            'Cache-Control'      = 'no-cache'
-            Pragma               = 'no-cache'
-            Referer              = 'https://admin.cloud.microsoft/?'
-            'x-adminapp-request' = '/viva'
-            # Viva has not yet been recaptured with a distinct host profile, so keep the
-            # current homepage host metadata until a blade-specific capture is available.
-            'x-ms-mac-appid'     = '050829af-7f24-4897-8f81-732bf47719ad'
-            'x-ms-mac-hostingapp' = 'M365AdminPortal'
-            'x-ms-mac-target-app' = 'MAC'
-            'x-ms-mac-version'    = 'host-mac_2026.4.2.8'
-        }
-        DataLocation = @{
-            Referer              = 'https://admin.cloud.microsoft/'
-            'x-adminapp-request' = '/Settings/OrganizationProfile/:/Settings/L1/DataLocation'
         }
     }
 
-    foreach ($entry in @($contextProfiles[$Context].GetEnumerator())) {
-        $headers[$entry.Key] = $entry.Value
+    $contextHeaders = switch ($Context) {
+        Homepage { @{ 'x-adminapp-request' = '/homepage' } }
+        # Viva has not yet been recaptured with a distinct host profile, so keep the
+        # current homepage host metadata until a blade-specific capture is available.
+        Viva { @{ 'x-adminapp-request' = '/viva' } }
+        MicrosoftSearch {
+            @{
+                'x-adminapp-request' = '/MicrosoftSearch'
+                'x-ms-mac-appid'     = '36051945-c7f8-4505-8a9b-23f8ba62271e'
+            }
+        }
+        EnhancedRestore {
+            @{
+                'x-adminapp-request' = '/Settings/enhancedRestore'
+                'x-ms-mac-appid'     = '08a68b73-8058-4c59-8bd5-7b6833e2af21'
+            }
+        }
+        BrandCenter {
+            @{
+                Referer               = 'https://admin.cloud.microsoft/'
+                'x-adminapp-request'  = '/brandcenter'
+                'x-ms-mac-appid'      = '9f8918eb-b2b7-4b90-b5bd-86b38f6d4d23'
+                'x-ms-mac-target-app' = 'SPO'
+            }
+        }
+        OfficeOnline {
+            @{
+                'x-adminapp-request' = '/Settings/Services/:/Settings/L1/OfficeOnline'
+                'x-ms-mac-appid'     = '3fda709f-4f6c-4ba7-8da3-b3d031a4d675'
+            }
+        }
+        DataLocation {
+            @{
+                Referer              = 'https://admin.cloud.microsoft/'
+                'x-adminapp-request' = '/Settings/OrganizationProfile/:/Settings/L1/DataLocation'
+            }
+        }
     }
 
     if (-not [string]::IsNullOrWhiteSpace($AjaxSessionKey)) {
         $headers['AjaxSessionKey'] = $AjaxSessionKey
     }
 
-    return $headers
+    return Merge-M365PortalHeaderMap -Maps $headers, $hostDefaults, $contextHeaders
 }
 
 function Get-M365SafeFailureDetail {
@@ -553,35 +575,21 @@ function Invoke-M365AdminGraphRequest {
         'https://admin.cloud.microsoft/fd/msgraph/{0}' -f $Path
     }
 
-    $resolvedHeaders = @{}
-    foreach ($headerEntry in @($script:m365PortalHeaders.GetEnumerator())) {
-        $resolvedHeaders[$headerEntry.Key] = $headerEntry.Value
+    $graphHeaders = @{
+        'client-request-id'   = [guid]::NewGuid().Guid
+        'x-adminapp-request'  = $AdminAppRequest
+        'x-ms-mac-hostingapp' = 'M365AdminPortal'
+        'x-ms-mac-target-app' = 'Graph'
     }
-
-    foreach ($headerEntry in @($contextHeaders.GetEnumerator())) {
-        $resolvedHeaders[$headerEntry.Key] = $headerEntry.Value
-    }
-
-    $resolvedHeaders['Accept'] = 'application/json;odata=minimalmetadata, text/plain, */*'
-    $resolvedHeaders['client-request-id'] = [guid]::NewGuid().Guid
-    $resolvedHeaders['x-adminapp-request'] = $AdminAppRequest
-    $resolvedHeaders['x-ms-mac-hostingapp'] = 'M365AdminPortal'
-    $resolvedHeaders['x-ms-mac-target-app'] = 'Graph'
-
     if ($anchorTenantId) {
-        $resolvedHeaders['x-anchormailbox'] = 'TID:{0}' -f $anchorTenantId
+        $graphHeaders['x-anchormailbox'] = 'TID:{0}' -f $anchorTenantId
     }
 
     if ($IncludeAuthorizationHeader) {
-        $resolvedHeaders['Authorization'] = 'Bearer {0}' -f $graphToken.Token
+        $graphHeaders['Authorization'] = 'Bearer {0}' -f $graphToken.Token
     }
 
-    if ($Headers) {
-        foreach ($headerEntry in @($Headers.GetEnumerator())) {
-            $resolvedHeaders[$headerEntry.Key] = $headerEntry.Value
-        }
-    }
-
+    $resolvedHeaders = Merge-M365PortalHeaderMap -Maps $script:m365PortalHeaders, $contextHeaders, $graphHeaders, $Headers
     $invokeParams = @{
         Uri         = $requestUri
         Method      = $Method

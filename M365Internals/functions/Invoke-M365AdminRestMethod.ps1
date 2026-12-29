@@ -141,15 +141,7 @@
             }
         }
 
-        $requestUri = if ($PSCmdlet.ParameterSetName -eq 'Uri') {
-            $Uri
-        }
-        elseif ($Path.StartsWith('/')) {
-            'https://admin.cloud.microsoft{0}' -f $Path
-        }
-        else {
-            'https://admin.cloud.microsoft/{0}' -f $Path
-        }
+        $requestUri = Resolve-M365AdminPortalUri -Uri $Uri -Path $Path
         Assert-M365AdminPortalUri -Uri $requestUri
 
         $guardConnection = [bool]$ExpectedConnection
@@ -167,19 +159,15 @@
 
         if ([object]::ReferenceEquals($WebSession, $script:m365PortalSession)) {
             Update-M365PortalConnectionSettings
-            $resolvedHeaders = $script:m365PortalHeaders.Clone()
+            $baseHeaders = $script:m365PortalHeaders
         }
         else {
-            $resolvedHeaders = Set-M365PortalConnectionSettings -WebSession $WebSession -UserAgent $WebSession.UserAgent -RequestHeadersOnly
+            $baseHeaders = Set-M365PortalConnectionSettings -WebSession $WebSession -UserAgent $WebSession.UserAgent -RequestHeadersOnly
         }
     }
 
     process {
-        if ($Headers) {
-            foreach ($headerEntry in @($Headers.GetEnumerator())) {
-                $resolvedHeaders[$headerEntry.Key] = $headerEntry.Value
-            }
-        }
+        $resolvedHeaders = Merge-M365PortalHeaderMap -Maps $baseHeaders, $Headers
 
         $resolvedContentType = if ($PSBoundParameters.ContainsKey('ContentType')) {
             $ContentType

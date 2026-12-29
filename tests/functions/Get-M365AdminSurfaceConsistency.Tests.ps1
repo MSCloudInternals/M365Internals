@@ -443,35 +443,43 @@ Describe 'legacy output typing' {
 
 InModuleScope M365Internals {
     Describe 'portal context header helpers' {
-        It 'returns live-captured values for <Context>' -TestCases @(
+        It 'returns a fresh, exact wire header map for <Context>' -TestCases @(
             @{ Context = 'Homepage'; ExpectedAdminAppRequest = '/homepage'; ExpectedAppId = '050829af-7f24-4897-8f81-732bf47719ad'; ExpectedTargetApp = 'MAC' }
             @{ Context = 'MicrosoftSearch'; ExpectedAdminAppRequest = '/MicrosoftSearch'; ExpectedAppId = '36051945-c7f8-4505-8a9b-23f8ba62271e'; ExpectedTargetApp = 'MAC' }
             @{ Context = 'EnhancedRestore'; ExpectedAdminAppRequest = '/Settings/enhancedRestore'; ExpectedAppId = '08a68b73-8058-4c59-8bd5-7b6833e2af21'; ExpectedTargetApp = 'MAC' }
             @{ Context = 'BrandCenter'; ExpectedAdminAppRequest = '/brandcenter'; ExpectedAppId = '9f8918eb-b2b7-4b90-b5bd-86b38f6d4d23'; ExpectedTargetApp = 'SPO' }
             @{ Context = 'OfficeOnline'; ExpectedAdminAppRequest = '/Settings/Services/:/Settings/L1/OfficeOnline'; ExpectedAppId = '3fda709f-4f6c-4ba7-8da3-b3d031a4d675'; ExpectedTargetApp = 'MAC' }
             @{ Context = 'Viva'; ExpectedAdminAppRequest = '/viva'; ExpectedAppId = '050829af-7f24-4897-8f81-732bf47719ad'; ExpectedTargetApp = 'MAC' }
+            @{ Context = 'DataLocation'; ExpectedAdminAppRequest = '/Settings/OrganizationProfile/:/Settings/L1/DataLocation'; ExpectedAppId = $null; ExpectedTargetApp = $null }
         ) {
-            param (
-                $Context,
-                $ExpectedAdminAppRequest,
-                $ExpectedAppId,
-                $ExpectedTargetApp
-            )
+            $expected = @{
+                Accept = 'application/json;odata=minimalmetadata, text/plain, */*'
+                'x-edge-shopping-flag' = '1'
+                Referer = if ($Context -in 'BrandCenter', 'DataLocation') { 'https://admin.cloud.microsoft/' } else { 'https://admin.cloud.microsoft/?' }
+                'x-adminapp-request' = $ExpectedAdminAppRequest
+            }
+            if ($ExpectedAppId) {
+                $expected += @{
+                    'Cache-Control' = 'no-cache'
+                    Pragma = 'no-cache'
+                    'x-ms-mac-appid' = $ExpectedAppId
+                    'x-ms-mac-hostingapp' = 'M365AdminPortal'
+                    'x-ms-mac-target-app' = $ExpectedTargetApp
+                    'x-ms-mac-version' = 'host-mac_2026.4.2.8'
+                }
+            }
 
-            $headers = Get-M365PortalContextHeaders -Context $Context
-
-            $headers.'x-adminapp-request' | Should -Be $ExpectedAdminAppRequest
-            $headers.'x-ms-mac-appid' | Should -Be $ExpectedAppId
-            $headers.'x-ms-mac-target-app' | Should -Be $ExpectedTargetApp
-            $headers.'x-ms-mac-version' | Should -Be 'host-mac_2026.4.2.8'
-        }
-
-        It 'returns the live-captured DataLocation request context values' {
-            $headers = Get-M365PortalContextHeaders -Context DataLocation
-
-            $headers.Referer | Should -Be 'https://admin.cloud.microsoft/'
-            $headers.'x-adminapp-request' | Should -Be '/Settings/OrganizationProfile/:/Settings/L1/DataLocation'
-            $headers.ContainsKey('x-ms-mac-appid') | Should -BeFalse
+            $first = Get-M365PortalContextHeaders -Context $Context
+            $first.ContainsKey('AjaxSessionKey') | Should -BeFalse
+            $first['ACCEPT'] = 'changed'
+            foreach ($ajax in '', '  ', 'fixture') {
+                if ($ajax -eq 'fixture') { $expected.AjaxSessionKey = $ajax }
+                $headers = Get-M365PortalContextHeaders -Context $Context -AjaxSessionKey $ajax
+                ($headers.Keys | Sort-Object) | Should -BeExactly ($expected.Keys | Sort-Object)
+                foreach ($key in $expected.Keys) {
+                    $headers[$key] | Should -BeExactly $expected[$key] -Because $key
+                }
+            }
         }
 
         It 'maps <AdminAppRequest> to <ExpectedContext>' -TestCases @(

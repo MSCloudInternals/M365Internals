@@ -107,20 +107,8 @@
         [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification = 'Private helper returns a merged header map for the current request.')]
         param()
 
-        $currentHeaders = @{}
-        $baseHeaders = if ($null -ne $ValidationHeaders) { $ValidationHeaders } else { $script:m365PortalHeaders }
-        if ($baseHeaders) {
-            foreach ($headerEntry in @($baseHeaders.GetEnumerator())) {
-                $currentHeaders[$headerEntry.Key] = $headerEntry.Value
-            }
-        }
-        if ($Headers) {
-            foreach ($headerEntry in @($Headers.GetEnumerator())) {
-                $currentHeaders[$headerEntry.Key] = $headerEntry.Value
-            }
-        }
-
-        return $currentHeaders
+        $baseHeaders = $ValidationHeaders ?? $script:m365PortalHeaders
+        return Merge-M365PortalHeaderMap -Maps $baseHeaders, $Headers
     }
 
     function Get-PortalRequestStatusCode {
@@ -184,15 +172,7 @@
         }
     }
 
-    $requestUri = if ($PSCmdlet.ParameterSetName -eq 'Uri') {
-        $Uri
-    }
-    elseif ($Path.StartsWith('/')) {
-        'https://admin.cloud.microsoft{0}' -f $Path
-    }
-    else {
-        'https://admin.cloud.microsoft/{0}' -f $Path
-    }
+    $requestUri = Resolve-M365AdminPortalUri -Uri $Uri -Path $Path
 
     if ($script:m365SettingsReadbackContext) {
         if ($Method -ne 'Get') {

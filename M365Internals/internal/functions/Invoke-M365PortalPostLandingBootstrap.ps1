@@ -44,20 +44,6 @@
         }
     }
 
-    function Copy-HeaderMap {
-        param (
-            [Parameter(Mandatory)]
-            [hashtable]$Headers
-        )
-
-        $copiedHeaders = @{}
-        foreach ($entry in @($Headers.GetEnumerator())) {
-            $copiedHeaders[$entry.Key] = $entry.Value
-        }
-
-        return $copiedHeaders
-    }
-
     if ($UserAgent) {
         $WebSession.UserAgent = $UserAgent
     }
@@ -110,14 +96,14 @@
         }
 
         try {
-            $null = Invoke-WebRequest -Debug:$false -Verbose:$false -MaximumRedirection 20 -ErrorAction Stop -WebSession $WebSession -Method Get -Uri 'https://admin.cloud.microsoft/adminportal/home/ClassicModernAdminDataStream?ref=/homepage' -Headers (Copy-HeaderMap -Headers (Get-M365PortalContextHeaders -Context Homepage -AjaxSessionKey $ajaxSessionKey)) -UserAgent $UserAgent
+            $null = Invoke-WebRequest -Debug:$false -Verbose:$false -MaximumRedirection 20 -ErrorAction Stop -WebSession $WebSession -Method Get -Uri 'https://admin.cloud.microsoft/adminportal/home/ClassicModernAdminDataStream?ref=/homepage' -Headers (Get-M365PortalContextHeaders -Context Homepage -AjaxSessionKey $ajaxSessionKey) -UserAgent $UserAgent
         }
         catch {
             Write-Verbose "The optional ClassicModernAdminDataStream bootstrap request did not complete successfully: $(Get-M365SafeFailureDetail -ErrorRecord $_)"
         }
 
         try {
-            $null = Invoke-WebRequest -Debug:$false -Verbose:$false -MaximumRedirection 20 -ErrorAction Stop -WebSession $WebSession -Method Get -Uri 'https://admin.cloud.microsoft/admin/api/tenant/datalocationandcommitments' -Headers (Copy-HeaderMap -Headers (Get-M365PortalContextHeaders -Context DataLocation -AjaxSessionKey $ajaxSessionKey)) -UserAgent $UserAgent
+            $null = Invoke-WebRequest -Debug:$false -Verbose:$false -MaximumRedirection 20 -ErrorAction Stop -WebSession $WebSession -Method Get -Uri 'https://admin.cloud.microsoft/admin/api/tenant/datalocationandcommitments' -Headers (Get-M365PortalContextHeaders -Context DataLocation -AjaxSessionKey $ajaxSessionKey) -UserAgent $UserAgent
         }
         catch {
             Write-Verbose "The optional data-location bootstrap request did not complete successfully: $(Get-M365SafeFailureDetail -ErrorRecord $_)"
