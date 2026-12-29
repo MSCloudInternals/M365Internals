@@ -442,6 +442,31 @@ Connect-M365Portal -WebSession $session
 Connect-M365Portal -ResetWebSession
 ```
 
+### Choose the output you need
+
+After verifying the tenant, use a named view to limit the read. The default view includes context, `-Raw` returns the provider data for a pipeline, and `-RawJson` takes precedence if both switches are supplied.
+
+```powershell
+Get-M365AdminCompanySetting -Name Profile
+Get-M365AdminCompanySetting -Name Profile -Raw | Get-Member
+Get-M365AdminCompanySetting -Name Profile -RawJson
+```
+
+For Groups, pass the page token back unchanged. The service decides how many rows to return.
+
+```powershell
+$page = Get-M365AdminGroup -Name Groups -Raw
+if ($page.PageToken) {
+    $next = Get-M365AdminGroup -Name Groups -PageToken $page.PageToken -Raw
+}
+```
+
+Directory sync errors support local filtering. Use a string field and value present in your results. Filtering runs before paging and does not reduce the upstream request.
+
+```powershell
+Get-M365AdminDirectorySyncError -Filter @{ DisplayName = 'Example User' } -First 25
+```
+
 ### Examples
 
 ```powershell

@@ -2,7 +2,7 @@
 
 This file tracks the currently known limitations, tenant-specific quirks, and follow-up items discovered while building and validating the Microsoft 365 admin-center cmdlets.
 
-Last updated: 2026-03-30
+Last updated 2026-12-29. Dated endpoint observations describe the tenant and build tested at the time.
 
 ## Connection And Bootstrap
 
@@ -200,8 +200,7 @@ These behaved as informational or static pages in the current tenant rather than
 ## Testing And Validation Gaps
 
 - Live cmdlet validation with the software passkey has been stronger than saved-cookie validation.
-- Some full-suite terminal captures were incomplete during interactive runs, even when targeted cmdlet validation passed.
-- Follow-up: improve deterministic scripted validation output for larger test batches so full-run results are easier to persist and review.
+- For reproducible offline results, use the [maintainer validation runner](tests/readme.md). Its JSON and Markdown summaries survive terminal truncation. Live coverage still depends on tenant permissions and feature availability.
 
 ## Output Model And UX Polish
 

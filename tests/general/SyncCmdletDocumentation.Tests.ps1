@@ -71,4 +71,18 @@
 			$state.AfterHash | Should -Be $state.BeforeHash -Because "$($state.Target) changed during sync"
 		}
 	}
+
+	It "Repairs browser data byte drift even when JSON values are unchanged" {
+		$files = 'CmdletApiMapping.json', 'TrackedRequestPrefixes.json'
+		foreach ($file in $files) {
+			$copy = Join-Path $tempRoot "M365Ray Firefox/$file"
+			[IO.File]::AppendAllText($copy, [Environment]::NewLine)
+		}
+		& $syncScriptPath -RepositoryRoot $tempRoot
+		foreach ($file in $files) {
+			$source = Join-Path $tempRoot "M365Ray/$file"
+			$copy = Join-Path $tempRoot "M365Ray Firefox/$file"
+			(Get-FileHash $copy).Hash | Should -Be (Get-FileHash $source).Hash
+		}
+	}
 }
