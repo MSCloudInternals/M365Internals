@@ -80,7 +80,7 @@
                 }
             }
         }
-        Update-M365PortalConnectionSettings
+        $readContext = Initialize-M365CacheReadContext
     }
 
     process {
@@ -92,7 +92,6 @@
         }
         else {
             if ($Force) { Clear-M365Cache -CacheKey $cacheKey }
-            $readContext = Get-M365CacheReadContext
             try {
                 $rawResult = Invoke-M365AdminRestMethod -Path '/admin/api/dirsyncerrors/listdirsyncerrors' -Method Post -Body @{}
             }

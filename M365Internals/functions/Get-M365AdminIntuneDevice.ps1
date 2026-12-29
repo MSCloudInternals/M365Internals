@@ -49,7 +49,7 @@
     )
 
     process {
-        Update-M365PortalConnectionSettings
+        $readContext = Initialize-M365CacheReadContext
         $cacheKey = 'M365AdminIntuneDevice:List'
         $cached = if (-not $Force) { Get-M365Cache -CacheKey $cacheKey }
         $content = if ($cached) {
@@ -57,7 +57,6 @@
             $cached.Value
         }
         else {
-            $readContext = Get-M365CacheReadContext
             $response = Invoke-M365PortalRequest -CacheReadContext $readContext -Path '/admin/api/Intune/devices' -Method Get -RawResponse
             $response.Content
         }

@@ -43,7 +43,7 @@
         [switch]$Force
     )
 
-    Update-M365PortalConnectionSettings
+    $readContext = Initialize-M365CacheReadContext
 
     $cacheKey = if ([string]::IsNullOrWhiteSpace($Scenario)) {
         'M365AdminAccessToken:{0}' -f $TokenType
@@ -81,7 +81,6 @@
     }
     $resolvedHeaders = Merge-M365PortalHeaderMap -Maps $script:m365PortalHeaders, $contextHeaders, $brokerHeaders
 
-    $readContext = Get-M365CacheReadContext
     try {
         $rawToken = Invoke-RestMethod -Debug:$false -Verbose:$false -Uri $uri -Method Get -ContentType 'application/json' -WebSession $script:m365PortalSession -Headers $resolvedHeaders -ErrorAction Stop
     }

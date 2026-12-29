@@ -90,6 +90,36 @@ function Get-M365CacheReadContext {
     }
 }
 
+function Initialize-M365CacheReadContext {
+    <#
+    .SYNOPSIS
+        Refreshes a cached read's connection without crossing a reconnect.
+
+    .DESCRIPTION
+        A refresh can itself trigger a connection change. Check even on failure
+        so optional sections cannot mistake a reconnect for missing data.
+
+    .EXAMPLE
+        $readContext = Initialize-M365CacheReadContext
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param ()
+
+    $context = Get-M365CacheReadContext
+    try {
+        $null = Update-M365PortalConnectionSettings
+    }
+    finally {
+        # The first refresh may resolve an unknown tenant on this generation.
+        if (-not $context.TenantId) {
+            $context.TenantId = (Get-M365CacheReadContext).TenantId
+        }
+        Assert-M365CacheReadConnection -Context $context
+    }
+    return $context
+}
+
 function Assert-M365CacheReadConnection {
     <#
     .SYNOPSIS

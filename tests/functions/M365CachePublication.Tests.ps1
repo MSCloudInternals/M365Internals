@@ -174,6 +174,33 @@
             }
         }
 
+        It 'stops the aggregate when its second section refresh changes connection (throws = <Throws>)' -ForEach @(
+            @{ Throws = $false }
+            @{ Throws = $true }
+        ) {
+            $Transition = 'other tenant'
+            $Keys = @('M365AdminCopilotOverview:PurviewRoles', 'M365AdminCopilotOverview:PurviewSettings')
+            $state = @{ SectionsRead = 0 }
+            Mock Invoke-WebRequest {
+                $state.SectionsRead++
+                @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{}' }
+            }
+            Mock Update-M365PortalConnectionSettings {
+                if ($state.SectionsRead -eq 1) {
+                    Invoke-FixtureChange
+                    if ($Throws) { throw 'Connection changed during validation.' }
+                }
+            }
+
+            { Get-M365AdminCopilotOverview Security -Force } | Should -Throw -ErrorId M365CacheReadConnectionChanged
+            Should -Invoke Invoke-WebRequest -Exactly -Times 1
+            Should -Invoke Invoke-M365PortalPostLandingBootstrap -Exactly -Times 0
+            $script:m365CacheStore.Count | Should -Be $Keys.Count
+            foreach ($key in $Keys) {
+                (Get-M365Cache -CacheKey $key -TenantId $tenantB).Value | Should -BeExactly 'replacement'
+            }
+        }
+
         Context 'Public fallback and recovery paths' {
             BeforeAll {
                 function Assert-ReplacementCache {

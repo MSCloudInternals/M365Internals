@@ -45,7 +45,7 @@
     )
 
     begin {
-        Update-M365PortalConnectionSettings
+        $readContext = Initialize-M365CacheReadContext
     }
 
     process {
@@ -85,7 +85,6 @@
             )
         }
 
-        $readContext = Get-M365CacheReadContext
         try {
             $result = Invoke-M365AdminGraphRequest -Path '/beta/$batch' -Method Post -AdminAppRequest '/Settings/enhancedRestore' -Body $batchBody
         }
