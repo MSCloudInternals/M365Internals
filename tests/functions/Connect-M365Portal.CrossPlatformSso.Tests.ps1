@@ -185,9 +185,12 @@ InModuleScope M365Internals {
         }
 
         It 'uses the dedicated default headlessly without a tenant override' {
-            Mock Get-M365SsoDefaultProfilePath { $script:profileRoot }
+            Mock Get-M365BrowserDefaultProfilePath { $script:profileRoot }
             Connect-M365Portal -SSO -BrowserPath $script:browserFile -SkipValidation | Should -Be 'connected'
+            Should -Invoke Get-M365BrowserDefaultProfilePath -Exactly -Times 1 -ParameterFilter { $Sso }
             $script:launch.ArgumentList | Should -Contain '--headless=new'
+            $script:launch.ArgumentList | Should -Not -Contain '--new-window'
+            ($script:launch.ArgumentList -join ' ') | Should -Not -Match '--profile-directory=|--incognito|--inprivate'
             $script:launch.ArgumentList | Should -Contain '--remote-debugging-port=9333'
             $script:launch.ArgumentList | Should -Contain ('--user-data-dir="{0}"' -f $script:profileRoot)
             $script:launch.ArgumentList[-1] | Should -Be 'about:blank'
@@ -195,6 +198,8 @@ InModuleScope M365Internals {
                 $Method -eq 'Target.createTarget' -and $Params.url -eq 'https://admin.cloud.microsoft/'
             }
             if ($IsWindows) {
+                $script:launch.ArgumentList | Should -Contain '--remote-allow-origins=*'
+                $script:launch.ArgumentList | Should -Contain '--disable-features=msEdgeSyncConsent,EdgeSync,msEdgeWelcomePage,msEdgeSidebarV2'
                 $script:launch.WindowStyle | Should -Be 'Hidden'
                 $script:launch.RedirectStandardError | Should -Be 'NUL'
                 Test-Path -LiteralPath (Join-Path $script:profileRoot 'Default/Preferences') | Should -BeTrue

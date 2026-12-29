@@ -1,4 +1,53 @@
-﻿function Complete-M365AdminPortalSignIn {
+﻿function Get-M365HiddenForm {
+    <#
+    .SYNOPSIS
+        Reads the hidden form returned during an Entra portal handoff.
+
+    .DESCRIPTION
+        Returns a HiddenFields hashtable and a nullable FormAction. Decodes HTML
+        entities in values and the action, retaining the last value for each name.
+
+    .PARAMETER Html
+        Response content. Empty content yields no fields and a null action.
+
+    .EXAMPLE
+        Get-M365HiddenForm -Html $response.Content
+    #>
+    [CmdletBinding()]
+    param([string]$Html)
+
+    $fields = @{}
+    $inputMatches = [System.Text.RegularExpressions.Regex]::Matches($Html, '<input\b[^>]*>', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    foreach ($inputMatch in $inputMatches) {
+        $tag = $inputMatch.Value
+        if ($tag -notmatch 'type=["'']hidden["'']') {
+            continue
+        }
+
+        $nameMatch = [System.Text.RegularExpressions.Regex]::Match($tag, 'name=["''](?<name>[^"'']+)["'']', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+        if (-not $nameMatch.Success) {
+            continue
+        }
+
+        $valueMatch = [System.Text.RegularExpressions.Regex]::Match($tag, 'value=["''](?<value>[^"'']*)["'']', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+        $fieldValue = if ($valueMatch.Success) {
+            [System.Net.WebUtility]::HtmlDecode($valueMatch.Groups['value'].Value)
+        }
+        else {
+            ''
+        }
+
+        $fields[$nameMatch.Groups['name'].Value] = $fieldValue
+    }
+
+    $formMatch = [regex]::Match($Html, '<form\b[^>]*action=["''](?<value>[^"'']+)["'']', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    return [pscustomobject]@{
+        HiddenFields = $fields
+        FormAction   = if ($formMatch.Success) { [System.Net.WebUtility]::HtmlDecode($formMatch.Groups['value'].Value) }
+    }
+}
+
+function Complete-M365AdminPortalSignIn {
     <#
     .SYNOPSIS
         Completes the admin.cloud.microsoft landing/bootstrap flow for an authenticated session.
@@ -42,53 +91,6 @@
 
         [string]$InitialFormAction
     )
-
-    function Get-HiddenFormFieldMap {
-        param(
-            [Parameter(Mandatory)]
-            [string]$Html
-        )
-
-        $fields = @{}
-        $inputMatches = [System.Text.RegularExpressions.Regex]::Matches($Html, '<input\b[^>]*>', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
-        foreach ($inputMatch in $inputMatches) {
-            $tag = $inputMatch.Value
-            if ($tag -notmatch 'type=["'']hidden["'']') {
-                continue
-            }
-
-            $nameMatch = [System.Text.RegularExpressions.Regex]::Match($tag, 'name=["''](?<name>[^"'']+)["'']', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
-            if (-not $nameMatch.Success) {
-                continue
-            }
-
-            $valueMatch = [System.Text.RegularExpressions.Regex]::Match($tag, 'value=["''](?<value>[^"'']*)["'']', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
-            $fieldValue = if ($valueMatch.Success) {
-                [System.Net.WebUtility]::HtmlDecode($valueMatch.Groups['value'].Value)
-            }
-            else {
-                ''
-            }
-
-            $fields[$nameMatch.Groups['name'].Value] = $fieldValue
-        }
-
-        return $fields
-    }
-
-    function Get-FormAction {
-        param(
-            [Parameter(Mandatory)]
-            [string]$Html
-        )
-
-        $formMatch = [regex]::Match($Html, '<form\b[^>]*action=["''](?<value>[^"'']+)["'']', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
-        if (-not $formMatch.Success) {
-            return $null
-        }
-
-        return [System.Net.WebUtility]::HtmlDecode($formMatch.Groups['value'].Value)
-    }
 
     function Get-MissingRequiredFieldName {
         param(
@@ -182,28 +184,15 @@
                 $null
             }
 
-            $currentHiddenFields = if ([string]::IsNullOrWhiteSpace($currentContent)) {
-                @{}
-            }
-            else {
-                Get-HiddenFormFieldMap -Html $currentContent
-            }
-
-            $currentMissingFields = @(Get-MissingRequiredFieldName -Fields $currentHiddenFields)
-            $currentFormAction = if ([string]::IsNullOrWhiteSpace($currentContent)) {
-                $null
-            }
-            else {
-                Get-FormAction -Html $currentContent
-            }
-
+            $form = Get-M365HiddenForm -Html $currentContent
+            $currentMissingFields = @(Get-MissingRequiredFieldName -Fields $form.HiddenFields)
             $currentAuthState = Get-AuthorizeInterruptState -Response $currentResponse
             if ($currentMissingFields.Count -eq 0 -or -not $currentAuthState -or [string]::IsNullOrWhiteSpace([string]$currentAuthState.pgid)) {
                 return [pscustomobject]@{
                     Response      = $currentResponse
-                    HiddenFields  = $currentHiddenFields
+                    HiddenFields  = $form.HiddenFields
                     MissingFields = $currentMissingFields
-                    FormAction    = $currentFormAction
+                    FormAction    = $form.FormAction
                     AuthState     = $currentAuthState
                 }
             }
@@ -212,9 +201,9 @@
             if ($currentPageId -notin @('CmsiInterrupt', 'KmsiInterrupt', 'ConvergedSignIn')) {
                 return [pscustomobject]@{
                     Response      = $currentResponse
-                    HiddenFields  = $currentHiddenFields
+                    HiddenFields  = $form.HiddenFields
                     MissingFields = $currentMissingFields
-                    FormAction    = $currentFormAction
+                    FormAction    = $form.FormAction
                     AuthState     = $currentAuthState
                 }
             }
@@ -307,18 +296,12 @@
             $null
         }
 
-        $finalHiddenFields = if ([string]::IsNullOrWhiteSpace($finalContent)) {
-            @{}
-        }
-        else {
-            Get-HiddenFormFieldMap -Html $finalContent
-        }
-
+        $form = Get-M365HiddenForm -Html $finalContent
         return [pscustomobject]@{
             Response      = $currentResponse
-            HiddenFields  = $finalHiddenFields
-            MissingFields = @(Get-MissingRequiredFieldName -Fields $finalHiddenFields)
-            FormAction    = if ([string]::IsNullOrWhiteSpace($finalContent)) { $null } else { Get-FormAction -Html $finalContent }
+            HiddenFields  = $form.HiddenFields
+            MissingFields = @(Get-MissingRequiredFieldName -Fields $form.HiddenFields)
+            FormAction    = $form.FormAction
             AuthState     = Get-AuthorizeInterruptState -Response $currentResponse
         }
     }
@@ -351,11 +334,7 @@
             $null
         }
 
-        $hiddenFields = @{}
-        if ($portalBootstrapContent) {
-            $hiddenFields = Get-HiddenFormFieldMap -Html $portalBootstrapContent
-        }
-
+        $hiddenFields = (Get-M365HiddenForm -Html $portalBootstrapContent).HiddenFields
         $missingFields = @($requiredFields | Where-Object { -not $hiddenFields.ContainsKey($_) })
         if ($missingFields.Count -gt 0) {
             $authorizeUrl = Get-ResponseLocation -Response $portalBootstrapResponse
