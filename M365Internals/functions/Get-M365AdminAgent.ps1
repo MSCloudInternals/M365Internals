@@ -180,23 +180,27 @@
 
         switch ($Name) {
             'All' {
-                if ($Raw -or $RawJson) {
-                    return Resolve-M365AdminOutput -RawValue (Get-AgentRawPayload -ViewName All) -Raw:$Raw -RawJson:$RawJson
-                }
-
                 $generation = $script:m365PortalConnectionGeneration
-                $sharedViewData = @{}
-                $result = [pscustomobject]@{
-                    Registry    = Get-AgentView -ViewName Registry
-                    MapFrontier = Get-AgentView -ViewName MapFrontier
-                    Requests    = Get-AgentView -ViewName Requests
-                    Catalog     = Get-AgentView -ViewName Catalog
+                if ($Raw -or $RawJson) {
+                    $result = Get-AgentRawPayload -ViewName All
+                }
+                else {
+                    $sharedViewData = @{}
+                    $result = [pscustomobject]@{
+                        Registry    = Get-AgentView -ViewName Registry
+                        MapFrontier = Get-AgentView -ViewName MapFrontier
+                        Requests    = Get-AgentView -ViewName Requests
+                        Catalog     = Get-AgentView -ViewName Catalog
+                    }
                 }
 
                 if ($generation -ne $script:m365PortalConnectionGeneration) {
                     throw 'The portal connection changed while reading the grouped agent data. Run the command again.'
                 }
 
+                if ($Raw -or $RawJson) {
+                    return Resolve-M365AdminOutput -RawValue $result -Raw:$Raw -RawJson:$RawJson
+                }
                 return Add-M365TypeName -InputObject $result -TypeName 'M365Admin.Agent'
             }
             'SharedSettings' {
@@ -243,9 +247,10 @@
                 $result = Get-M365AdminPortalData -Path '/fd/addins/api/agents?workloads=SharedAgent&scopes=Shared&limit=200&creatorId=none' -CacheKey 'M365AdminAgent:Agents' -Force:$Force
                 return Resolve-M365AdminOutput -DefaultValue $result -Raw:$Raw -RawJson:$RawJson
             }
-            { $_ -in 'Registry', 'MapFrontier', 'Requests', 'Catalog' } {
-                return Get-AgentView -ViewName $Name
-            }
+            'Registry' { return Get-AgentView -ViewName Registry }
+            'MapFrontier' { return Get-AgentView -ViewName MapFrontier }
+            'Requests' { return Get-AgentView -ViewName Requests }
+            'Catalog' { return Get-AgentView -ViewName Catalog }
         }
     }
 }

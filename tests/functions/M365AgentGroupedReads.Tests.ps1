@@ -29,6 +29,11 @@ Describe 'Grouped agent portal reads' {
         Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times ($RoleReads * 3) -Exactly
     }
 
+    It 'uses canonical type names for mixed-case view selectors' {
+        (Get-M365AdminAgent -Name registry).PSObject.TypeNames[0] | Should -BeExactly 'M365Admin.Agent.Registry'
+        (Get-M365AdminAgent -Name MAPfrontier -Raw).PSObject.TypeNames[0] | Should -BeExactly 'M365Admin.Agent.MapFrontier.Raw'
+    }
+
     It 'keeps agent view order, types and independent nested payloads' {
         $result = Get-M365AdminAgent -Name All -Force
         ($result.PSObject.Properties.Name -join ',') | Should -BeExactly 'Registry,MapFrontier,Requests,Catalog'
@@ -120,6 +125,8 @@ Describe 'Grouped agent portal reads' {
             } -ParameterFilter { $Uri -like $ReconnectUri }
 
             { & $Command -Name All -Force } | Should -Throw '*portal connection changed*'
+            { & $Command -Name All -Force -Raw } | Should -Throw '*portal connection changed*'
+            { & $Command -Name All -Force -RawJson } | Should -Throw '*portal connection changed*'
         }
         finally {
             & $module { param ($Generation) $script:m365PortalConnectionGeneration = $Generation } $previousGeneration

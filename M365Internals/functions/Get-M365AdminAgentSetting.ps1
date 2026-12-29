@@ -156,23 +156,27 @@
 
         switch ($Name) {
             'All' {
-                if ($Raw -or $RawJson) {
-                    return Resolve-M365AdminOutput -RawValue (Get-AllRawPayload) -Raw:$Raw -RawJson:$RawJson
-                }
-
                 $generation = $script:m365PortalConnectionGeneration
-                $sharedSettings = @{}
-                $result = [pscustomobject]@{
-                    AllowedAgentTypes = ConvertTo-AgentSettingView -ViewName AllowedAgentTypes -Settings (Get-GroupedAgentSettingsData)
-                    Sharing           = ConvertTo-AgentSettingView -ViewName Sharing -Settings (Get-GroupedAgentSettingsData)
-                    Templates         = Get-TemplatesPayload
-                    UserAccess        = ConvertTo-AgentSettingView -ViewName UserAccess -Settings (Get-GroupedAgentSettingsData)
+                if ($Raw -or $RawJson) {
+                    $result = Get-AllRawPayload
+                }
+                else {
+                    $sharedSettings = @{}
+                    $result = [pscustomobject]@{
+                        AllowedAgentTypes = ConvertTo-AgentSettingView -ViewName AllowedAgentTypes -Settings (Get-GroupedAgentSettingsData)
+                        Sharing           = ConvertTo-AgentSettingView -ViewName Sharing -Settings (Get-GroupedAgentSettingsData)
+                        Templates         = Get-TemplatesPayload
+                        UserAccess        = ConvertTo-AgentSettingView -ViewName UserAccess -Settings (Get-GroupedAgentSettingsData)
+                    }
                 }
 
                 if ($generation -ne $script:m365PortalConnectionGeneration) {
                     throw 'The portal connection changed while reading the grouped agent data. Run the command again.'
                 }
 
+                if ($Raw -or $RawJson) {
+                    return Resolve-M365AdminOutput -RawValue $result -Raw:$Raw -RawJson:$RawJson
+                }
                 return Add-M365TypeName -InputObject $result -TypeName 'M365Admin.AgentSetting'
             }
             'EligibilityConfig' {
