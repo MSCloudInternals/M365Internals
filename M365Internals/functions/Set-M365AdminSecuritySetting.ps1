@@ -53,33 +53,11 @@
 
     process {
         $writeContext = Get-M365AdminSettingsWriteContext
-        $tenantId = $writeContext.TenantId
-        $path = switch ($Name) {
-            'BaselineSecurityMode' { '/admin/api/identitysecurity/securitydefaults' }
-            'BingDataCollection' { '/admin/api/settings/security/bingdatacollection' }
-            'CustomerLockbox' { '/admin/api/Settings/security/tenantLockbox' }
-            'DataAccess' { '/admin/api/settings/security/dataaccess' }
-            'GuestUserPolicy' { '/admin/api/Settings/security/guestUserPolicy' }
-            'NamePronunciation' { "/fd/peopleadminservice/{0}/settings/namePronunciation" -f $tenantId }
-            'O365GuestUser' { '/admin/api/settings/security/o365guestuser' }
-            'PasswordExpirationPolicy' { '/admin/api/Settings/security/passwordpolicy' }
-            'PasswordPolicy' { '/admin/api/Settings/security/passwordpolicy' }
-            'PrivacyPolicy' { '/admin/api/Settings/security/privacypolicy' }
-            'PrivacyProfile' { '/admin/api/Settings/security/privacypolicy' }
-            'PrivilegedAccess' { '/admin/api/Settings/security/tenantLockbox' }
-            'Pronouns' { "/fd/peopleadminservice/{0}/settings/pronouns" -f $tenantId }
-            'SecurityDefaults' { '/admin/api/identitysecurity/securitydefaults' }
-            'Sharing' { '/admin/api/Settings/security/guestUserPolicy' }
-            'TenantLockbox' { '/admin/api/Settings/security/tenantLockbox' }
-        }
+        $definition = Get-M365AdminSettingDefinition -Name $Name -TenantId $writeContext.TenantId
+        $body = Get-M365AdminSettingsWritePayload -Path $definition.Path -ExpectedConnection $writeContext -Settings $Settings
 
-        $method = if ($Name -in @('BaselineSecurityMode', 'NamePronunciation', 'Pronouns', 'SecurityDefaults')) { 'Patch' } else { 'Post' }
-        $currentSettings = Get-M365AdminSettingsWriteBaseline -Path $path
-        Assert-M365PortalConnectionGeneration @writeContext
-        $body = Merge-M365AdminSettingsPayload -CurrentSettings $currentSettings -Settings $Settings
-
-        if ($PSCmdlet.ShouldProcess("Security setting '$Name'", "$method $path")) {
-            Invoke-M365AdminSettingsWrite -Path $path -Method $method -Body $body -ExpectedConnection $writeContext -PassThru:$PassThru -Readback {
+        if ($PSCmdlet.ShouldProcess("Security setting '$Name'", "$($definition.Method) $($definition.Path)")) {
+            Invoke-M365AdminSettingsWrite -Path $definition.Path -Method $definition.Method -Body $body -ExpectedConnection $writeContext -PassThru:$PassThru -Readback {
                 Get-M365AdminSecuritySetting -Name $Name -Force
             }
         }

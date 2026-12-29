@@ -60,9 +60,7 @@
             '/admin/api/Settings/security/guestUserPolicy'
         }
 
-        $currentSettings = Get-M365AdminSettingsWriteBaseline -Path $path
-        Assert-M365PortalConnectionGeneration @writeContext
-        $body = Merge-M365AdminSettingsPayload -CurrentSettings $currentSettings -Settings $Settings
+        $body = Get-M365AdminSettingsWritePayload -Path $path -ExpectedConnection $writeContext -Settings $Settings
 
         if ($PSCmdlet.ShouldProcess("Microsoft 365 Groups setting '$Name'", "POST $path")) {
             Invoke-M365AdminSettingsWrite -Path $path -Method Post -Body $body -ExpectedConnection $writeContext -PassThru:$PassThru -Readback {

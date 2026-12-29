@@ -31,10 +31,17 @@
         Returns the grouped Org Settings & Workloads catalog section.
 
     .OUTPUTS
-        Object
-        Returns either the flattened command catalog entries or the grouped catalog sections.
+        M365Admin.CommandCatalog.Entry
+        Returns one entry per matching cmdlet by default.
+
+        M365Admin.CommandCatalog.Group
+        Raw returns one section per matching functional group.
+
+        System.String
+        RawJson serializes the grouped sections and takes precedence over Raw.
     #>
     [CmdletBinding()]
+    [OutputType('M365Admin.CommandCatalog.Entry', 'M365Admin.CommandCatalog.Group', [string])]
     param (
         [Parameter()]
         [ValidateSet('All', 'Authentication', 'AgentsAndCopilot', 'BillingAndLicenses', 'OrgSettingsAndWorkloads', 'SearchReportsAndInsights', 'TenantUsersAndRelationships', 'PlatformAndUtilities', 'WriteOperations', 'AdvancedAccess')]

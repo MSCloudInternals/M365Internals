@@ -110,7 +110,7 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
                 security + " -StreamId 'a+b-☃' -Filter '0007'"]
         ]) {
             panel.processRequest({ request: { url, method: 'GET' } });
-            const captured = vm.runInContext('capturedRequests.at(-1)', panel);
+            const captured = vm.runInContext('capturedRequests.at(-1).data', panel);
             assert.equal(panel.generatePowerShellCode(captured).split('\n')[1], expected, url);
         }
     });
@@ -303,7 +303,7 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
         const url = troubleshootingUrl.replace('CheckIsTroubleshootingAllowed', 'CheckDnsHealth')
             + '?DNSHEALTHCHECKSCENARIO=0&CanRefreshCache=false&OVERRIDESKIP=false&DomainName=demo.example';
         panel.processRequest({ request: { url, method: 'GET' } });
-        const captured = vm.runInContext('capturedRequests.at(-1)', panel);
+        const captured = vm.runInContext('capturedRequests.at(-1).data', panel);
         assert.equal(panel.generatePowerShellCode(captured).split('\n')[1],
             "Get-M365AdminDomain -DnsHealth -DomainName 'demo.example' -OverrideSkip $false"
             + " -CanRefreshCache $false -DnsHealthCheckScenario 0");

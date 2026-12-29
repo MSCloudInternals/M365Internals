@@ -118,6 +118,7 @@ function Connect-Portal {
         else {
             if ($env:MSCI_WORKER_PROFILE) { $params.ProfilePath = $env:MSCI_WORKER_PROFILE }
             if ($env:MSCI_WORKER_BROWSER) { $params.BrowserPath = $env:MSCI_WORKER_BROWSER }
+            # The MCP server separately bounds the full connect, including identity verification.
             $params.TimeoutSeconds = 60
             if ($service -ceq 'purview' -and $mode -ceq 'browser') {
                 $null = Connect-PurviewPortal @params 3>$null 4>$null 5>$null 6>$null
@@ -346,9 +347,25 @@ function Invoke-PortalRead([string]$Operation, $Arguments) {
                 return ,$legacyPayload
             }
             $rows = if ($payload -is [array]) { ,$payload } elseif ($payload.Domains -is [array]) { ,$payload.Domains } elseif ($payload.value -is [array]) { ,$payload.value } else { throw 'response_invalid' }
+            $items = @(foreach ($row in $rows) {
+                if ($row -isnot [pscustomobject] -and $row -isnot [System.Collections.IDictionary]) {
+                    throw 'response_invalid'
+                }
+                $name = $null
+                foreach ($candidate in @($row.Name, $row.DomainName, $row.id)) {
+                    if ($candidate -is [string] -and $candidate.Length -le 253 -and
+                        -not [string]::IsNullOrWhiteSpace($candidate) -and
+                        (Get-Text $candidate 253) -ceq $candidate) {
+                        $name = $candidate
+                        break
+                    }
+                }
+                if ($null -eq $name) { throw 'response_invalid' }
+                @{ name = $name }
+            })
             @{
-                items = @($rows | Select-Object -First $limit | ForEach-Object { @{name = Get-Text ($_.Name ?? $_.DomainName ?? $_.id) 253 } })
-                truncated = @($rows).Count -gt $limit
+                items = @($items | Select-Object -First $limit)
+                truncated = $items.Count -gt $limit
             }
         }
         'current_user' {

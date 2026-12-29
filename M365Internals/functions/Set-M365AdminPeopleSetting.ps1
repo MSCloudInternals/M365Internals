@@ -61,21 +61,12 @@
 
     process {
         $writeContext = Get-M365AdminSettingsWriteContext
-        $tenantId = $writeContext.TenantId
-        $path = if ($Name -eq 'NamePronunciation') {
-            "/fd/peopleadminservice/{0}/settings/namePronunciation" -f $tenantId
-        }
-        else {
-            "/fd/peopleadminservice/{0}/settings/pronouns" -f $tenantId
-        }
-
-        $currentSettings = Get-M365AdminSettingsWriteBaseline -Path $path
-        Assert-M365PortalConnectionGeneration @writeContext
-        $body = Merge-M365AdminSettingsPayload -CurrentSettings $currentSettings -Settings $Settings
+        $definition = Get-M365AdminSettingDefinition -Name $Name -TenantId $writeContext.TenantId
+        $body = Get-M365AdminSettingsWritePayload -Path $definition.Path -ExpectedConnection $writeContext -Settings $Settings
         $mergedKeys = @($Settings.Keys | Sort-Object) -join ', '
 
-        if ($PSCmdlet.ShouldProcess("People setting '$Name'", "PATCH $path (merge keys: $mergedKeys)")) {
-            Invoke-M365AdminSettingsWrite -Path $path -Method Patch -Body $body -ExpectedConnection $writeContext -PassThru:$PassThru -Readback {
+        if ($PSCmdlet.ShouldProcess("People setting '$Name'", "$($definition.Method.ToUpperInvariant()) $($definition.Path) (merge keys: $mergedKeys)")) {
+            Invoke-M365AdminSettingsWrite -Path $definition.Path -Method $definition.Method -Body $body -ExpectedConnection $writeContext -PassThru:$PassThru -Readback {
                 Get-M365AdminPeopleSetting -Name $Name -Force
             }
         }

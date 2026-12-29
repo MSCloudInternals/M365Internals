@@ -47,9 +47,7 @@
     process {
         $writeContext = Get-M365AdminSettingsWriteContext
         $path = '/admin/api/settings/company/frontier/access'
-        $currentSettings = Get-M365AdminSettingsWriteBaseline -Path $path
-        Assert-M365PortalConnectionGeneration @writeContext
-        $body = Merge-M365AdminSettingsPayload -CurrentSettings $currentSettings -Settings $Settings
+        $body = Get-M365AdminSettingsWritePayload -Path $path -ExpectedConnection $writeContext -Settings $Settings
 
         if ($PSCmdlet.ShouldProcess('Agent Frontier access policy', "POST $path")) {
             Invoke-M365AdminSettingsWrite -Path $path -Method Post -Body $body -ExpectedConnection $writeContext -PassThru:$PassThru -Readback {

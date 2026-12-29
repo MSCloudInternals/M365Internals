@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { Worker } from '../server.mjs';
+import { Worker, toolRequestOptions } from '../server.mjs';
 import { z } from 'zod';
 
 const fixture = fileURLToPath(new URL('./portal-fixture.psm1', import.meta.url));
@@ -39,7 +39,7 @@ async function start(t, env = {}) {
   return client;
 }
 
-const call = (client, name, args = {}) => client.callTool({ name, arguments: args });
+const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, toolRequestOptions);
 const verified = { connected: true, accountVerification: 'Verified', resourceTenantVerification: 'Verified' };
 const summaryReads = ['directory_sync_status', 'service_health', 'message_center_summary', 'backup_service_status'];
 
@@ -101,6 +101,22 @@ test('lists schemas without importing modules or starting sign-in', async (t) =>
     code: 'not_connected',
     message: 'Call m365_connect before reading tenant data, then retry the read.',
   });
+});
+
+test('domains preserve empty lists and alternate names, and reject unusable rows', async (t) => {
+  const client = await start(t, { MSCI_M365_MODULE: fixture, MSCI_M365_AUTH: 'browser' });
+  assert.deepEqual((await call(client, 'm365_connect')).structuredContent, verified);
+  const read = (args) => call(client, 'm365_domains', args);
+  assert.deepEqual((await read()).structuredContent, { items: [{ name: 'example.test' }], truncated: false });
+  assert.deepEqual((await read()).structuredContent, { items: [], truncated: false });
+  assert.deepEqual((await read()).structuredContent, {
+    items: [{ name: 'alternate.test' }, { name: 'fallback.test' }], truncated: false,
+  });
+  await rejectsMalformed(() => read({ limit: 1 }), [
+    'missing name beyond limit', 'null row', 'nested row', 'control character', 'overlong name', 'numeric name', 'format character',
+  ]);
+  assert.deepEqual((await read({ limit: 1 })).structuredContent, { items: [{ name: 'one.test' }], truncated: true });
+  assert.deepEqual((await read()).structuredContent, { items: [], truncated: false });
 });
 
 async function checkCounts(client) {

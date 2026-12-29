@@ -82,6 +82,10 @@
             '/admin/api/viva/modules' = @('Get Get-M365AdminVivaSetting')
             '/admin/api/Settings/company/theme/v2' = @('Get Get-M365AdminCompanySetting', 'Put Set-M365AdminCompanySetting')
             '/admin/api/Settings/company/helpdesk' = @('Get Get-M365AdminCompanySetting', 'Post Set-M365AdminCompanySetting')
+            '/admin/api/Settings/company/profile' = @('Get Get-M365AdminCompanySetting', 'Post Set-M365AdminCompanySetting')
+            '/admin/api/settings/security/activitybasedtimeout' = @('Get Get-M365AdminSecuritySetting')
+            '/fd/peopleadminservice/{0}/profilecard/properties' = @('Get Get-M365AdminPeopleSetting')
+            '/fd/peopleadminservice/{0}/connectorProperties' = @('Get Get-M365AdminPeopleSetting')
             '/fd/peopleadminservice/{0}/settings/pronouns' = @(
                 'Get Get-M365AdminPeopleSetting', 'Get Get-M365AdminSecuritySetting'
                 'Patch Set-M365AdminPeopleSetting', 'Patch Set-M365AdminSecuritySetting'

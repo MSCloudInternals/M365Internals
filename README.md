@@ -180,6 +180,7 @@ Use Connect-M365Portal for sign-in and session reuse. Connect-M365PortalBy* comm
 | Connect-M365PortalBySoftwarePasskey | Compatibility wrapper for `Connect-M365Portal -Passkey -KeyFilePath` |
 | Connect-M365PortalBySSO | Compatibility wrapper for `Connect-M365Portal -SSO` |
 | Connect-M365PortalByTemporaryAccessPass | Compatibility wrapper for `Connect-M365Portal -TAP` |
+| Disconnect-M365Portal | Releases the local Microsoft 365 portal connection. |
 
 ### Agents & Copilot
 

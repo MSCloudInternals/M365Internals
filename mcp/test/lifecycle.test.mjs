@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
-import { createServer } from '../server.mjs';
+import { createServer, toolRequestOptions } from '../server.mjs';
 
 const verified = { connected: true, accountVerification: 'Verified', resourceTenantVerification: 'Verified' };
 const disconnected = { connected: false, accountVerification: 'Unknown', resourceTenantVerification: 'Unknown' };
@@ -18,7 +18,7 @@ async function start(t) {
   const server = createServer({ m365: config, purview: config }, (product) => {
     const worker = {
       product, closed: false, calls: [],
-      async request(operation, args, output) {
+      async request(operation, args, output, timeout) {
         if (this.closed) throw new Error('worker_unavailable');
         this.calls.push(operation);
         if (barrier) {
@@ -26,7 +26,7 @@ async function start(t) {
           barrier = undefined;
           return new Promise((release, reject) => {
             this.fail = (code) => reject(new Error(code));
-            enter({ args, output, release, fail: this.fail });
+            enter({ args, output, timeout, release, fail: this.fail });
           }).finally(() => { this.fail = undefined; });
         }
         if (operation === 'connect' || operation === 'status') return verified;
@@ -46,7 +46,7 @@ async function start(t) {
   t.after(() => client.close());
   await server.connect(remote);
   await client.connect(local);
-  const call = (name, args = {}) => client.callTool({ name, arguments: args });
+  const call = (name, args = {}) => client.callTool({ name, arguments: args }, undefined, toolRequestOptions);
   async function hold(name, args = {}) {
     const started = new Promise((enter) => { barrier = enter; });
     const pending = call(name, args);
@@ -141,13 +141,15 @@ test('a failed initial M365 connection is discarded before retry', async (t) => 
   assert.deepEqual(workers[2].calls, ['connect', 'domains']);
 });
 
-test('failed reconnect preserves the active worker until a verified replacement takes over', async (t) => {
+test('timed-out reconnect preserves the active worker until a verified replacement takes over', async (t) => {
   const { workers, call, hold } = await start(t);
   assert.deepEqual((await call('purview_connect')).structuredContent, verified);
   const [original] = workers;
   const attempt = await hold('purview_connect');
-  attempt.fail('connection_failed');
-  assertError(await attempt.pending, 'connection_failed');
+  assert.equal(attempt.timeout, 150_000);
+  assert.equal(toolRequestOptions.timeout, attempt.timeout + 15_000);
+  attempt.fail('timeout');
+  assertError(await attempt.pending, 'timeout');
   assert.equal(workers[1].closed, true);
   assert.equal(original.closed, false);
   assert.deepEqual((await call('purview_status')).structuredContent, verified);
