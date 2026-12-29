@@ -91,7 +91,7 @@
                 $fallbackNames = @('Dynamics365ConnectionGraph', 'Dynamics365SalesInsights', 'OfficeScripts', 'UserOwnedAppsAndServices')
                 $isUnavailableStatus = $_.Exception.Message -match '\b(?:HTTP (?:400|404) \(|400 \(Bad Request\)|404 \(Not Found\))'
                 $isOptInNotFound = $Name -in 'Briefing', 'Microsoft365Groups' -and
-                    (Get-M365SafeFailureDetail -Message $_.Exception.Message) -match '^HTTP 404\b'
+                    (Get-M365HttpStatusFromMessage -Message $_.Exception.Message) -eq 404
                 if (-not ($isOptInNotFound -or ($Name -in $fallbackNames -and $isUnavailableStatus))) {
                     throw
                 }

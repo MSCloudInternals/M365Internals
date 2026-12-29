@@ -14,12 +14,13 @@
         eligibility and over-quota status for unified SharePoint and OneDrive storage.
         ReportsPrivacyEnabled returns the reporting privacy flag. Its default and raw output
         preserves unexpected arrays so callers can validate the Boolean response.
+        AccountSkus adds M365Admin.TenantSetting.AccountSkus to each object by default.
 
     .PARAMETER Force
         Bypasses the cache and forces a fresh retrieval.
 
     .PARAMETER Raw
-        Returns the raw tenant settings payload for the selected section.
+        Returns the raw tenant settings payload. AccountSkus streams array rows.
 
     .PARAMETER RawJson
         Returns the raw tenant settings payload serialized as formatted JSON.
@@ -75,6 +76,11 @@
             'O365ActivationUserCounts' { '/admin/api/tenant/o365activationusercounts' }
             'ReportsPrivacyEnabled' { '/admin/api/tenant/isReportsPrivacyEnabled' }
             'UnifiedStorageQuotaEligibility' { '/_api/v2.1/unifiedStorageQuotaEligible' }
+        }
+
+        if ($Name -eq 'AccountSkus') {
+            $skus = Get-M365AdminTenantAccountSkus -Path $path -Force:$Force -Raw:($Raw -or $RawJson)
+            return Resolve-M365AdminOutput -DefaultValue $skus -Raw:$Raw -RawJson:$RawJson
         }
 
         $typedNames = 'AdminDashboardTenantSettings', 'DirectorySyncManagement',

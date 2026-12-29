@@ -134,6 +134,7 @@
     }
 
     It 'returns the unavailable result in every output mode for <Name> on 404' -ForEach @(
+        @{ Name = 'Briefing'; ErrorMessage = 'HTTP error 404' }
         @{ Name = 'Briefing'; ErrorMessage = 'Failed to retrieve M365 admin portal data for the requested endpoint. HTTP 404 (NotFound).' }
         @{ Name = 'Microsoft365Groups'; ErrorMessage = 'Response status code does not indicate success: 404 (Not Found).' }
     ) {
@@ -153,6 +154,9 @@
     }
 
     It 'propagates <ErrorMessage> for <Name>' -ForEach @(
+        @{ Name = 'OfficeScripts'; ErrorMessage = 'HTTP error 404' }
+        @{ Name = 'Dynamics365ConnectionGraph'; ErrorMessage = 'HTTP 400' }
+        @{ Name = 'Briefing'; ErrorMessage = 'HTTP 403 then HTTP 404' }
         @{ Name = 'Briefing'; ErrorMessage = 'HTTP 400 (BadRequest).' }
         @{ Name = 'Microsoft365Groups'; ErrorMessage = 'Response status code does not indicate success: 400 (Bad Request).' }
         @{ Name = 'Briefing'; ErrorMessage = 'HTTP 503 (ServiceUnavailable).' }

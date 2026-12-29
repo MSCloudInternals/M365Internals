@@ -33,6 +33,9 @@ InModuleScope M365Internals {
 
             $result = @(Get-M365AdminNotification)
             $result.Count | Should -Be 1
+            $result[0].PSTypeNames[0] | Should -BeExactly 'M365Admin.Notification'
+            (Get-Command Get-M365AdminNotification).OutputType.Name | Should -Contain 'M365Admin.Notification'
+            $result[0].PSObject.Properties.Name | Should -BeExactly @('Notifications', 'ContinuePolling', 'PollingFreqInSecs', 'MaxPollCount')
             ($result[0].Notifications -is [array]) | Should -BeTrue
             $result[0].Notifications.Count | Should -Be 0
             $result[0].ContinuePolling | Should -BeFalse
@@ -93,6 +96,32 @@ InModuleScope M365Internals {
             Should -Invoke Set-M365Cache -Exactly -Times 0
             $script:m365PortalSession.MaximumRedirection | Should -Be 5
             $script:m365PortalSession.MaximumRetryCount | Should -Be 2
+        }
+
+        It 'returns one <Mode> snapshot without polling or changing the date text' -ForEach @(
+            @{ Mode = 'raw'; Options = @{ Raw = $true } }
+            @{ Mode = 'JSON'; Options = @{ RawJson = $true } }
+            @{ Mode = 'JSON over raw'; Options = @{ RawJson = $true; Raw = $true } }
+        ) {
+            $content = '{"Notifications":[{"At":"2026-12-03T09:34:56.000+02:00"}],"ContinuePolling":true,"PollingFreqInSecs":1,"MaxPollCount":2,"Extra":42}'
+            Mock Invoke-WebRequest {
+                [pscustomobject]@{ Content = $content }
+            } -ParameterFilter {
+                $Method -eq 'Get' -and $Uri -eq 'https://admin.cloud.microsoft/admin/api/notifications' -and
+                $null -eq $Body -and $MaximumRedirection -eq 0 -and $WebSession.MaximumRetryCount -eq 0
+            }
+
+            $snapshot = @(Get-M365AdminNotification @Options)
+            $snapshot.Count | Should -Be 1
+            $payload = $snapshot[0]
+            if ($Options.RawJson) {
+                $payload | Should -BeOfType [string]
+                $payload = ConvertFrom-Json -InputObject $payload -DateKind String
+            }
+            $payload.PSTypeNames | Should -Not -Contain 'M365Admin.Notification'
+            ConvertTo-Json -InputObject $payload -Compress | Should -BeExactly $content
+            Should -Invoke Invoke-WebRequest -Exactly -Times 1
+            Should -Invoke Invoke-M365PortalPostLandingBootstrap -Exactly -Times 0
         }
 
         It 'surfaces a forbidden response after one attempt and restores the session settings' {

@@ -233,6 +233,37 @@ function Get-M365PortalContextHeaders {
     return Merge-M365PortalHeaderMap -Maps $headers, $hostDefaults, $contextHeaders
 }
 
+function Get-M365HttpStatusFromMessage {
+    <#
+    .SYNOPSIS
+        Extracts a diagnostic HTTP status from a provider message.
+
+    .DESCRIPTION
+        Recognizes explicit HTTP status markers and exact access errors.
+        Returns only the number, or null when no status is recognized.
+
+    .PARAMETER Message
+        Provider message to inspect.
+
+    .EXAMPLE
+        Get-M365HttpStatusFromMessage -Message 'HTTP 429'
+    #>
+    [CmdletBinding()]
+    [OutputType([int])]
+    param ([string]$Message)
+
+    if ($Message -match '(?i)\b(?:HTTP(?:\s+error)?\s+|status code(?: does not indicate success)?\s*:\s*)(?<Status>[1-5][0-9]{2})\b') {
+        return [int]$Matches.Status
+    }
+    elseif ($Message -eq 'Unauthorized') {
+        return 401
+    }
+    elseif ($Message -eq 'Forbidden') {
+        return 403
+    }
+    return $null
+}
+
 function Get-M365SafeFailureDetail {
     <#
     .SYNOPSIS
@@ -292,19 +323,11 @@ function Get-M365SafeFailureDetail {
     }
 
     if (-not $HttpStatusCode) {
-        if ($Message -match '(?i)\b(?:HTTP(?:\s+error)?\s+|status code(?: does not indicate success)?\s*:\s*)(?<Status>[1-5][0-9]{2})\b') {
-            $HttpStatusCode = [int]$Matches.Status
-        }
-        elseif ($Message -eq 'Unauthorized') {
-            $HttpStatusCode = 401
-        }
-        elseif ($Message -eq 'Forbidden') {
-            $HttpStatusCode = 403
-        }
+        $HttpStatusCode = Get-M365HttpStatusFromMessage -Message $Message
     }
 
     if ($HttpStatusCode -ge 100 -and $HttpStatusCode -le 599) {
-        $statusName = [System.Net.HttpStatusCode][int]$HttpStatusCode
+        $statusName = [Enum]::GetName([System.Net.HttpStatusCode], [int]$HttpStatusCode) ?? 'Unknown'
         return "HTTP $HttpStatusCode ($statusName)."
     }
     if ($exception -is [System.TimeoutException] -or $exception -is [System.OperationCanceledException]) {

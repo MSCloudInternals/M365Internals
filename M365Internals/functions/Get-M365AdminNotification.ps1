@@ -9,21 +9,41 @@
         PollingFreqInSecs, MaxPollCount, and any additional fields returned by the portal.
         Polling metadata is returned as data. The cmdlet makes a single bodyless GET.
 
+    .PARAMETER Raw
+        Returns the untyped notification envelope with its polling metadata.
+
+    .PARAMETER RawJson
+        Returns the complete envelope as formatted JSON. Takes precedence over Raw.
+
     .EXAMPLE
         Get-M365AdminNotification
 
         Retrieves the signed-in user's notification snapshot and polling metadata.
 
     .OUTPUTS
+        M365Admin.Notification
+        The default notification envelope with date text preserved.
+
         System.Management.Automation.PSCustomObject
-        The admin portal response envelope.
+        Raw returns the provider envelope.
+
+        System.String
+        RawJson returns the snapshot as JSON.
     #>
     [CmdletBinding()]
-    [OutputType([pscustomobject])]
-    param ()
+    [OutputType('M365Admin.Notification', [pscustomobject], [string])]
+    param (
+        [switch]$Raw,
+        [switch]$RawJson
+    )
 
     process {
         $response = Invoke-M365PortalRequest -Path '/admin/api/notifications' -Method Get -SingleAttempt -SkipConnectionRefresh -RawResponse
-        return ConvertFrom-Json -InputObject $response.Content -DateKind String -ErrorAction Stop
+        $payload = ConvertFrom-Json -InputObject $response.Content -DateKind String -NoEnumerate -ErrorAction Stop
+        $result = $payload
+        if (-not ($Raw -or $RawJson) -and $null -ne $payload -and $payload.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject]) {
+            $result = Add-M365TypeName -InputObject $payload.PSObject.Copy() -TypeName 'M365Admin.Notification'
+        }
+        return Resolve-M365AdminOutput -DefaultValue $result -RawValue $payload -Raw:$Raw -RawJson:$RawJson
     }
 }

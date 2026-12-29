@@ -1,7 +1,7 @@
 ﻿Describe 'Get-M365AdminVivaSetting' {
     BeforeEach {
         Mock -ModuleName M365Internals Get-M365PortalContextHeaders { @{ Context = $Context } }
-        Mock -ModuleName M365Internals Get-M365AdminTenantSetting { [pscustomobject]@{ Sku = 'test' } }
+        Mock -ModuleName M365Internals Get-M365AdminTenantAccountSkus { [pscustomobject]@{ Sku = 'test' } }
         Mock -ModuleName M365Internals Get-M365AdminPortalData {
             switch ($Path) {
                 '/admin/api/viva/modules' { 'one', 'two' }
@@ -12,7 +12,7 @@
         }
     }
 
-    It 'uses Viva headers for the three sections and the tenant getter for bundled SKUs' {
+    It 'uses Viva headers for the three sections and the shared tenant read for bundled SKUs' {
         $result = Get-M365AdminVivaSetting -Force
 
         $result.PSObject.TypeNames[0] | Should -BeExactly 'M365Admin.VivaSetting'
@@ -31,8 +31,8 @@
                 ($Path -ceq '/admin/api/viva/glint/lookupClient' -and $CacheKey -ceq 'M365AdminVivaSetting:GlintClient')
             )
         }
-        Should -Invoke Get-M365AdminTenantSetting -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
-            $Name -ceq 'AccountSkus' -and $Force
+        Should -Invoke Get-M365AdminTenantAccountSkus -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
+            $Path -ceq '/admin/api/tenant/accountSkus' -and $Force -and -not $Raw
         }
     }
 
@@ -40,7 +40,7 @@
         Get-M365AdminVivaSetting -Name AccountSkus -Raw | Should -BeExactly 'direct'
 
         Should -Invoke Get-M365PortalContextHeaders -ModuleName M365Internals -Times 0
-        Should -Invoke Get-M365AdminTenantSetting -ModuleName M365Internals -Times 0
+        Should -Invoke Get-M365AdminTenantAccountSkus -ModuleName M365Internals -Times 0
         Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
             $Path -ceq '/admin/api/tenant/accountSkus' -and $CacheKey -ceq 'M365AdminVivaSetting:AccountSkus' -and
             $null -eq $Headers -and -not $Force

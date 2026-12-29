@@ -396,7 +396,8 @@ InModuleScope M365Internals {
             $status = Get-M365PortalConnectionStatus
             $status.ConnectionPresent | Should -BeFalse
             $status.RetainedBrowserProfile | Should -BeFalse
-            @($status.PSObject.Properties.Name) | Should -HaveCount 2
+            $status.PSTypeNames[0] | Should -BeExactly 'M365Portal.ConnectionStatus'
+            $status.PSObject.Properties.Name | Should -BeExactly @('ConnectionPresent', 'RetainedBrowserProfile')
             Should -Invoke Invoke-M365BrowserAuthentication -Times 0 -Exactly
             Should -Invoke Invoke-WebRequest -Times 0 -Exactly
             Should -Invoke Invoke-RestMethod -Times 0 -Exactly
@@ -407,7 +408,8 @@ InModuleScope M365Internals {
             $status = Get-M365PortalConnectionStatus
             $status.ConnectionPresent | Should -BeTrue
             $status.RetainedBrowserProfile | Should -BeTrue
-            @($status.PSObject.Properties.Name) | Should -HaveCount 2
+            $status.PSTypeNames[0] | Should -BeExactly 'M365Portal.ConnectionStatus'
+            $status.PSObject.Properties.Name | Should -BeExactly @('ConnectionPresent', 'RetainedBrowserProfile')
             $connection.PSObject.Properties.Name | Should -Not -Contain 'RetainedProfilePath'
             Should -Invoke Invoke-M365BrowserAuthentication -Times 0 -Exactly
             Should -Invoke Invoke-WebRequest -Times 0 -Exactly

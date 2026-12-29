@@ -15,10 +15,12 @@
         Bypasses the cache and forces a fresh retrieval.
 
     .PARAMETER Raw
-        Returns the raw company settings payload for the selected section.
+        Returns the selected payload, streaming individual array rows. Grouped
+        views retain arrays in their properties.
 
     .PARAMETER RawJson
-        Returns the raw company settings payload serialized as formatted JSON.
+        Returns formatted JSON, preserving empty and single-item arrays. Takes
+        precedence over Raw.
 
     .EXAMPLE
         Get-M365AdminCompanySetting -Name Profile
@@ -81,8 +83,8 @@
             if ($Name -eq 'DataLocation') {
                 $dataLocationHeaders = Get-M365PortalContextHeaders -Context DataLocation
                 $rawResult = [ordered]@{
-                    DataLocationAndCommitments = Get-M365AdminPortalData -Path '/admin/api/tenant/datalocationandcommitments' -CacheKey 'M365AdminCompanySetting:DataLocationAndCommitments' -Headers $dataLocationHeaders -Force:$forceRequested
-                    LocalDataLocation = Get-M365AdminPortalData -Path '/admin/api/tenant/localdatalocation' -CacheKey 'M365AdminCompanySetting:LocalDataLocation' -Headers $dataLocationHeaders -Force:$forceRequested
+                    DataLocationAndCommitments = Get-M365AdminPortalData -Path '/admin/api/tenant/datalocationandcommitments' -CacheKey 'M365AdminCompanySetting:DataLocationAndCommitments' -Headers $dataLocationHeaders -Force:$forceRequested -PreserveJsonArray
+                    LocalDataLocation = Get-M365AdminPortalData -Path '/admin/api/tenant/localdatalocation' -CacheKey 'M365AdminCompanySetting:LocalDataLocation' -Headers $dataLocationHeaders -Force:$forceRequested -PreserveJsonArray
                 }
 
                 $items = [ordered]@{
