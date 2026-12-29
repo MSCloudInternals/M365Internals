@@ -48,26 +48,70 @@
 }
 
 Describe 'Privately imported command catalog' {
-    It 'finds its own exports when imported only inside a wrapper module' {
+    BeforeAll {
+        # The test runner reloads the .psm1 for internal tests. Load the manifest
+        # in a clean runspace for the public exports and their actual format data.
         $manifest = (Resolve-Path "$PSScriptRoot/../../M365Internals/M365Internals.psd1").Path
         $shell = [powershell]::Create()
         try {
-            $result = $shell.AddScript({
+            $snapshot = $shell.AddScript({
                 param($path)
                 $ErrorActionPreference = 'Stop'
                 $wrapper = New-Module -ArgumentList $path -ScriptBlock {
                     param($manifestPath)
-                    Import-Module $manifestPath -Scope Local
+                    $module = Import-Module $manifestPath -Scope Local -PassThru
                     function Get-PrivateCatalog { Get-M365AdminCommandCatalog }
                     Export-ModuleMember -Function Get-PrivateCatalog
                 }
-                & $wrapper { Get-PrivateCatalog }
-            }).AddArgument($manifest).Invoke()
+                & $wrapper {
+                    $entries = @(Get-PrivateCatalog)
+                    [pscustomobject]@{
+                        Commands = $module.ExportedCommands
+                        Entries = $entries
+                        Groups = @(Get-M365AdminCommandCatalog -Raw)
+                        Json = Get-M365AdminCommandCatalog -RawJson
+                        Table = $entries | Out-String -Width 80
+                    }
+                }
+            }).AddArgument($manifest).Invoke()[0]
             $shell.Streams.Error | Should -BeNullOrEmpty
-            $result | Should -HaveCount 81
-            $result.Cmdlet | Should -Contain 'Get-M365AdminDomain'
-            $result.Cmdlet | Should -Contain 'Disconnect-M365Portal'
         }
         finally { $shell.Dispose() }
+    }
+
+    It 'lists its own exports and their declared parameter metadata in every view' {
+        $entries = $snapshot.Entries
+        ($entries.Cmdlet | Sort-Object) | Should -BeExactly ($snapshot.Commands.Keys | Sort-Object)
+        foreach ($entry in $entries) {
+            $parameters = $snapshot.Commands[$entry.Cmdlet].Parameters
+            $values = foreach ($attribute in $parameters['Name'].Attributes) {
+                if ($attribute -is [System.Management.Automation.ValidateSetAttribute]) { $attribute.ValidValues }
+            }
+            ($entry.NameValues -is [array]) | Should -BeTrue -Because $entry.Cmdlet
+            ($entry.NameValues -join ',') | Should -BeExactly ($values -join ',') -Because $entry.Cmdlet
+            $entry.SupportsWhatIf | Should -Be $parameters.ContainsKey('WhatIf') -Because $entry.Cmdlet
+            $entry.SupportsRawOutput | Should -Be ($parameters.ContainsKey('Raw') -and $parameters.ContainsKey('RawJson'))
+            $entry.SupportsForce | Should -Be $parameters.ContainsKey('Force')
+        }
+
+        ConvertTo-Json -InputObject $snapshot.Groups.Cmdlets -Depth 30 |
+            Should -BeExactly (ConvertTo-Json -InputObject $entries -Depth 30)
+        $snapshot.Json | Should -BeExactly (ConvertTo-Json -InputObject $snapshot.Groups -Depth 30)
+    }
+
+    It 'renders every full name, selector count and capability in group order at width 80' {
+        $table = $snapshot.Table
+        $table | Should -Match 'Cmdlet +Names +Raw +Force +WhatIf'
+        $lines = $table -split '\r?\n' | ForEach-Object { ($_.Trim() -replace ' +', ' ') }
+        $rows = $lines | Where-Object { $_ -match '^[A-Za-z]+-' }
+        $expected = foreach ($entry in $snapshot.Entries) {
+            $entry.Cmdlet, $entry.NameValues.Count, $entry.SupportsRawOutput, $entry.SupportsForce, $entry.SupportsWhatIf -join ' '
+        }
+        $rows | Should -BeExactly $expected
+        $definitions = InModuleScope M365Internals { Get-M365AdminCommandCatalogGroupDefinitions | Sort-Object Order }
+        ($lines -like 'Group: *') | Should -BeExactly ($definitions | ForEach-Object { "Group: $($_.Title)" })
+        foreach ($group in $snapshot.Groups) {
+            $group.Cmdlets.Cmdlet | Should -BeExactly ($group.Cmdlets.Cmdlet | Sort-Object)
+        }
     }
 }

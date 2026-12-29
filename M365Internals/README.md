@@ -182,7 +182,7 @@ Navigation, shell, feature, bootstrap, and supporting platform metadata.
 | Cmdlet | Description |
 | --- | --- |
 | Get-M365AdminBillingSetting | Retrieves a billing, licensing, or marketplace view from the Microsoft 365 admin center. |
-| Get-M365AdminCommandCatalog | Retrieves the functional command catalog for M365Internals. |
+| Get-M365AdminCommandCatalog | Lists M365Internals commands, valid -Name choices and preview support offline. |
 | Get-M365AdminDirectorySyncError | Retrieve directory sync error rows from the admin center settings surface |
 | Get-M365AdminEdgeSiteList | Retrieve Microsoft Edge enterprise site lists and notifications |
 | Get-M365AdminFeature | Retrieve admin center feature metadata, including the explicit Agent365Config selector |
@@ -248,10 +248,12 @@ You can browse the catalog and inspect examples before signing in.
 
 ```powershell
 Get-M365AdminCommandCatalog -Group TenantUsersAndRelationships
-Get-Help Get-M365AdminCompanySetting -Examples
+(Get-M365AdminCommandCatalog -CmdletName Get-M365AdminCompanySetting).NameValues
+Get-Command Set-M365AdminCompanySetting | Get-M365AdminCommandCatalog
+Get-Help Set-M365AdminCompanySetting -Examples
 ```
 
-For a first tenant read, follow the [account and tenant verification example](https://github.com/MSCloudInternals/M365Internals#first-read).
+For a verified tenant read, unavailable results and a `-WhatIf` preview, follow the [first read example](https://github.com/MSCloudInternals/M365Internals#first-read).
 
 ### Authentication examples
 

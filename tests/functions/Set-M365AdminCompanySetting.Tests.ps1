@@ -51,6 +51,20 @@
         }
     }
 
+    It 'previews the documented Profile change against a fresh baseline without submitting it' {
+        $preview = Get-M365AdminCommandCatalog -CmdletName '*CompanySetting' |
+            Where-Object { $_.SupportsWhatIf -and $_.NameValues -contains 'Profile' }
+        $preview.Cmdlet | Should -BeExactly 'Set-M365AdminCompanySetting'
+
+        Set-M365AdminCompanySetting -Name Profile -Settings @{ Name = 'Contoso' } -WhatIf
+
+        Should -Invoke Get-M365AdminSettingsWriteBaseline -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
+            $Path -eq '/admin/api/Settings/company/profile'
+        }
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 0 -Exactly
+        Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 0 -Exactly
+    }
+
     It 'skips the write, cache invalidation and readback under WhatIf even with PassThru' {
         Mock -ModuleName M365Internals Get-M365AdminCompanySetting { throw 'Unexpected readback' }
 

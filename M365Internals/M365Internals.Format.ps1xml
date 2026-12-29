@@ -346,39 +346,50 @@
       <ViewSelectedBy>
         <TypeName>M365Admin.CommandCatalog.Entry</TypeName>
       </ViewSelectedBy>
+      <GroupBy>
+        <PropertyName>Group</PropertyName>
+      </GroupBy>
       <TableControl>
         <TableHeaders>
           <TableColumnHeader>
-            <Label>Group</Label>
-            <Width>30</Width>
-          </TableColumnHeader>
-          <TableColumnHeader>
             <Label>Cmdlet</Label>
-            <Width>38</Width>
+            <Width>48</Width>
           </TableColumnHeader>
           <TableColumnHeader>
-            <Label>Kind</Label>
-            <Width>10</Width>
+            <Label>Names</Label>
+            <Width>5</Width>
+            <Alignment>Right</Alignment>
           </TableColumnHeader>
           <TableColumnHeader>
             <Label>Raw</Label>
-            <Width>8</Width>
+            <Width>5</Width>
+          </TableColumnHeader>
+          <TableColumnHeader>
+            <Label>Force</Label>
+            <Width>5</Width>
+          </TableColumnHeader>
+          <TableColumnHeader>
+            <Label>WhatIf</Label>
+            <Width>6</Width>
           </TableColumnHeader>
         </TableHeaders>
         <TableRowEntries>
           <TableRowEntry>
             <TableColumnItems>
               <TableColumnItem>
-                <PropertyName>Group</PropertyName>
-              </TableColumnItem>
-              <TableColumnItem>
                 <PropertyName>Cmdlet</PropertyName>
               </TableColumnItem>
               <TableColumnItem>
-                <PropertyName>Kind</PropertyName>
+                <ScriptBlock>$_.NameValues.Count</ScriptBlock>
               </TableColumnItem>
               <TableColumnItem>
                 <PropertyName>SupportsRawOutput</PropertyName>
+              </TableColumnItem>
+              <TableColumnItem>
+                <PropertyName>SupportsForce</PropertyName>
+              </TableColumnItem>
+              <TableColumnItem>
+                <PropertyName>SupportsWhatIf</PropertyName>
               </TableColumnItem>
             </TableColumnItems>
           </TableRowEntry>
