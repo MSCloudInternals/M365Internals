@@ -24,6 +24,22 @@ Describe 'PR validation for Pester discovery errors' {
             ExpectedPassed = 2
             ExpectedFailed = 0
         }
+        @{
+            Scenario = 'an enabled category with no files'
+            FunctionFixture = $null
+            ExpectedError = '*Function*no tests*'
+            ExpectedTotal = 1
+            ExpectedPassed = 1
+            ExpectedFailed = 0
+        }
+        @{
+            Scenario = 'an enabled category with no runnable cases'
+            FunctionFixture = 'Describe "Fixture" { It "is skipped" -Skip { } }'
+            ExpectedError = '*Function*no tests*'
+            ExpectedTotal = 2
+            ExpectedPassed = 1
+            ExpectedFailed = 0
+        }
     ) {
         $repository = Join-Path $PSScriptRoot '../..'
         $fixture = Join-Path $TestDrive (New-Guid).Guid
@@ -40,7 +56,9 @@ Describe 'PR validation for Pester discovery errors' {
         Set-Content -LiteralPath (Join-Path $module 'M365Internals.psd1') -Value '@{ ModuleVersion = "1.0.0"; RootModule = "M365Internals.psm1" }'
         $null = New-Item -ItemType File -Path (Join-Path $module 'M365Internals.psm1')
         Set-Content -LiteralPath (Join-Path $general 'Passing.Tests.ps1') -Value 'Describe "Fixture" { It "passes" { 1 | Should -Be 1 } }'
-        Set-Content -LiteralPath (Join-Path $functions 'Broken.Tests.ps1') -Value $FunctionFixture
+        if ($null -ne $FunctionFixture) {
+            Set-Content -LiteralPath (Join-Path $functions 'Broken.Tests.ps1') -Value $FunctionFixture
+        }
 
         $pwsh = (Get-Process -Id $PID).Path
         $PSNativeCommandUseErrorActionPreference = $false
@@ -67,8 +85,17 @@ Describe 'PR validation for Pester discovery errors' {
         $summary.Steps[0].TotalCount | Should -Be $ExpectedTotal
         $summary.Steps[0].PassedCount | Should -Be $ExpectedPassed
         $summary.Steps[0].FailedCount | Should -Be $ExpectedFailed
-        $summary.Steps[0].SkippedCount | Should -Be 0
+        $summary.Steps[0].SkippedCount | Should -Be ($ExpectedTotal - $ExpectedPassed - $ExpectedFailed)
         $passingXml = [xml](Get-Content -LiteralPath (Join-Path $results 'TEST-Passing.Tests.xml') -Raw)
         $passingXml.SelectSingleNode('//test-case').result | Should -Be 'Success'
+
+        if ($expectedSuccess) {
+            $runner = Join-Path $tests 'pester.ps1'
+            $output = & $pwsh -NoProfile -NonInteractive -File $runner -Include 'Passing*' 2>&1
+            $LASTEXITCODE | Should -Be 0 -Because ($output -join [Environment]::NewLine)
+            $output = & $pwsh -NoProfile -NonInteractive -File $runner -Include 'NoMatch*' 2>&1
+            $LASTEXITCODE | Should -Not -Be 0
+            ($output -join ' ') | Should -Match 'No tests'
+        }
     }
 }

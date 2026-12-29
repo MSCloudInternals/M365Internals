@@ -58,8 +58,10 @@ $suiteErrors = [System.Collections.Generic.List[string]]::new()
 $config = New-PesterConfiguration
 $config.TestResult.Enabled = $true
 
+$filtered = $Include -ne '*' -or $Exclude -ne ''
 foreach ($category in 'General', 'Function')
 {
+	$executed = 0
 	if ($category -eq 'General')
 	{
 		if (-not $TestGeneral) { continue }
@@ -88,6 +90,7 @@ foreach ($category in 'General', 'Function')
 		foreach ($result in $results)
 		{
 			$totalRun += $result.TotalCount
+			$executed += $result.PassedCount + $result.FailedCount
 			$totalFailed += $result.FailedCount
 			$suiteResults.Add([pscustomobject]@{
 				Category = $category
@@ -123,6 +126,9 @@ foreach ($category in 'General', 'Function')
 			}
 		}
 	}
+	if (-not $filtered -and $executed -eq 0) {
+		$suiteErrors.Add("$category category ran no tests.")
+	}
 }
 
 if ($testresults.Count -gt 0)
@@ -149,8 +155,12 @@ $summary = [pscustomobject]@{
 	ScriptAnalyzer = $global:__pester_data.ScriptAnalyzer
 }
 
+if ($suiteErrors.Count -eq 0 -and $summary.PassedCount + $totalFailed -eq 0) {
+	$suiteErrors.Add("No tests ran. Check the enabled categories and filters (Include='$Include', Exclude='$Exclude').")
+}
+
 if ($totalFailed -eq 0 -and $suiteErrors.Count -eq 0) {
-	Write-Host "All $totalRun tests executed without a single failure!"
+	Write-Host "Discovered $totalRun tests. Passed $($summary.PassedCount), skipped $($summary.SkippedCount), failed 0."
 }
 else {
 	$failureMessage = "$totalFailed / $totalRun tests failed!"
