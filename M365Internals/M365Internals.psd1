@@ -2,7 +2,7 @@
 
     RootModule        = 'M365Internals.psm1'
 
-    ModuleVersion     = '0.1.1'
+    ModuleVersion     = '0.2.0'
 
     PowerShellVersion = '7.6'
 
@@ -114,7 +114,7 @@
 
             ProjectUri   = 'https://github.com/MSCloudInternals/M365Internals'
 
-            ReleaseNotes = 'Version 0.1.1 requires PowerShell 7.6 or later. Fixes Group paging and empty responses, prevents caching malformed JSON and reduces duplicate requests when refreshing agent views. Browse all 80 commands offline with Get-M365AdminCommandCatalog. Connect with Connect-M365Portal and verify the account and tenant with Test-M365PortalIdentity. Preview settings changes with -WhatIf. Multi-step updates can leave earlier changes in place if a later step fails. The module uses undocumented APIs that can change without notice. Availability varies by tenant and permissions.'
+            ReleaseNotes = 'Version 0.2.0 requires PowerShell 7.6 or later. Disconnect-M365Portal clears the local connection and all cached tenant data while preserving browser profiles and caller-supplied sessions. It does not sign you out of Microsoft 365. Settings commands share endpoint definitions and guarded update preparation. Browse all 81 commands offline with Get-M365AdminCommandCatalog. Connect with Connect-M365Portal and verify the account and tenant with Test-M365PortalIdentity. Preview settings changes with -WhatIf. Multi-step updates can leave earlier changes in place if a later step fails. The module uses undocumented APIs that can change without notice. Availability varies by tenant and permissions.'
 
         }
 
