@@ -1,4 +1,6 @@
-﻿function Assert-M365PortalConnectionGeneration {
+﻿$script:m365PortalConnectionGeneration = [guid]::Empty
+
+function Assert-M365PortalConnectionGeneration {
     <#
     .SYNOPSIS
         Checks that the active portal connection has not been replaced since preflight.

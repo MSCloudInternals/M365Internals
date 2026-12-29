@@ -81,6 +81,7 @@
     }
     $resolvedHeaders = Merge-M365PortalHeaderMap -Maps $script:m365PortalHeaders, $contextHeaders, $brokerHeaders
 
+    $readContext = Get-M365CacheReadContext
     try {
         $rawToken = Invoke-RestMethod -Debug:$false -Verbose:$false -Uri $uri -Method Get -ContentType 'application/json' -WebSession $script:m365PortalSession -Headers $resolvedHeaders -ErrorAction Stop
     }
@@ -121,6 +122,7 @@
     }
     $result.PSObject.TypeNames.Insert(0, 'M365Portal.AccessToken')
 
+    Assert-M365CacheReadConnection -Context $readContext
     if ($storedTokenMetadata) {
         $script:m365PortalSession | Add-Member -NotePropertyName M365TokenMetadata -NotePropertyValue $storedTokenMetadata -Force
         $script:m365PortalSession | Add-Member -NotePropertyName M365TokenRefreshSatisfiedUntilUtc -NotePropertyValue $null -Force
@@ -135,6 +137,7 @@
         $ttlMinutes = 1
     }
 
+    Assert-M365CacheReadConnection -Context $readContext
     Set-M365Cache -CacheKey $cacheKey -Value $result -TTLMinutes $ttlMinutes | Out-Null
     return $result
 }

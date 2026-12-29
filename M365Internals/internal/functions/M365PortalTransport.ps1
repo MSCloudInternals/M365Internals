@@ -453,6 +453,7 @@ function Get-M365AdminPortalData {
             'https://admin.cloud.microsoft/{0}' -f $Path
         }
 
+        $readContext = Get-M365CacheReadContext
         try {
             $requestParams = @{
                 Uri     = $uri
@@ -480,6 +481,9 @@ function Get-M365AdminPortalData {
 
         if ($script:m365SettingsReadbackContext) {
             Assert-M365AdminSettingsReadback -Context $script:m365SettingsReadbackContext -Uri $uri
+        }
+        else {
+            Assert-M365CacheReadConnection -Context $readContext
         }
         if ($null -eq $result) {
             return $null

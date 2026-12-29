@@ -85,6 +85,7 @@
             )
         }
 
+        $readContext = Get-M365CacheReadContext
         try {
             $result = Invoke-M365AdminGraphRequest -Path '/beta/$batch' -Method Post -AdminAppRequest '/Settings/enhancedRestore' -Body $batchBody
         }
@@ -94,8 +95,10 @@
 
         $summary = ConvertTo-M365AdminEnhancedRestoreStatus -InputObject $result
 
+        Assert-M365CacheReadConnection -Context $readContext
         if ((@($result.responses | Where-Object { $_.status -ge 400 })).Count -eq 0) {
             Set-M365Cache -CacheKey $summaryCacheKey -Value $summary -TTLMinutes 15 | Out-Null
+            Assert-M365CacheReadConnection -Context $readContext
             Set-M365Cache -CacheKey $rawCacheKey -Value $result -TTLMinutes 15 | Out-Null
         }
 
