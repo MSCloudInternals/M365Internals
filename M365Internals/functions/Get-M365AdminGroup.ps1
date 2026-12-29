@@ -76,15 +76,17 @@
                 $tokenHash = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($tokenBytes))
                 $cacheKey = '{0}:Page:{1}' -f $cacheKey, $tokenHash
             }
-            $currentCacheValue = Get-M365Cache -CacheKey $cacheKey -ErrorAction SilentlyContinue
-            if (-not $Force -and $currentCacheValue -and $currentCacheValue.NotValidAfter -gt (Get-Date)) {
-                Write-Verbose "Using cached $cacheKey data"
-                $result = ConvertTo-M365AdminResult -InputObject $currentCacheValue.Value -TypeName 'M365Admin.Group.Groups' -Category 'Groups' -ItemName 'Groups' -Endpoint '/admin/api/groups/GetGroups'
-                return Resolve-M365AdminOutput -DefaultValue $result -RawValue $currentCacheValue.Value -Raw:$Raw -RawJson:$RawJson
-            }
-            elseif ($Force) {
+            if ($Force) {
                 Write-Verbose 'Force parameter specified, bypassing cache'
                 Clear-M365Cache -CacheKey $cacheKey
+            }
+            else {
+                $currentCacheValue = Get-M365Cache -CacheKey $cacheKey -ErrorAction SilentlyContinue
+                if ($currentCacheValue -and $currentCacheValue.NotValidAfter -gt (Get-Date)) {
+                    Write-Verbose "Using cached $cacheKey data"
+                    $result = ConvertTo-M365AdminResult -InputObject $currentCacheValue.Value -TypeName 'M365Admin.Group.Groups' -Category 'Groups' -ItemName 'Groups' -Endpoint '/admin/api/groups/GetGroups'
+                    return Resolve-M365AdminOutput -DefaultValue $result -RawValue $currentCacheValue.Value -JsonDepth 100 -Raw:$Raw -RawJson:$RawJson
+                }
             }
 
             $result = Invoke-M365PortalRequest -Path '/admin/api/groups/GetGroups' -Method Post -Headers @{ 'x-adminapp-request' = '/orgsettings/payasyougo' } -Body @{
@@ -95,16 +97,26 @@
                 SortField = 'GroupName'
             } -RawResponse
 
-            $parsedResult = if ([string]::IsNullOrWhiteSpace($result.Content)) {
-                $null
-            }
-            else {
-                $result.Content | ConvertFrom-Json -Depth 20
+            $parsedResult = $null
+            if (-not [string]::IsNullOrWhiteSpace($result.Content)) {
+                try {
+                    $parsedResult = ConvertFrom-Json -InputObject $result.Content -NoEnumerate -ErrorAction Stop
+                    $pageTokenProperty = if ($null -ne $parsedResult) { $parsedResult.PSObject.Properties['PageToken'] }
+                    if ($pageTokenProperty -and $pageTokenProperty.Value -is [datetime]) {
+                        # Recover the opaque cursor text while retaining normal date conversion elsewhere.
+                        $parsedResult.PageToken = (ConvertFrom-Json -InputObject $result.Content -DateKind String -ErrorAction Stop).PageToken
+                    }
+                }
+                catch {
+                    throw 'Could not decode the Groups JSON response.'
+                }
             }
 
-            Set-M365Cache -CacheKey $cacheKey -Value $parsedResult -TTLMinutes 15 | Out-Null
+            if ($null -ne $parsedResult) {
+                Set-M365Cache -CacheKey $cacheKey -Value $parsedResult -TTLMinutes 15 | Out-Null
+            }
             $result = ConvertTo-M365AdminResult -InputObject $parsedResult -TypeName 'M365Admin.Group.Groups' -Category 'Groups' -ItemName 'Groups' -Endpoint '/admin/api/groups/GetGroups'
-            return Resolve-M365AdminOutput -DefaultValue $result -RawValue $parsedResult -Raw:$Raw -RawJson:$RawJson
+            return Resolve-M365AdminOutput -DefaultValue $result -RawValue $parsedResult -JsonDepth 100 -Raw:$Raw -RawJson:$RawJson
         }
 
         $path = switch ($Name) {
