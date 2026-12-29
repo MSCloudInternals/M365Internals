@@ -111,8 +111,8 @@
             }
         }
 
-        $seed = Get-Content -LiteralPath "$repoRoot/M365Ray/CmdletApiMapping.json" -Raw | ConvertFrom-Json
-        $checked = foreach ($mapping in $seed) {
+        $registry = Import-PortalSurfaceRegistry -RepositoryRoot $repoRoot
+        $checked = foreach ($mapping in $registry.CmdletMappingOverrides) {
             $key = "$($mapping.Cmdlet)|$($mapping.Parameters.Name)"
             if (!$paths.ContainsKey($key)) { continue }
             $mapping.ApiUri | Should -BeExactly "https://admin.cloud.microsoft$($paths[$key])" -Because $key
@@ -219,9 +219,11 @@ function Set-M365AdminAppSetting {
 '@ | Set-Content "$root/M365Internals/internal/data/AdminSettingDefinitions.psd1"
         @'
 {"CmdletOperations":[{"Cmdlet":"Set-M365AdminAppSetting","Method":"Post","PathTemplate":"/admin/api/settings/apps/store"}],
+ "CmdletMappingOverrides":[{"Cmdlet":"Set-M365AdminAppSetting","Method":"POST","ApiUri":"https://admin.cloud.microsoft/admin/api/settings/apps/store"}],
  "PlaywrightPlans":[],"InteractiveSurfaces":[]}
 '@ | Set-Content "$root/build/metadata/portal-surface-registry.json"
-        '[{"Cmdlet":"Set-M365AdminAppSetting","Method":"POST","ApiUri":"https://admin.cloud.microsoft/admin/api/settings/apps/store"}]' |
+        # A stale browser file must not supply evidence for the unrelated billing read.
+        '[{"Cmdlet":"Get-M365AdminBillingSetting","Method":"GET","ApiUri":"https://admin.cloud.microsoft/admin/api/billing/BillingModel"}]' |
             Set-Content "$root/M365Ray/CmdletApiMapping.json"
         '/admin/api/billing/BillingModel' | Set-Content "$root/docs/guide.md", "$root/tests/Example.Tests.ps1"
         @'
@@ -236,6 +238,11 @@ paths:
       operationId: Sample.Unmapped
 '@ | Set-Content "$root/sample.yml"
         $sample = Compare-M365AdminSpecCoverage -RepositoryRoot $root -SpecRoot $root -OutputDirectory "$root/out"
+        $commands = @{}
+        $inventory = Get-M365AdminSpecCoverageCmdletInventory $root $commands
+        $mapping = Get-M365AdminSpecCoverageRoutes $root $commands $inventory | Where-Object Source -eq 'CmdletApiMapping'
+        $mapping.PathTemplate | Should -BeExactly '/admin/api/settings/apps/store'
+        $mapping.Method | Should -BeExactly 'POST'
         ($sample.Details | Where-Object Method -eq 'Patch').MappedCmdlets | Should -Be @('Set-M365AdminAppSetting')
         ($sample.Details | Where-Object Method -eq 'Post').CoverageStatus | Should -Be 'RouteReferenceOnly'
         ($sample.Details | Where-Object Method -eq 'Get').CoverageStatus | Should -Be 'MissingFromRegistryAndCode'

@@ -109,75 +109,18 @@ function Update-FunctionsToExport {
     if ($updated -cne $content) { Write-TextFile $Path $updated }
 }
 
-function Update-CmdletApiMappings {
-    param([object[]]$Cmdlets, $Registry)
-
-    # The Chromium seed selects the supported routes, aliases and first-match order.
-    # A setting definition alone does not specify a browser binding or a preferred alias.
-    $path = Join-Path $repoRoot 'M365Ray/CmdletApiMapping.json'
-    $getters = $Cmdlets.Name -like 'Get-*'
-    $mappings = [ordered]@{}
-    $removed = 0
-    if (Test-Path -LiteralPath $path) {
-        $seed = (Get-Content -LiteralPath $path -Raw).TrimStart([char]0xFEFF) | ConvertFrom-Json -DateKind String
-        foreach ($entry in $seed) {
-            if ($entry.Cmdlet -notin $getters) {
-                $removed++
-                continue
-            }
-            $mappings["$($entry.Cmdlet)|$($entry.ApiUri)"] = ConvertTo-PortalSurfaceOrderedData $entry
-        }
-    }
-
-    # Registry fields replace whole bindings. Keep unspecified seed fields and
-    # append missing overrides in key order without moving existing entries.
-    $overrides = @{}
-    foreach ($entry in Convert-PortalSurfaceRegistryToCmdletApiMappings -ValidatedRegistry $Registry) {
-        $overrides["$($entry.Cmdlet)|$($entry.ApiUri)"] = $entry
-    }
-    $added = 0
-    $updated = 0
-    foreach ($key in $overrides.Keys | Sort-Object) {
-        $override = $overrides[$key]
-        $existing = $mappings[$key]
-        if (!$existing) {
-            $mappings[$key] = $override
-            $added++
-            continue
-        }
-
-        $merged = [ordered]@{ Cmdlet = $existing.Cmdlet; ApiUri = $existing.ApiUri }
-        foreach ($field in 'Method', 'Parameters', 'SwitchParameters', 'MatchBodyIncludes') {
-            if ($override.Contains($field)) { $merged[$field] = $override[$field] }
-            elseif ($existing.Contains($field)) { $merged[$field] = $existing[$field] }
-        }
-        if (($merged | ConvertTo-Json -Depth 20 -Compress) -cne ($existing | ConvertTo-Json -Depth 20 -Compress)) {
-            $updated++
-        }
-        $mappings[$key] = $merged
-    }
-
-    Sync-BrowserDataFile -Path $path -Values @($mappings.Values)
-    Write-Host "API mappings: $($mappings.Count) total ($added new, $updated updated, $removed removed)" -ForegroundColor Green
-}
-
 function Sync-BrowserDataFile {
-    param([string]$Path, [object[]]$Values)
+    param([string]$FileName, [object[]]$Values, [switch]$Bom)
 
-    # Preserve formatting only for strictly valid JSON with the same values.
-    $current = if (Test-Path -LiteralPath $Path) { Get-Content -LiteralPath $Path -Raw }
-    $existing = $null
-    if (![string]::IsNullOrWhiteSpace($current) -and (Test-Json -Json $current -ErrorAction SilentlyContinue)) {
-        try {
-            $existing = ConvertFrom-Json -InputObject $current -NoEnumerate -DateKind String -ErrorAction Stop
+    # Both packages use LF with no trailing newline. Only the mapping has a BOM.
+    $json = (ConvertTo-Json -InputObject $Values -Depth 20).Replace("`r`n", "`n")
+    $encoding = [Text.UTF8Encoding]::new($Bom.IsPresent)
+    [byte[]]$bytes = $encoding.GetPreamble() + $encoding.GetBytes($json)
+    foreach ($package in 'M365Ray', 'M365Ray Firefox') {
+        $path = Join-Path $repoRoot "$package/$FileName"
+        if (!(Test-Path -LiteralPath $path) -or ![Linq.Enumerable]::SequenceEqual($bytes, [IO.File]::ReadAllBytes($path))) {
+            [IO.File]::WriteAllBytes($path, $bytes)
         }
-        catch {
-            Write-Verbose "Regenerating invalid JSON in $Path"
-        }
-    }
-    if ((ConvertTo-Json -InputObject $existing -Depth 20 -Compress) -cne
-        (ConvertTo-Json -InputObject $Values -Depth 20 -Compress)) {
-        Write-TextFile $Path (ConvertTo-Json -InputObject $Values -Depth 20)
     }
 }
 
@@ -187,16 +130,25 @@ if (!$cmdlets.Count) {
 }
 
 $registry = Get-PortalSurfaceRegistry -RepositoryRoot $repoRoot
+$mappings = @(Convert-PortalSurfaceRegistryToCmdletApiMappings -ValidatedRegistry $registry)
+$getters = $cmdlets.Name -like 'Get-*'
+foreach ($mapping in $mappings) {
+    if ($mapping.Cmdlet -notin $getters) {
+        throw "CmdletMappingOverrides references missing exported getter '$($mapping.Cmdlet)' for '$($mapping.ApiUri)'."
+    }
+}
+$prefixes = @(Get-PortalSurfaceTrackedRequestPrefixes -ValidatedRegistry $registry)
+
 Write-Host ("Discovered {0} public cmdlets." -f $cmdlets.Count) -ForegroundColor Cyan
 Update-ReadmeCmdletTable -Path (Join-Path $repoRoot 'README.md') -Cmdlets $cmdlets
 Update-ReadmeCmdletTable -Path (Join-Path $moduleRoot 'README.md') -Cmdlets $cmdlets
 Update-FunctionsToExport -Path (Join-Path $moduleRoot 'M365Internals.psd1') -Cmdlets $cmdlets
-Update-CmdletApiMappings -Cmdlets $cmdlets -Registry $registry
-$prefixes = @(Get-PortalSurfaceTrackedRequestPrefixes -ValidatedRegistry $registry)
-Sync-BrowserDataFile -Path (Join-Path $repoRoot 'M365Ray/TrackedRequestPrefixes.json') -Values $prefixes
+Sync-BrowserDataFile -FileName 'CmdletApiMapping.json' -Values $mappings -Bom
+Sync-BrowserDataFile -FileName 'TrackedRequestPrefixes.json' -Values $prefixes
+Write-Host "API mappings: $($mappings.Count) total" -ForegroundColor Green
 Write-Host "Tracked request prefixes: $($prefixes.Count) total" -ForegroundColor Green
 
-foreach ($asset in 'CmdletApiMapping.json', 'TrackedRequestPrefixes.json', 'panel.js', 'panel.css', 'devtools.js') {
+foreach ($asset in 'panel.js', 'panel.css', 'devtools.js') {
     $source = Join-Path $repoRoot "M365Ray/$asset"
     $destination = Join-Path $repoRoot "M365Ray Firefox/$asset"
     if (!(Test-Path -LiteralPath $destination) -or (Get-FileHash -LiteralPath $destination).Hash -ne (Get-FileHash -LiteralPath $source).Hash) {

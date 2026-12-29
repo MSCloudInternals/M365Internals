@@ -120,7 +120,7 @@ Known tenant-specific or optional sections should still be expected to return st
 The repo now keeps the browser-capture and discovery inventory in `build/metadata/portal-surface-registry.json` instead of scattering that knowledge only across ad hoc scripts and extension mappings.
 
 - The registry records normalized request templates without tenant-specific values, discovery-only surfaces, top-level portal routes, route interaction recipes, write-probe candidates, and the header profiles needed for browser-backed captures.
-- `build/Sync-CmdletDocumentation.ps1` still traces representative cmdlet invocations, but it now also consumes registry-backed mapping overrides before writing `M365Ray/CmdletApiMapping.json` and `M365Ray/TrackedRequestPrefixes.json`.
+- Edit `CmdletMappingOverrides` and `TrackedPrefixes` in the registry, then run `pwsh -NoProfile -File build/Sync-CmdletDocumentation.ps1` to regenerate both browsers’ JSON files. The historical key `CmdletMappingOverrides` holds the complete mapping list in first-match order. Coverage reads this same list directly.
 - `build/export-settings-surface-captures.ps1` now generates its Playwright browser plan from the registry.
 - `build/run-edge-agent-copilot-browser-capture.ps1` generates the Agent/Copilot browser plan from the same registry.
 - `build/run-edge-portal-surface-discovery.ps1` now applies route-specific interaction recipes, records normalized snapshots, and writes a diff against the previous discovery run so maintainers can spot newly introduced portal features or changed request shapes.

@@ -291,7 +291,19 @@ function Test-PortalSurfaceRegistry {
         Add-PortalSurfaceValidationIssue -Issues $issues -Code 'DuplicateWriteProbePlanId' -Location 'WriteProbePlans' -Message ("The write probe plan id '{0}' appears more than once." -f $duplicatePlanId.Name)
     }
 
-    foreach ($mapping in @($Registry.CmdletMappingOverrides)) {
+    # The historical key holds the complete first-match order for both browsers.
+    if ($Registry.CmdletMappingOverrides -isnot [array]) {
+        Add-PortalSurfaceValidationIssue -Issues $issues -Code 'InvalidMappingList' -Location 'CmdletMappingOverrides' -Message 'Expected an ordered array of browser mappings.'
+    }
+    $mappingKeys = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($mapping in $Registry.CmdletMappingOverrides) {
+        if ($null -eq $mapping) {
+            Add-PortalSurfaceValidationIssue -Issues $issues -Code 'InvalidMapping' -Location 'CmdletMappingOverrides' -Message 'A browser mapping cannot be null.'
+            continue
+        }
+        if (!$mappingKeys.Add("$($mapping.Cmdlet)|$($mapping.ApiUri)")) {
+            Add-PortalSurfaceValidationIssue -Issues $issues -Code 'DuplicateCmdletMapping' -Location "CmdletMappingOverrides/$($mapping.Cmdlet)" -Message "Duplicate cmdlet and URI '$($mapping.ApiUri)'."
+        }
         $validationMapping = $mapping
         if ($mapping.ApiUri -is [string] -and $mapping.ApiUri.Contains('{')) {
             # Mask local bindings on a copy, leaving the authority, fragment and

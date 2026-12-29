@@ -15,6 +15,7 @@ param(
 )
 
 Set-StrictMode -Version 1.0
+. (Join-Path $PSScriptRoot 'PortalSurfaceRegistry.ps1')
 
 function Get-M365AdminSpecOperations {
     [CmdletBinding()]
@@ -125,11 +126,9 @@ function Get-M365AdminSpecCoverageRegistryOperations {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
-        [string]$RepositoryRoot
+        [string]$RepositoryRoot,
+        $Registry = (Import-PortalSurfaceRegistry -RepositoryRoot $RepositoryRoot)
     )
-
-    . (Join-Path (Join-Path $RepositoryRoot 'build') 'PortalSurfaceRegistry.ps1')
-    $registry = Import-PortalSurfaceRegistry -RepositoryRoot $RepositoryRoot
 
     $operations = @(
         foreach ($operation in $registry.CmdletOperations) {
@@ -175,26 +174,27 @@ function Get-M365AdminSpecCoverageRegistryOperations {
 }
 
 function Get-M365AdminSpecCoverageRoutes {
-    param($RepositoryRoot, $CommandAsts, $CmdletInventory)
+    param($RepositoryRoot, $CommandAsts, $CmdletInventory, $Registry)
 
     $inventory = @{}
     foreach ($entry in $CmdletInventory) { $inventory[$entry.Cmdlet] = $entry }
-    $mappingFile = Join-Path $RepositoryRoot 'M365Ray/CmdletApiMapping.json'
-    if (Test-Path -LiteralPath $mappingFile) {
-        foreach ($mapping in (Get-Content -LiteralPath $mappingFile -Raw | ConvertFrom-Json)) {
-            if ($mapping.ApiUri -notmatch '^https://admin\.cloud\.microsoft(/.*)$') { continue }
-            $route = $Matches[1]
-            $command = $inventory[$mapping.Cmdlet]
-            $method = if ($mapping.Method) { $mapping.Method } elseif ($command.Verb -eq 'Get') { 'Get' }
-            $validName = $mapping.Parameters.Name -notlike 'fixed:*' -or
-                $mapping.Parameters.Name.Substring(6) -in $command.NameValues
-            [pscustomobject]@{
-                Source = 'CmdletApiMapping'
-                PathTemplate = $route
-                Method = $method
-                # A body-specific batch reader cannot implement arbitrary batches.
-                RequestName = if ($command -and $validName -and !$mapping.MatchBodyIncludes) { $command.Cmdlet }
-            }
+    # Standalone AST fixtures can omit the registry. Never read generated extension files.
+    if ($null -eq $Registry -and (Test-Path -LiteralPath (Get-PortalSurfaceRegistryPath -RepositoryRoot $RepositoryRoot))) {
+        $Registry = Import-PortalSurfaceRegistry -RepositoryRoot $RepositoryRoot
+    }
+    foreach ($mapping in $Registry.CmdletMappingOverrides) {
+        if ($mapping.ApiUri -notmatch '^https://admin\.cloud\.microsoft(/.*)$') { continue }
+        $route = $Matches[1]
+        $command = $inventory[$mapping.Cmdlet]
+        $method = if ($mapping.Method) { $mapping.Method } elseif ($command.Verb -eq 'Get') { 'Get' }
+        $validName = $mapping.Parameters.Name -notlike 'fixed:*' -or
+            $mapping.Parameters.Name.Substring(6) -in $command.NameValues
+        [pscustomobject]@{
+            Source = 'CmdletApiMapping'
+            PathTemplate = $route
+            Method = $method
+            # A body-specific batch reader cannot implement arbitrary batches.
+            RequestName = if ($command -and $validName -and !$mapping.MatchBodyIncludes) { $command.Cmdlet }
         }
     }
 
@@ -389,10 +389,12 @@ function Compare-M365AdminSpecCoverage {
     }
 
     $specOperations = @(Get-M365AdminSpecOperations -SpecRoot $resolvedSpecRoot)
-    $registryOperations = @(Get-M365AdminSpecCoverageRegistryOperations -RepositoryRoot $resolvedRepositoryRoot)
+    # Keep stale declarations visible as evidence, independently of the implementation.
+    $registry = Import-PortalSurfaceRegistry -RepositoryRoot $resolvedRepositoryRoot
+    $registryOperations = @(Get-M365AdminSpecCoverageRegistryOperations -RepositoryRoot $resolvedRepositoryRoot -Registry $registry)
     $commandAsts = @{}
     $cmdletInventory = @(Get-M365AdminSpecCoverageCmdletInventory -RepositoryRoot $resolvedRepositoryRoot -CommandAsts $commandAsts)
-    $routes = @(Get-M365AdminSpecCoverageRoutes $resolvedRepositoryRoot $commandAsts $cmdletInventory)
+    $routes = @(Get-M365AdminSpecCoverageRoutes $resolvedRepositoryRoot $commandAsts $cmdletInventory -Registry $registry)
     # Compare whole paths, ignoring query values and placeholder spelling. Keep
     # registry provenance separate from inferred calls and bare code references.
     $byPath = @{}

@@ -97,26 +97,71 @@
 		(Get-FileHash $copy).Hash | Should -Be (Get-FileHash $source).Hash
 	}
 
-	It "Keeps seed order and aliases, removes stale commands and overlays registry fields" {
-		$source = Join-Path $tempRoot 'M365Ray/CmdletApiMapping.json'
-		$seed = Get-Content -LiteralPath $source -Raw | ConvertFrom-Json
-		$alias = $seed | Where-Object { $_.Parameters.Name -eq 'fixed:OfficeOnline' }
-		$summary = $seed | Where-Object { $_.SwitchParameters -contains 'Summary' -and $_.Cmdlet -eq 'Get-M365AdminDomain' }
-		$summary.Parameters = @{ Stale = 'fixed:true' }
-		$summary | Add-Member -NotePropertyName MatchBodyIncludes -NotePropertyValue @('keep')
-		$stale = @{ Cmdlet = 'Get-Removed'; ApiUri = $alias.ApiUri }
-		@($summary, $stale, $alias, $alias) | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $source
+	It "Rebuilds both packages byte for byte after deletion, corruption or stale data" {
+		$jsonFiles = $fileStates.Where({ $_.Target -like '*.json' })
+		foreach ($damage in 'missing', 'corrupt', 'stale', 'unchanged') {
+			foreach ($file in $jsonFiles) {
+				$path = Join-Path $tempRoot $file.Target
+				switch ($damage) {
+					'missing' { Remove-Item -LiteralPath $path }
+					'corrupt' { [IO.File]::WriteAllText($path, '{broken') }
+					'stale' { [IO.File]::WriteAllText($path, '[{"Cmdlet":"Get-M365AdminShellInfo","ApiUri":"https://example.invalid"}]') }
+				}
+			}
+			& $syncScriptPath -RepositoryRoot $tempRoot
+			foreach ($file in $jsonFiles) {
+				(Get-FileHash -LiteralPath (Join-Path $tempRoot $file.Target)).Hash |
+					Should -Be $file.BeforeHash -Because "$damage $($file.Target)"
+			}
+		}
+	}
 
-		& $syncScriptPath -RepositoryRoot $tempRoot
-		$result = Get-Content -LiteralPath $source -Raw | ConvertFrom-Json
-		$result[0].Parameters.Summary | Should -BeExactly 'fixed:true'
-		$result[0].Parameters.Stale | Should -BeNullOrEmpty
-		$result[0].MatchBodyIncludes | Should -Be @('keep')
-		$result[1].Parameters.Name | Should -BeExactly 'fixed:OfficeOnline'
-		$result.Cmdlet | Should -Not -Contain 'Get-Removed'
-		@($result | Where-Object ApiUri -eq $alias.ApiUri) | Should -HaveCount 1
-		$added = $result[2..($result.Count - 1)] | ForEach-Object { "$($_.Cmdlet)|$($_.ApiUri)" }
-		$added | Should -Contain 'Get-M365AdminDomain|https://admin.cloud.microsoft/admin/api/Domains/Verified'
-		$added | Should -Be @($added | Sort-Object -Unique)
+	Context 'Registry mapping changes' {
+		BeforeEach {
+			$registryPath = Join-Path $tempRoot 'build/metadata/portal-surface-registry.json'
+			$registry = Get-Content -LiteralPath $registryPath -Raw | ConvertFrom-Json
+		}
+
+		AfterEach {
+			Copy-Item -LiteralPath "$repoRoot/build/metadata/portal-surface-registry.json" -Destination $registryPath
+			foreach ($package in 'M365Ray', 'M365Ray Firefox') {
+				Copy-Item -LiteralPath "$repoRoot/$package/CmdletApiMapping.json" -Destination "$tempRoot/$package"
+			}
+		}
+
+		It "Uses the exact registry order and fields, including aliases" {
+			$mapping = $registry.CmdletMappingOverrides
+			$alias = $mapping | Where-Object { $_.Parameters.Name -eq 'fixed:OfficeOnline' }
+			$registry.CmdletMappingOverrides = @($mapping[-1], $alias, $mapping[0])
+			$registry | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $registryPath
+			& $syncScriptPath -RepositoryRoot $tempRoot
+			foreach ($package in 'M365Ray', 'M365Ray Firefox') {
+				$actual = Get-Content -LiteralPath "$tempRoot/$package/CmdletApiMapping.json" -Raw | ConvertFrom-Json
+				($actual | ConvertTo-Json -Depth 10) | Should -BeExactly ($registry.CmdletMappingOverrides | ConvertTo-Json -Depth 10)
+			}
+		}
+
+		It "Rejects <Problem> before writing browser files" -ForEach @(
+			@{ Problem = 'a missing mapping list'; ExpectedMessage = '*InvalidMappingList*' }
+			@{ Problem = 'a missing getter'; ExpectedMessage = '*missing exported getter*Get-Missing*' }
+			@{ Problem = 'a duplicate'; ExpectedMessage = '*DuplicateCmdletMapping*' }
+			@{ Problem = 'an invalid route'; ExpectedMessage = '*UnknownPlaceholder*ProductId*' }
+			@{ Problem = 'an invalid query'; ExpectedMessage = '*UnknownPlaceholder*EntityName*' }
+		) {
+			$mapping = $registry.CmdletMappingOverrides
+			switch ($Problem) {
+				'a missing mapping list' { $registry.PSObject.Properties.Remove('CmdletMappingOverrides') }
+				'a missing getter' { $mapping[0].Cmdlet = 'Get-Missing' }
+				'a duplicate' { $registry.CmdletMappingOverrides += $mapping[0] }
+				'an invalid route' { ($mapping | Where-Object { $_.Parameters.ProductId }).Parameters.ProductId = 'route:Other' }
+				'an invalid query' { ($mapping | Where-Object { $_.Parameters.EntityName }).Parameters.EntityName = 'query:other' }
+			}
+			$registry | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $registryPath
+			$path = Join-Path $tempRoot 'M365Ray/CmdletApiMapping.json'
+			[IO.File]::WriteAllText($path, 'untouched')
+			$original = (Get-FileHash $path).Hash
+			{ & $syncScriptPath -RepositoryRoot $tempRoot } | Should -Throw -ExpectedMessage $ExpectedMessage
+			(Get-FileHash $path).Hash | Should -Be $original
+		}
 	}
 }
