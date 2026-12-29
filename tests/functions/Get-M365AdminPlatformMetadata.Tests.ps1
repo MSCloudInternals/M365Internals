@@ -20,6 +20,13 @@ InModuleScope M365Internals {
             $script:metadataEntry = $script:metadataRows = $null
         }
 
+        It 'declares the typed wrapper, raw payload and JSON output' {
+            $types = (Get-Command $command).OutputType
+            $types.Name | Should -Contain "M365Admin.$Item"
+            $types.Type | Should -Contain ([object])
+            $types.Type | Should -Contain ([string])
+        }
+
         It 'preserves <Size> rows across cold, cached and forced views' -ForEach @(
             @{ Size = 0 }
             @{ Size = 1 }

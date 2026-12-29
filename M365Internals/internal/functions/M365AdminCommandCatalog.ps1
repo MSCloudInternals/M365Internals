@@ -103,7 +103,7 @@ function Get-M365AdminCommandCatalogGroupName {
 
     process {
         switch -Regex ($CmdletName) {
-            '^Connect-M365Portal' { return 'Authentication' }
+            '^Connect-M365Portal|^Disconnect-M365Portal$' { return 'Authentication' }
             '^Set-M365Admin' { return 'WriteOperations' }
             '^Invoke-M365AdminRestMethod$' { return 'AdvancedAccess' }
             '^Get-M365AdminNeptune' { return 'BillingAndLicenses' }

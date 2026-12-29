@@ -58,7 +58,7 @@ function Test-M365PortalConnectionGeneration {
         [string[]]$RequestPath
     )
 
-    if ($Generation -ne ([guid]$script:m365PortalConnectionGeneration) -or
+    if ($Generation -eq [guid]::Empty -or $Generation -ne $script:m365PortalConnectionGeneration -or
         ($PSBoundParameters.ContainsKey('TenantId') -and $TenantId -ne $script:m365PortalConnection.TenantId)) {
         return $false
     }
