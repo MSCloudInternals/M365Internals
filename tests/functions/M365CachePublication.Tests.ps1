@@ -175,9 +175,24 @@
         }
 
         Context 'Public fallback and recovery paths' {
+            BeforeAll {
+                function Assert-ReplacementCache {
+                    # Reject extra entries too, including dynamically keyed queries.
+                    $script:m365CacheStore.Count | Should -Be $Keys.Count
+                    foreach ($key in $Keys) {
+                        (Get-M365Cache -CacheKey $key -TenantId $tenantB).Value | Should -BeExactly 'replacement'
+                    }
+                }
+            }
+
             BeforeEach {
                 $Transition = 'other tenant'
-                $Keys = @('M365AdminSearchSetting:ConfigurationSettings', 'M365AdminBrandCenterSetting:Configuration')
+                $Keys = @(
+                    'M365AdminSearchSetting:Configurations'
+                    'M365AdminSearchSetting:ConfigurationSettings'
+                    'M365AdminAccessToken:SharePoint'
+                    'M365AdminBrandCenterSetting:Configuration'
+                )
                 $json = @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'application/json' }; Content = '{"Marker":"prior"}' }
                 $shell = @{ StatusCode = 200; Headers = @{ 'Content-Type' = 'text/html' }; Content = '<html>private detail</html>' }
             }
@@ -212,16 +227,14 @@
                 Should -Invoke Invoke-WebRequest -Exactly -Times ([int](-not $broker))
                 Should -Invoke Invoke-M365PortalPostLandingBootstrap -Exactly -Times 0
                 Should -Invoke Get-M365JwtTokenMetadata -Exactly -Times 0
-                foreach ($key in $Keys) {
-                    (Get-M365Cache -CacheKey $key).Value | Should -BeExactly 'replacement'
-                }
+                Assert-ReplacementCache
             }
 
             It 'propagates replacement during the inventory fallback itself' {
                 Mock Invoke-WebRequest -ParameterFilter { $Uri -like '*/configurations' } { throw 'HTTP 404' }
                 { Get-M365AdminSearchSetting Configurations -Force } | Should -Throw -ErrorId M365CacheReadConnectionChanged
                 Should -Invoke Invoke-WebRequest -Exactly -Times 2
-                (Get-M365Cache -CacheKey $Keys[0]).Value | Should -BeExactly 'replacement'
+                Assert-ReplacementCache
             }
 
             It 'stops after replacement on the one permitted retry' {
@@ -234,7 +247,7 @@
                 { Get-M365AdminSearchSetting Configurations -Force } | Should -Throw -ErrorId M365CacheReadConnectionChanged
                 Should -Invoke Invoke-WebRequest -Exactly -Times 2
                 Should -Invoke Invoke-M365PortalPostLandingBootstrap -Exactly -Times 1
-                (Get-M365Cache -CacheKey $Keys[0]).Value | Should -BeExactly 'replacement'
+                Assert-ReplacementCache
             }
 
             It 'stops on replacement at <Stage> during <Mode> recovery (step throws = <Throws>)' -ForEach @(
@@ -266,7 +279,7 @@
                 Should -Invoke Invoke-M365PortalPostLandingBootstrap -Exactly -Times ([int]($Stage -ne 'internal refresh'))
                 Should -Invoke Update-M365PortalConnectionSettings -Exactly -Times $Updates
                 $script:m365PortalConnection.TokenRefreshSatisfiedUntilUtc | Should -Be $refreshUntil
-                (Get-M365Cache -CacheKey $Keys[0]).Value | Should -BeExactly 'replacement'
+                Assert-ReplacementCache
             }
 
             It 'still recovers once from <_> on an unchanged connection' -ForEach 'Unauthorized', 'HTML' {
