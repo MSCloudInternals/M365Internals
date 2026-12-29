@@ -61,7 +61,8 @@
             $Uri -ceq 'https://admin.cloud.microsoft/fd/addins/api/availableApps?workloads=MetaOS&pagingMode=true&availability=Blocked&sortBy=Name&sortOrder=Asc' -and
             $Method -eq 'Get' -and $null -eq $Headers -and $null -eq $Body
         }
-        Should -Invoke Get-M365Cache -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
+        $lookupCount = if ($Options['Force']) { 0 } else { 1 }
+        Should -Invoke Get-M365Cache -ModuleName M365Internals -Times $lookupCount -Exactly -ParameterFilter {
             $CacheKey -eq 'M365AdminIntegratedAppSetting:BlockedApps'
         }
         Should -Invoke Set-M365Cache -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {

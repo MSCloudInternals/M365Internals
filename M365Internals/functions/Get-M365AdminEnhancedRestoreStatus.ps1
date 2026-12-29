@@ -51,16 +51,18 @@
     process {
         $summaryCacheKey = 'M365AdminEnhancedRestoreStatus'
         $rawCacheKey = 'M365AdminEnhancedRestoreStatus:Raw'
-        $cacheKey = if ($Raw -or $RawJson) { $rawCacheKey } else { $summaryCacheKey }
-        $currentCacheValue = Get-M365Cache -CacheKey $cacheKey -ErrorAction SilentlyContinue
-        if (-not $Force -and $currentCacheValue -and $currentCacheValue.NotValidAfter -gt (Get-Date)) {
-            Write-Verbose "Using cached $cacheKey data"
-            return Resolve-M365AdminOutput -DefaultValue $currentCacheValue.Value -Raw:$Raw -RawJson:$RawJson
-        }
-        elseif ($Force) {
+        if ($Force) {
             Write-Verbose 'Force parameter specified, bypassing cache'
             Clear-M365Cache -CacheKey $summaryCacheKey
             Clear-M365Cache -CacheKey $rawCacheKey
+        }
+        else {
+            $cacheKey = if ($Raw -or $RawJson) { $rawCacheKey } else { $summaryCacheKey }
+            $currentCacheValue = Get-M365Cache -CacheKey $cacheKey -ErrorAction SilentlyContinue
+            if ($currentCacheValue -and $currentCacheValue.NotValidAfter -gt (Get-Date)) {
+                Write-Verbose "Using cached $cacheKey data"
+                return Resolve-M365AdminOutput -DefaultValue $currentCacheValue.Value -Raw:$Raw -RawJson:$RawJson
+            }
         }
 
         $batchBody = @{
