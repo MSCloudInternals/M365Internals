@@ -73,19 +73,13 @@
 
     $uri = 'https://admin.cloud.microsoft/admin/api/users/getuseraccesstoken?{0}' -f ($queryParameters -join '&')
     $requestContext = Resolve-M365PortalRequestContext -AdminAppRequest $AdminAppRequest
-    $headers = Get-M365PortalContextHeaders -Context $requestContext
-    $headers['Accept'] = 'application/json;odata=minimalmetadata, text/plain, */*'
-    $headers['x-adminapp-request'] = $AdminAppRequest
-    $headers['x-ms-mac-hostingapp'] = 'M365AdminPortal'
-    $headers['x-ms-mac-target-app'] = 'MAC'
-
-    $resolvedHeaders = @{}
-    foreach ($headerEntry in @($script:m365PortalHeaders.GetEnumerator())) {
-        $resolvedHeaders[$headerEntry.Key] = $headerEntry.Value
+    $contextHeaders = Get-M365PortalContextHeaders -Context $requestContext
+    $brokerHeaders = @{
+        'x-adminapp-request'  = $AdminAppRequest
+        'x-ms-mac-hostingapp' = 'M365AdminPortal'
+        'x-ms-mac-target-app' = 'MAC'
     }
-    foreach ($headerEntry in @($headers.GetEnumerator())) {
-        $resolvedHeaders[$headerEntry.Key] = $headerEntry.Value
-    }
+    $resolvedHeaders = Merge-M365PortalHeaderMap -Maps $script:m365PortalHeaders, $contextHeaders, $brokerHeaders
 
     try {
         $rawToken = Invoke-RestMethod -Debug:$false -Verbose:$false -Uri $uri -Method Get -ContentType 'application/json' -WebSession $script:m365PortalSession -Headers $resolvedHeaders -ErrorAction Stop
