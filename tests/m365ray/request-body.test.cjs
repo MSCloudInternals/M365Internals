@@ -18,6 +18,11 @@ function element() {
         style: {},
         attributes: {},
         listeners: {},
+        get firstChild() { return this.children[0] ?? null; },
+        insertBefore(child, before) {
+            child.parent = this;
+            this.children.splice(before ? this.children.indexOf(before) : this.children.length, 0, child);
+        },
         appendChild(child) { child.parent = this; this.children.push(child); },
         setAttribute(name, value) { this.attributes[name] = value; },
         addEventListener(name, listener) { this.listeners[name] = listener; },
@@ -160,6 +165,24 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
         assert.equal(uxTab.controls.get('action-status').textContent, 'Requests cleared.');
         assert.equal(uxTab.controls.get('save-btn').disabled, true);
         assert.equal(uxTab.controls.get('capture-state').focused, true);
+
+        const dangerTab = panel(41);
+        await new Promise(setImmediate);
+        const disclaimer = dangerTab.list.children[0];
+        const toggle = dangerTab.controls.get('danger-zone-toggle');
+        toggle.textContent = 'Danger Zone';
+        toggle.listeners.click({ currentTarget: toggle });
+        toggle.listeners.click({ currentTarget: toggle });
+        const notice = dangerTab.list.children[0];
+        for (let i = 0; i < 201; i++) dangerTab.finish(url, { text: `row-${i}-end` });
+        dangerTab.controls.get('save-btn').listeners.click();
+        const exported = await dangerTab.saved[0].text();
+        assert.doesNotMatch(exported, /row-0-end/);
+        assert.match(exported, /row-1-end/);
+        assert.equal(dangerTab.list.children[0], notice);
+        assert.ok(dangerTab.list.children[1] === disclaimer, 'disclaimer removed instead of oldest row');
+        assert.equal(dangerTab.list.children.length, 202);
+        assert.equal(dangerTab.list.children[2].children[1].children.at(-1).textContent, '# Request Payload: row-1-end');
 
         const retentionTab = panel(40);
         await new Promise(setImmediate);

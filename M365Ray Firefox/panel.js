@@ -554,12 +554,10 @@ function addRequestToUI(data) {
     item.appendChild(summary);
     item.appendChild(details);
     if (capturedRequests.length === captureLimit) {
-        capturedRequests.shift();
-        // The disclaimer is the first child, followed by captures in arrival order.
-        list.children[1].remove();
+        capturedRequests.shift().row.remove();
         discardedRequests++;
     }
-    capturedRequests.push(data);
+    capturedRequests.push({ data, row: item });
     list.appendChild(item);
     updateCaptureState();
 }
@@ -710,7 +708,7 @@ saveButton.addEventListener('click', () => {
     scriptContent += '# Best-effort mapping based on the current M365Internals cmdlet catalog.\n';
     scriptContent += '# Review the generated code and authentication context before running it.\n\n';
 
-    capturedRequests.forEach((request) => {
+    capturedRequests.forEach(({ data: request }) => {
         scriptContent += generatePowerShellCode(request) + '\n\n';
     });
 
