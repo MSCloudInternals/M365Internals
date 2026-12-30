@@ -13,7 +13,7 @@ Last updated 2026-12-30. Dated endpoint observations describe the tenant and bui
   - It may be present but contain an opaque non-GUID value.
   - The effective tenant GUID should continue to be derived from validated bootstrap content such as `ClassicModernAdminDataStream` or `ShellInfo`.
 - If the post-landing bootstrap sequence misses the `POST /api/instrument/logclient` step or calls `ClassicModernAdminDataStream` in the wrong state, PowerShell can receive a `200` HTML error shell instead of the expected bootstrap content.
-- In SSO and cold browser sessions, the portal `s.userid` cookie can contain an opaque account identifier rather than a UPN. `Connect-M365Portal` currently surfaces that value as `Username` and `UserId`. The authenticated shell and Current User read remain authoritative for identity; do not parse `Username` as an email in those flows.
+- In SSO and cold browser sessions, the portal can supply an opaque account identifier. `Connect-M365Portal` uses the shell UPN for `Username` and `UserId` when the shell confirms the same tenant. Without a usable UPN or matching tenant, the identifier can remain opaque. Use `Test-M365PortalIdentity` for verification and the Current User read for the account UPN.
 - ESTS-cookie reuse is still sensitive to the admin-bound portal handoff.
   - A generic Graph or CLI-style ESTS reuse path can still hit `AADSTS50058` during admin authorize.
   - The working software-passkey path succeeds because it preserves the admin portal bootstrap flow on the same Entra session.
