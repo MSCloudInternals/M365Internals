@@ -94,6 +94,20 @@
         $read = "Read Get $($fresh.Route) Force=True Key=$($fresh.Key)"
         $uri = "https://admin.cloud.microsoft$($fresh.Route)"
         $script:calls | Should -BeExactly @($read, "Baseline Get $uri", "Write $Verb $uri", $read)
+        if ($Setter -eq 'Set-M365AdminAppSetting') {
+            $office = $Selector -in 'OfficeOnline', 'Microsoft365OnTheWeb'
+            $expectedHeaders = {
+                if (!$office) { return $null -eq $Headers }
+                $Headers.'x-adminapp-request' -ceq '/Settings/Services/:/Settings/L1/OfficeOnline' -and
+                    $Headers.'x-ms-mac-appid' -ceq '3fda709f-4f6c-4ba7-8da3-b3d031a4d675' -and
+                    $Headers.'x-ms-mac-target-app' -ceq 'MAC'
+            }
+            Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 2 -Exactly -ParameterFilter $expectedHeaders
+            Should -Invoke Invoke-M365PortalRequest -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter $expectedHeaders
+            Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
+                $Headers.'x-adminapp-request' -cne '/Settings/Services/:/Settings/L1/OfficeOnline'
+            }
+        }
         $script:payload.Existing | Should -BeExactly 'baseline'
         $script:payload.Enabled | Should -BeTrue
         $result.ReadNumber | Should -Be 4 -Because 'PassThru must return the post-write getter result'

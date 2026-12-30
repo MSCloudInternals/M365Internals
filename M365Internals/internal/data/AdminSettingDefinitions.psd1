@@ -52,7 +52,7 @@
         LoopPolicy = @{ Path = '/admin/api/settings/apps/looppolicy'; Method = 'Post' }
         Mail = @{ Path = '/admin/api/settings/apps/mail'; Method = 'Post' }
         Microsoft365Groups = @{ Path = '/admin/api/settings/apps/m365groups' }
-        Microsoft365OnTheWeb = @{ Path = '/admin/api/settings/apps/officeonline'; Method = 'Post' }
+        Microsoft365OnTheWeb = @{ Path = '/admin/api/settings/apps/officeonline'; Method = 'Post'; ReadHeaderProfile = 'OfficeOnline' }
         MicrosoftForms = @{ Path = '/admin/api/settings/apps/officeforms'; Method = 'Post' }
         MicrosoftGraphDataConnect = @{ Path = '/admin/api/settings/apps/o365dataplan'; Method = 'Post' }
         MicrosoftTeams = @{ Path = '/admin/api/settings/apps/skypeteams'; Method = 'Post' }

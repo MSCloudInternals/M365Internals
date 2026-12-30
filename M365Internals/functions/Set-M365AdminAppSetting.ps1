@@ -54,8 +54,8 @@
     process {
         $writeContext = Get-M365AdminSettingsWriteContext
         $definition = Get-M365AdminSettingDefinition -Name $Name
-        $headers = if ($Name -in @('Microsoft365OnTheWeb', 'OfficeOnline')) {
-            Get-M365PortalContextHeaders -Context OfficeOnline
+        $headers = if ($definition['ReadHeaderProfile']) {
+            Get-M365PortalContextHeaders -Context $definition.ReadHeaderProfile
         }
         $currentSettings = Get-M365AdminSettingsWriteBaseline -Path $definition.Path -Headers $headers
         Assert-M365PortalConnectionGeneration @writeContext
