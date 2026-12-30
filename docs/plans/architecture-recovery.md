@@ -119,7 +119,7 @@ Track open questions and disposition with evidence alongside each family. Close 
 
 * Retain the catalog group helpers shared with `build/Sync-CmdletDocumentation.ps1` and the public SSO compatibility wrapper. Test generated documentation, binding, defaults and staged exports.
 * Retain both `M365McpBridge.ps1` entries consumed by `mcp/worker.ps1`. Compare the legacy domain fallback against supported older packages. Require the MCP maintainer to document the supported minimum in `mcp/README.md` and test both old and new pairings. Remove only after the supported minimum contains the bridge and installed-worker tests prove array and identity parity. Check the worker actually selects the bridge when present.
-* Investigate `Get-M365PhoneSignInJsonResponseObject` and `Test-M365PhoneSignInRemoteNgcChallengeSent` separately. Literal module traversal found no root. Require dynamic, build and packaging evidence before any retirement. Preserve existing compatibility until resolved.
+* [Retire the two unreferenced phone helpers](phone-helper-ownership.md) after checking dynamic calls, release tags, build and packaging.
 
 ## Delivery and rollback
 
