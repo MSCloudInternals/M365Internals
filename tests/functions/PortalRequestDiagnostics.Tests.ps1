@@ -49,8 +49,9 @@ InModuleScope M365Internals {
                 throw 'Expected transport to fail.'
             }
             catch {
-                $_.Exception.Message | Should -Be 'Failed to invoke M365 REST method (Post). HTTP 403 (Forbidden).'
-                ($_ | Out-String) | Should -Not -Match 'synthetic-(provider|query|body|ajax|route)-canary'
+                ($_.Exception.Message -eq 'Failed to invoke M365 REST method (Post). HTTP 403 (Forbidden).') | Should -BeTrue -Because 'the exception must report the safe status'
+                $containsPrivateData = ($_ | Out-String) -match 'synthetic-(provider|query|body|ajax|route)-canary'
+                $containsPrivateData | Should -BeFalse -Because 'the rendered error must omit private data'
             }
         }
 
@@ -60,32 +61,36 @@ InModuleScope M365Internals {
                 Get-M365SafeFailureDetail -Message 'synthetic-provider-canary'
             }
 
-            $result | Should -Be 'No HTTP status was available.'
+            [object]::Equals($result, 'No HTTP status was available.') | Should -BeTrue -Because 'non-HTTP errors must use the generic summary'
         }
 
-        It 'classifies <Message> independently of display text and redacts provider details' -ForEach @(
-            @{ Message = 'Unauthorized'; Code = 401; Reason = 'AccessDenied'; Detail = 'HTTP 401 (Unauthorized).' }
-            @{ Message = 'Forbidden'; Code = 403; Reason = 'AccessDenied'; Detail = 'HTTP 403 (Forbidden).' }
-            @{ Message = 'status code: 409 canary'; Code = 409; Reason = 'Conflict'; Detail = 'HTTP 409 (Conflict).' }
-            @{ Message = 'HTTP error 599 canary'; Code = 599; Reason = 'Fallback'; Detail = 'HTTP 599 (Unknown).' }
-            @{ Message = 'HTTP 302 then HTTP 403 canary'; Code = $null; Reason = 'Fallback'; Detail = 'HTTP 302 (Found).' }
-            @{ Message = 'HTTP 600 canary'; Code = $null; Reason = 'Fallback'; Detail = 'No HTTP status was available.' }
-            @{ Message = 'Forbidden canary'; Code = $null; Reason = 'Fallback'; Detail = 'No HTTP status was available.' }
-            @{ Message = $null; Code = $null; Reason = 'Fallback'; Detail = $null }
+        It 'classifies <Case> independently of display text and redacts provider details' -ForEach @(
+            @{ Case = 'an unauthorized response'; Message = 'Unauthorized'; Code = 401; Reason = 'AccessDenied'; Detail = 'HTTP 401 (Unauthorized).' }
+            @{ Case = 'a forbidden response'; Message = 'Forbidden'; Code = 403; Reason = 'AccessDenied'; Detail = 'HTTP 403 (Forbidden).' }
+            @{ Case = 'a conflict with additional text'; Message = 'status code: 409 canary'; Code = 409; Reason = 'Conflict'; Detail = 'HTTP 409 (Conflict).' }
+            @{ Case = 'an unknown server error'; Message = 'HTTP error 599 canary'; Code = 599; Reason = 'Fallback'; Detail = 'HTTP 599 (Unknown).' }
+            @{ Case = 'a redirect before an error'; Message = 'HTTP 302 then HTTP 403 canary'; Code = $null; Reason = 'Fallback'; Detail = 'HTTP 302 (Found).' }
+            @{ Case = 'an out-of-range status'; Message = 'HTTP 600 canary'; Code = $null; Reason = 'Fallback'; Detail = 'No HTTP status was available.' }
+            @{ Case = 'a partial reason phrase'; Message = 'Forbidden canary'; Code = $null; Reason = 'Fallback'; Detail = 'No HTTP status was available.' }
+            @{ Case = 'a missing message'; Message = $null; Code = $null; Reason = 'Fallback'; Detail = $null }
         ) {
             $result = New-M365AdminUnavailableResultFromError -Name Test -Area settings -ErrorMessage $Message -DefaultReason Fallback
             $result.HttpStatusCode | Should -Be $Code
             $result.Reason | Should -BeExactly $Reason
-            $result.Error | Should -BeExactly $Detail
-            ConvertTo-Json -InputObject $result | Should -Not -Match 'canary'
+            [object]::Equals($result.Error, $Detail) | Should -BeTrue -Because 'the error must match the safe summary exactly'
+            $containsProviderText = (ConvertTo-Json -InputObject $result) -match 'canary'
+            $containsProviderText | Should -BeFalse -Because 'the serialized result must omit provider text'
         }
 
         It 'prefers service codes, then exception status, then explicit status over message text' {
             $exception = [System.Net.Http.HttpRequestException]::new('HTTP 404 canary', $null, [Net.HttpStatusCode]::Forbidden)
             $record = [System.Management.Automation.ErrorRecord]::new($exception, 'Test', 'InvalidOperation', $null)
-            Get-M365SafeFailureDetail -ErrorRecord $record -HttpStatusCode 429 -ServiceCode 123 | Should -BeExactly 'Service error code: 123.'
-            Get-M365SafeFailureDetail -ErrorRecord $record -HttpStatusCode 429 | Should -BeExactly 'HTTP 403 (Forbidden).'
-            Get-M365SafeFailureDetail -Message 'HTTP 404 canary' -HttpStatusCode 429 | Should -BeExactly 'HTTP 429 (TooManyRequests).'
+            $serviceDetail = Get-M365SafeFailureDetail -ErrorRecord $record -HttpStatusCode 429 -ServiceCode 123
+            [object]::Equals($serviceDetail, 'Service error code: 123.') | Should -BeTrue -Because 'the service code takes precedence'
+            $exceptionDetail = Get-M365SafeFailureDetail -ErrorRecord $record -HttpStatusCode 429
+            [object]::Equals($exceptionDetail, 'HTTP 403 (Forbidden).') | Should -BeTrue -Because 'the exception status overrides the explicit status'
+            $explicitDetail = Get-M365SafeFailureDetail -Message 'HTTP 404 canary' -HttpStatusCode 429
+            [object]::Equals($explicitDetail, 'HTTP 429 (TooManyRequests).') | Should -BeTrue -Because 'the explicit status overrides the message'
         }
 
         It 'uses the numeric status even when the safe summary changes' {
@@ -93,25 +98,27 @@ InModuleScope M365Internals {
             $result = New-M365AdminUnavailableResultFromError -Name Test -Area settings -ErrorMessage 'HTTP 503 canary'
             $result.HttpStatusCode | Should -Be 503
             $result.Reason | Should -BeExactly 'Transient'
-            $result.Error | Should -BeExactly 'Safe summary.'
+            [object]::Equals($result.Error, 'Safe summary.') | Should -BeTrue -Because 'only the safe summary may be returned'
         }
 
         It 'does not echo the cache key in a cache-hit diagnostic' {
             Mock Get-M365Cache {
                 [pscustomobject]@{ NotValidAfter = (Get-Date).AddMinutes(5); Value = [pscustomobject]@{ Cached = $true } }
             }
-            $records = @(Get-M365AdminPortalData -Path '/test' -CacheKey 'synthetic-cache-canary' -Verbose 4>&1)
+            $cacheKey = 'synthetic-cache-canary'
+            $records = @(Get-M365AdminPortalData -Path '/test' -CacheKey $cacheKey -Verbose 4>&1)
 
             ($records | Where-Object Cached).Cached | Should -BeTrue
-            ($records | Out-String) | Should -Match 'Using cached Microsoft 365 admin portal data'
-            ($records | Out-String) | Should -Not -Match 'synthetic-cache-canary'
+            $diagnostic = $records | Out-String
+            ($diagnostic -match 'Using cached Microsoft 365 admin portal data') | Should -BeTrue -Because 'a cache hit must be reported'
+            ($diagnostic -match [regex]::Escape($cacheKey)) | Should -BeFalse -Because 'the cache key must remain private'
         }
 
         It 'retains the classification of unavailable responses without returning arbitrary provider text' {
             $result = New-M365AdminUnavailableResultFromError -Name 'Test' -Area 'settings' -ErrorMessage 'HTTP 429 https://example.invalid/?data=synthetic-query-canary'
             $result.HttpStatusCode | Should -Be 429
             $result.Reason | Should -Be 'Throttled'
-            $result.Error | Should -Be 'HTTP 429 (TooManyRequests).'
+            [object]::Equals($result.Error, 'HTTP 429 (TooManyRequests).') | Should -BeTrue -Because 'only the safe summary may be returned'
             $result.SuggestedAction | Should -Match 'retry'
         }
 
@@ -120,14 +127,14 @@ InModuleScope M365Internals {
             $result.HttpStatusCode | Should -Be 415
             $result.Reason | Should -Be 'UnsupportedMediaType'
             $result.SuggestedAction | Should -Match 'content type'
-            $result.Error | Should -Be 'HTTP 415 (UnsupportedMediaType).'
+            [object]::Equals($result.Error, 'HTTP 415 (UnsupportedMediaType).') | Should -BeTrue -Because 'only the safe summary may be returned'
         }
 
         It 'does not classify unrelated numbers as HTTP statuses' {
             $result = New-M365AdminUnavailableResultFromError -Name 'Test' -Area 'settings' -ErrorMessage 'Configuration item 429 was missing.'
             $result.HttpStatusCode | Should -BeNullOrEmpty
             $result.Reason | Should -Be 'TenantSpecific'
-            $result.Error | Should -Be 'No HTTP status was available.'
+            [object]::Equals($result.Error, 'No HTTP status was available.') | Should -BeTrue -Because 'only the safe summary may be returned'
         }
 
         It 'returns no parsed payload for an empty HTTP 204 response' {
@@ -147,7 +154,8 @@ InModuleScope M365Internals {
             }
 
             $result = Invoke-M365PortalRequest -Uri 'https://example.invalid/' -RawResponse -SkipConnectionRefresh -SkipAutoHeal -Debug -Verbose
-            $result.Content | Should -Be 'synthetic-body-canary'
+            $expected = 'synthetic-body-canary'
+            [object]::Equals($result.Content, $expected) | Should -BeTrue -Because 'the raw response must be unchanged'
         }
 
         It 'preserves the Graph bearer request and returns its data without adding diagnostics' {
@@ -233,8 +241,9 @@ InModuleScope M365Internals {
                     throw [Microsoft.PowerShell.Commands.HttpResponseException]::new('synthetic-provider-canary', $response)
                 }
 
-                { Get-M365AdminEnhancedRestoreStatus -ErrorAction Stop } |
-                    Should -Throw 'Failed to retrieve M365 admin enhanced restore status: HTTP 403 (Forbidden).'
+                $failure = { Get-M365AdminEnhancedRestoreStatus -ErrorAction Stop } | Should -Throw -PassThru
+                $expected = 'Failed to retrieve M365 admin enhanced restore status: HTTP 403 (Forbidden).'
+                ($failure.Exception.Message -eq $expected) | Should -BeTrue -Because 'only the safe batch failure may be returned'
                 Should -Invoke Set-M365Cache -Times 0
             }
 
@@ -265,7 +274,8 @@ InModuleScope M365Internals {
                 Should -Invoke Get-M365AdminAccessToken -Exactly -Times 1 -ParameterFilter { $TokenType -eq 'GraphAT' }
                 $sent['x-anchormailbox'] | Should -Be 'TID:22222222-2222-2222-2222-222222222222'
                 if ($request.IncludeAuthorizationHeader) {
-                    $sent.Authorization | Should -Be 'Bearer synthetic-bearer-canary'
+                    $expected = 'Bearer synthetic-bearer-canary'
+                    [object]::Equals($sent.Authorization, $expected) | Should -BeTrue -Because 'the original authorization header must be preserved'
                 }
                 else {
                     $sent.ContainsKey('Authorization') | Should -BeFalse
@@ -286,8 +296,9 @@ InModuleScope M365Internals {
                 throw 'Expected the mocked provider to fail.'
             }
             catch {
-                $_.Exception.Message | Should -Be 'Microsoft 365 portal sign-in request failed. HTTP 401 (Unauthorized).'
-                ($_ | Out-String) | Should -Not -Match 'synthetic-(provider-canary|password)'
+                ($_.Exception.Message -eq 'Microsoft 365 portal sign-in request failed. HTTP 401 (Unauthorized).') | Should -BeTrue -Because 'the exception must report the safe status'
+                $containsPrivateData = ($_ | Out-String) -match 'synthetic-(provider-canary|password)'
+                $containsPrivateData | Should -BeFalse -Because 'the rendered error must omit private data'
             }
         }
 
@@ -308,7 +319,7 @@ InModuleScope M365Internals {
             $result.DataBacked | Should -BeFalse
             $result.HttpStatusCode | Should -Be $Status
             $result.Reason | Should -Be 'ProvisioningOrLicensing'
-            $result.Error | Should -Be "HTTP $Status ($Phrase)."
+            [object]::Equals($result.Error, "HTTP $Status ($Phrase).") | Should -BeTrue -Because 'only the safe summary may be returned'
         }
 
         It 'does not broaden app-setting fallback to a transport authorization failure' {
@@ -319,7 +330,8 @@ InModuleScope M365Internals {
                 throw [Microsoft.PowerShell.Commands.HttpResponseException]::new('synthetic-provider-canary', $response)
             }
 
-            { Get-M365AdminAppSetting -Name OfficeScripts -Force -ErrorAction Stop } | Should -Throw '*HTTP 403 (Forbidden).*'
+            $failure = { Get-M365AdminAppSetting -Name OfficeScripts -Force -ErrorAction Stop } | Should -Throw -PassThru
+            ($failure.Exception.Message -like '*HTTP 403 (Forbidden).*') | Should -BeTrue -Because 'authorization failures must propagate'
         }
 
         It 'does not interpret an incidental number as an unavailable app-setting status' {
@@ -340,22 +352,23 @@ InModuleScope M365Internals {
             }
 
             $context = Get-M365BrowserPreferredTargetContext -Port 1 -TargetId 'flow'
-            $context.Description | Should -Be 'https://login.microsoftonline.com'
+            [object]::Equals($context.Description, 'https://login.microsoftonline.com') | Should -BeTrue -Because 'only the approved origin may be displayed'
             $context.PSObject.Properties.Name | Should -Not -Contain 'Title'
             $context.PSObject.Properties.Name | Should -Not -Contain 'Url'
             $context.WebSocketUrl | Should -Be 'ws://127.0.0.1:1/devtools'
         }
 
-        It 'omits unsupported browser origins and callback data' -TestCases @(
-            @{ CandidateUrl = 'https://synthetic-host.example.invalid/?field=synthetic-query' }
-            @{ CandidateUrl = 'https://login.microsoftonline.com.example.invalid/?field=synthetic-query' }
-            @{ CandidateUrl = 'https://synthetic-user@login.microsoftonline.com/?field=synthetic-query' }
-            @{ CandidateUrl = 'https://login.microsoftonline.com:444/?field=synthetic-query' }
-            @{ CandidateUrl = 'msauth://synthetic-host/synthetic-path?field=synthetic-query' }
-            @{ CandidateUrl = 'http://login.microsoftonline.com/?field=synthetic-query' }
+        It 'omits browser origin and callback data for <Case>' -TestCases @(
+            @{ Case = 'an unknown host'; CandidateUrl = 'https://synthetic-host.example.invalid/?field=synthetic-query' }
+            @{ Case = 'a lookalike host'; CandidateUrl = 'https://login.microsoftonline.com.example.invalid/?field=synthetic-query' }
+            @{ Case = 'user information'; CandidateUrl = 'https://synthetic-user@login.microsoftonline.com/?field=synthetic-query' }
+            @{ Case = 'a nonstandard port'; CandidateUrl = 'https://login.microsoftonline.com:444/?field=synthetic-query' }
+            @{ Case = 'a custom scheme'; CandidateUrl = 'msauth://synthetic-host/synthetic-path?field=synthetic-query' }
+            @{ Case = 'an insecure scheme'; CandidateUrl = 'http://login.microsoftonline.com/?field=synthetic-query' }
         ) {
             param($CandidateUrl)
-            Format-M365BrowserTargetDescription -Url $CandidateUrl | Should -Be 'unrecognized origin'
+            $description = Format-M365BrowserTargetDescription -Url $CandidateUrl
+            [object]::Equals($description, 'unrecognized origin') | Should -BeTrue -Because 'only approved origins may be displayed'
         }
 
         It 'retains safe handoff context without leaking the provider response URL or title' {
@@ -375,9 +388,10 @@ InModuleScope M365Internals {
                 throw 'Expected incomplete sign-in handoff to fail.'
             }
             catch {
-                $_.Exception.Message | Should -Match 'Missing response fields'
-                $_.Exception.Message | Should -Match 'Service error code: 50058'
-                ($_ | Out-String) | Should -Not -Match 'synthetic-(query|title)-canary'
+                ($_.Exception.Message -match 'Missing response fields') | Should -BeTrue -Because 'the exception must report the safe status'
+                ($_.Exception.Message -match 'Service error code: 50058') | Should -BeTrue -Because 'the exception must report the safe status'
+                $containsPrivateData = ($_ | Out-String) -match 'synthetic-(query|title)-canary'
+                $containsPrivateData | Should -BeFalse -Because 'the rendered error must omit private data'
             }
         }
     }
