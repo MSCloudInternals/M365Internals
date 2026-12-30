@@ -14,6 +14,8 @@ Describe 'PowerShell helper ownership' {
         }
         $outputPath = 'internal/functions/M365AdminOutput.ps1'
         $outputAst = $scripts[$outputPath]
+        $featurePath = 'internal/functions/features/M365AdminEnhancedRestore.ps1'
+        $feature = $scripts[$featurePath]
         $transport = $scripts['internal/functions/M365PortalTransport.ps1']
         $worker = Read-OwnershipSource (Get-Content "$repo/mcp/worker.ps1" -Raw) 'worker'
         $build = Read-OwnershipSource (Get-Content "$repo/build/Sync-CmdletDocumentation.ps1" -Raw) 'build'
@@ -33,7 +35,8 @@ Describe 'PowerShell helper ownership' {
     It 'checks generic dependencies, feature placement and each retained exception' {
         Find-InfrastructureIssue $scripts | Should -BeNullOrEmpty
         Find-ProfileIssue $transport | Should -BeNullOrEmpty
-        Find-RestoreExceptionIssue $transport $outputAst | Should -BeNullOrEmpty
+        Find-RestoreAnchorIssue $transport | Should -BeNullOrEmpty
+        Find-RestoreMappingIssue $feature | Should -BeNullOrEmpty
     }
 
     It 'keeps both catalog and worker operations bound to their private definitions' {
@@ -89,12 +92,10 @@ function Get-M365Sample {
 
     It 'detects a missing converter while both callers survive' {
         $copy = $scripts.Clone()
-        $definition = $outputAst.EndBlock.Statements.Where({ $_.Name -eq 'ConvertTo-M365AdminEnhancedRestoreStatus' })[0]
-        $copy[$outputPath] = Edit-SourceCopy $outputAst $definition.Extent.Text ''
+        $copy.Remove($featurePath)
         $issues = @(Find-ModuleIssue $copy)
         $issues.Count | Should -Be 2
         $issues | Should -BeLike '*unresolved module call ConvertTo-M365AdminEnhancedRestoreStatus'
-        Find-RestoreExceptionIssue $transport $copy[$outputPath] | Should -Be 'stale restore exception'
     }
 
     It 'rejects <Case> in an existing generic operation' -ForEach @(
@@ -130,13 +131,13 @@ function Get-M365Sample {
             (Edit-SourceCopy $transport '$Method -eq ''Post''' '$Method -ne ''Delete''')
             (Edit-SourceCopy $transport '$tenantGuid = [guid]::Empty' 'if ($requestContext -eq "EnhancedRestore") { return }; $tenantGuid = [guid]::Empty')
         )) {
-            Find-RestoreExceptionIssue $change $outputAst | Should -Be 'unexpected tenant anchor branch'
+            Find-RestoreAnchorIssue $change | Should -Be 'unexpected tenant anchor branch'
         }
     }
 
     It 'rejects a new response ID in the existing mapping' {
-        $change = Edit-SourceCopy $outputAst 'switch ($response.id) {' 'switch ($response.id) { Extra { "NewCount" }'
-        Find-RestoreExceptionIssue $transport $change | Should -Be 'unexpected restore mapping'
+        $change = Edit-SourceCopy $feature 'switch ($response.id) {' 'switch ($response.id) { Extra { "NewCount" }'
+        Find-RestoreMappingIssue $change | Should -Be 'unexpected restore mapping'
     }
 
     It 'rejects a deleted bridge definition, a lookup without a call and a lost documentation call' {
@@ -182,14 +183,14 @@ function Get-M365Sample {
         @(Find-InfrastructureIssue $copy) -like '*unexpected or missing operation*' | Should -Not -BeNullOrEmpty
     }
 
-    It 'permits the Restore feature destination and requires removal of the old exception' {
+    It 'rejects returning the converter to generic output even when both calls resolve' {
         $copy = $scripts.Clone()
-        $definition = $outputAst.EndBlock.Statements.Where({ $_.Name -eq 'ConvertTo-M365AdminEnhancedRestoreStatus' })[0]
-        $copy[$outputPath] = Edit-SourceCopy $outputAst $definition.Extent.Text ''
-        $copy['internal/functions/features/M365AdminEnhancedRestore.ps1'] = Read-OwnershipSource $definition.Extent.Text 'feature'
+        $copy.Remove($featurePath)
+        $copy[$outputPath] = Read-OwnershipSource ($outputAst.Extent.Text + [Environment]::NewLine + $feature.Extent.Text) $outputPath
         Find-ModuleIssue $copy | Should -BeNullOrEmpty
-        Find-InfrastructureIssue $copy | Should -BeLike '*M365AdminOutput unexpected or missing operation*'
-        Find-RestoreExceptionIssue $transport $copy[$outputPath] | Should -Be 'stale restore exception'
+        $issues = @(Find-InfrastructureIssue $copy)
+        $issues | Should -Contain 'M365AdminOutput unexpected or missing operation'
+        $issues | Should -Contain 'ConvertTo-M365AdminEnhancedRestoreStatus misplaced restore interpretation'
     }
 
     It 'rejects a profile extension and a service selector in an inline signature' {

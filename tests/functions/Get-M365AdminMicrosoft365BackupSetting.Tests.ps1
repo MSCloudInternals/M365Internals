@@ -183,6 +183,27 @@
             $script:m365CacheNextPruneAt = $previous.Prune
         }
 
+        It 'uses only the requested representation with a warm <View> entry' -ForEach @(
+            @{ View = 'summary'; Raw = $false; Missing = 'M365AdminEnhancedRestoreStatus:Raw' }
+            @{ View = 'raw'; Raw = $true; Missing = 'M365AdminEnhancedRestoreStatus' }
+        ) {
+            Mock Invoke-M365AdminGraphRequest {
+                [pscustomobject]@{ responses = @(
+                    [pscustomobject]@{ id = 'GetOffboardingSiteProtectionUnits'; status = 200; body = '12' }
+                ) }
+            }
+            $null = Get-M365AdminEnhancedRestoreStatus
+            Clear-M365Cache -CacheKey $Missing
+            $hit = Get-M365AdminEnhancedRestoreStatus -Raw:$Raw
+            if ($Raw) { $hit.responses[0].body | Should -BeExactly '12' }
+            else { $hit.SiteOffboardingCount | Should -Be 12 }
+            Should -Invoke Invoke-M365AdminGraphRequest -Exactly -Times 1
+
+            $null = Get-M365AdminEnhancedRestoreStatus -Raw:(-not $Raw)
+            Should -Invoke Invoke-M365AdminGraphRequest -Exactly -Times 2
+            Get-M365Cache -CacheKey $Missing | Should -Not -BeNullOrEmpty
+        }
+
         It 'keeps BackupRestoreSolution and BillingFeature separate in the same cache' {
             $Payload = '{"enabled":true}'
             (Get-M365AdminMicrosoft365BackupSetting -Name BillingFeature -Raw).enabled | Should -BeTrue
