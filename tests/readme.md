@@ -33,6 +33,8 @@ Start with a sanitized observed payload, a documented contract, a regression or 
 
 Test shared behavior once. For a getter, assert its request and visible result. When testing freshness, vary the response between reads and use the real cache. Check dispatch counts where another request would change the outcome or cause a duplicate write. Avoid repeating every output mode for every malformed input.
 
+For redaction tests, use synthetic inputs and descriptive case labels. Pester can include case data in NUnit names and print actual values on failure. Compare diagnostic text in memory and pass only a boolean to `Should` with a static `-Because` reason. Check that the expected diagnostic is present as well as checking what it omits.
+
 ## CI
 
 Pull requests run General once and Function on both pinned PowerShell versions. The required `validate` job checks those results and the selected browser, MCP and Windows jobs. Changes under `.github`, `build` or `M365Internals` select all integrations. A missing comparison also runs all integrations.
