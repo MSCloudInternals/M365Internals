@@ -144,6 +144,7 @@
 		It "Rejects <Problem> before writing browser files" -ForEach @(
 			@{ Problem = 'a missing mapping list'; ExpectedMessage = '*InvalidMappingList*' }
 			@{ Problem = 'a missing getter'; ExpectedMessage = '*missing exported getter*Get-Missing*' }
+			@{ Problem = 'an unknown mapping field'; ExpectedMessage = '*UnknownMappingField*CmdletMappingOverrides/*MatchBodyInclude*' }
 			@{ Problem = 'a duplicate'; ExpectedMessage = '*DuplicateCmdletMapping*' }
 			@{ Problem = 'an invalid route'; ExpectedMessage = '*UnknownPlaceholder*ProductId*' }
 			@{ Problem = 'an invalid query'; ExpectedMessage = '*UnknownPlaceholder*EntityName*' }
@@ -152,6 +153,7 @@
 			switch ($Problem) {
 				'a missing mapping list' { $registry.PSObject.Properties.Remove('CmdletMappingOverrides') }
 				'a missing getter' { $mapping[0].Cmdlet = 'Get-Missing' }
+				'an unknown mapping field' { $mapping[0] | Add-Member -NotePropertyName MatchBodyInclude -NotePropertyValue @('example') }
 				'a duplicate' { $registry.CmdletMappingOverrides += $mapping[0] }
 				'an invalid route' { ($mapping | Where-Object { $_.Parameters.ProductId }).Parameters.ProductId = 'route:Other' }
 				'an invalid query' { ($mapping | Where-Object { $_.Parameters.EntityName }).Parameters.EntityName = 'query:other' }
