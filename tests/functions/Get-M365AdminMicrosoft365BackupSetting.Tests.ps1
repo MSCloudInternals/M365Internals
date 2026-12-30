@@ -183,6 +183,17 @@
             $script:m365CacheNextPruneAt = $previous.Prune
         }
 
+        It 'keeps BackupRestoreSolution and BillingFeature separate in the same cache' {
+            $Payload = '{"enabled":true}'
+            (Get-M365AdminMicrosoft365BackupSetting -Name BillingFeature -Raw).enabled | Should -BeTrue
+            $Payload = '{"serviceStatus":{"status":"disabled"}}'
+            (Get-M365AdminMicrosoft365BackupSetting -Name BackupRestoreSolution -Raw).serviceStatus.status | Should -BeExactly 'disabled'
+
+            (Get-M365AdminMicrosoft365BackupSetting -Name BillingFeature -Raw).enabled | Should -BeTrue
+            (Get-M365AdminMicrosoft365BackupSetting -Name BackupRestoreSolution -Raw).serviceStatus.status | Should -BeExactly 'disabled'
+            Should -Invoke Invoke-WebRequest -Exactly -Times 2
+        }
+
         It 'preserves the solution through cached reads and replaces it on Force' {
             $Payload = '{"serviceStatus":{"status":"enabled","backupServiceConsumer":"microsoft365","disableReason":null,"lastModifiedBy":{"roles":["admin"]}}}'
             $typed = Get-M365AdminMicrosoft365BackupSetting -Name BackupRestoreSolution

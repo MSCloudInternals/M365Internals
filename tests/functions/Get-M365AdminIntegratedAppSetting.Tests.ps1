@@ -53,6 +53,17 @@
             }
         }
 
+        It 'keeps BlockedApps and AvailableApps separate in the same cache' {
+            $envelope.totalCount = 3
+            (Get-M365AdminIntegratedAppSetting -Name AvailableApps -Raw).totalCount | Should -Be 3
+            $envelope.totalCount = 1
+            (Get-M365AdminIntegratedAppSetting -Name BlockedApps -Raw).totalCount | Should -Be 1
+
+            (Get-M365AdminIntegratedAppSetting -Name AvailableApps -Raw).totalCount | Should -Be 3
+            (Get-M365AdminIntegratedAppSetting -Name BlockedApps -Raw).totalCount | Should -Be 1
+            Should -Invoke Invoke-M365PortalRequest -Exactly -Times 2
+        }
+
         It 'reuses AvailableApps in the default bundle without requesting the Blocked tab' {
             $available = Get-M365AdminIntegratedAppSetting -Name AvailableApps
             $bundle = Get-M365AdminIntegratedAppSetting -Raw
