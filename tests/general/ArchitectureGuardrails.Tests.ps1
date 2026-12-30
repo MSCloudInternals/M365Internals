@@ -35,14 +35,7 @@ Describe 'M365Internals architecture guardrails' {
             }
         }
 
-        function Get-DirectHttpCall ($File) {
-            foreach ($call in $File.Ast.FindAll({ $args[0] -is [CommandAst] }, $true)) {
-                $command = $call.GetCommandName()
-                if ($command -match '(^|[\\/])(Invoke-RestMethod|Invoke-WebRequest|irm|iwr|(curl|wget)(\.exe)?)$') {
-                    "$($File.Path) $command"
-                }
-            }
-        }
+        . "$PSScriptRoot/HelperOwnership.ps1"
 
         function Get-UnwrappedExpression ([ExpressionAst]$Expression) {
             while ($Expression -is [ParenExpressionAst]) {

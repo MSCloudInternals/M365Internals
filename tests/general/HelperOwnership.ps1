@@ -1,5 +1,14 @@
 ﻿using namespace System.Management.Automation.Language
 
+function Get-DirectHttpCall ($File) {
+    foreach ($call in $File.Ast.FindAll({ $args[0] -is [CommandAst] }, $true)) {
+        $command = $call.GetCommandName()
+        if ($command -match '(^|[\\/:])(Invoke-RestMethod|Invoke-WebRequest|irm|iwr|(curl|wget)(\.exe)?)$') {
+            "$($File.Path) $command"
+        }
+    }
+}
+
 # Parse only the scripts the module loader dot-sources. A conditional definition
 # or a local shadow must never satisfy another file's dependency.
 function Read-OwnershipSource ([string]$Source, [string]$Path) {
@@ -25,7 +34,7 @@ function Find-ModuleIssue ($Scripts) {
                 else { "$path conditional definition $($fn.Name)" }
                 continue
             }
-            if ($fn.IsFilter -or $fn.Name.Contains(':') -or $definitions.ContainsKey($fn.Name)) {
+            if ($fn.Name -notmatch '^\w+-M365' -or $fn.IsFilter -or $fn.Name.Contains(':') -or $definitions.ContainsKey($fn.Name)) {
                 "$path invalid or duplicate definition $($fn.Name)"
             }
             $definitions[$fn.Name] = $path
@@ -44,20 +53,23 @@ function Find-ModuleIssue ($Scripts) {
                 "$path command alias"
             }
         }
+        $clientType = '(^|\.)(HttpClient|WebClient|WebRequest|HttpWebRequest)$'
         $publicHttp = $path -like 'functions/*' -and $path -ne 'functions/Invoke-M365AdminRestMethod.ps1'
         foreach ($cmd in $ast.FindAll({ $args[0] -is [CommandAst] }, $true)) {
             $name = ($cmd.GetCommandName() -split '[\\/:]')[-1]
-            if ($name -in 'Set-Alias','New-Alias','sal','nal','Invoke-Expression','iex' -or $cmd.InvocationOperator -eq 'Dot') {
+            if ($name -in 'Set-Alias','New-Alias','sal','nal','Import-Alias','ipal','Invoke-Expression','iex','Invoke-Command','icm' -or $cmd.InvocationOperator -eq 'Dot') {
                 "$path unreviewed command indirection $name"
             }
+            if ($publicHttp -and $name -eq 'New-Object' -and $cmd.CommandElements.Where({
+                $_ -is [StringConstantExpressionAst] -and $_.Value -match $clientType
+            })) { "$path direct HTTP client" }
             if ($name -match '^\w+-M365' -and !$definitions.ContainsKey($name)) {
                 "$path unresolved module call $name"
             }
-
         }
         if ($publicHttp) {
             foreach ($type in $ast.FindAll({ $args[0] -is [TypeExpressionAst] }, $true)) {
-                if ($type.TypeName.Name -match '(^|\.)(HttpClient|WebClient|WebRequest|HttpWebRequest)$') {
+                if ($type.TypeName.Name -match $clientType) {
                     "$path direct HTTP client"
                 }
             }
@@ -103,7 +115,11 @@ function Find-InfrastructureIssue ($Scripts) {
         )
         'Invoke-M365AdminGraphRequest' = 'Assert-M365CacheReadConnection','Get-M365AdminAccessToken','Update-M365PortalConnectionSettings'
     }
+    $moduleNames = @{}
     foreach ($path in $Scripts.Keys) {
+        foreach ($definition in $Scripts[$path].EndBlock.Statements.Where({ $_ -is [FunctionDefinitionAst] })) {
+            $moduleNames[$definition.Name] = $true
+        }
         if ($path -notlike 'internal/functions/*' -or $path.StartsWith('internal/functions/features/')) { continue }
         $file = $path.Substring('internal/functions/'.Length) -replace '\.ps1$',''
         if ($file -notin $other -and !$owners.ContainsKey($file)) { "$path unclassified private file" }
@@ -111,15 +127,24 @@ function Find-InfrastructureIssue ($Scripts) {
     foreach ($file in $owners.Keys) {
         $ast = $Scripts["internal/functions/$file.ps1"]
         if (!$ast) { "$file missing infrastructure"; continue }
+        if ($ast.EndBlock.Statements.Where({ $_ -isnot [FunctionDefinitionAst] -and
+            !($file -eq 'M365AdminCache' -and $_.Extent.Text -eq '$script:m365CacheNextPruneAt = $null') })) {
+            "$file unexpected executable setup"
+        }
         $functions = @($ast.EndBlock.Statements | Where-Object { $_ -is [FunctionDefinitionAst] })
         if ($ast.FindAll({ $args[0] -is [FunctionDefinitionAst] }, $true).Count -ne $functions.Count) {
             "$file nested operation"
         }
         if (Compare-Object $owners[$file] @($functions.Name) -CaseSensitive) { "$file unexpected or missing operation" }
         foreach ($fn in $functions) {
+            $http = @(Get-DirectHttpCall @{ Ast = $fn; Path = $fn.Name })
+            if ($fn.Name -in 'Invoke-M365AdminGraphRequest','Invoke-M365PowerPlatformRead') {
+                if ($http.Count -ne 1 -or $http[0] -ne "$($fn.Name) Invoke-RestMethod") { "$($fn.Name) dispatch changed" }
+            }
+            elseif ($http.Count) { "$($fn.Name) direct HTTP" }
             $calls = foreach ($cmd in $fn.FindAll({ $args[0] -is [CommandAst] }, $true)) {
                 $callee = ($cmd.GetCommandName() -split '[\\/:]')[-1]
-                if ($callee -match '^\w+-M365' -and $callee -notin $owners[$file]) { $callee }
+                if (($moduleNames.ContainsKey($callee) -or $callee -match '^\w+-M365') -and $callee -notin $owners[$file]) { $callee }
             }
             $expected = @($dependencies[$fn.Name] | Where-Object { $_ })
             if (Compare-Object $expected @($calls | Sort-Object -Unique)) { "$($fn.Name) unexpected or missing dependency" }
@@ -129,17 +154,29 @@ function Find-InfrastructureIssue ($Scripts) {
 }
 
 function Find-FeaturePolicy ([ScriptBlockAst]$Ast) {
+    $permittedPaths = @{
+        'Resolve-M365AdminPortalUri' = '/', '/$Path', 'https://admin.cloud.microsoft$Path'
+        'Resolve-M365PortalRequestContext' = '/homepage'
+        'Get-M365PortalContextHeaders' = @(
+            '/homepage','/viva','/MicrosoftSearch','/Settings/enhancedRestore','/brandcenter'
+            '/Settings/Services/:/Settings/L1/OfficeOnline','/Settings/OrganizationProfile/:/Settings/L1/DataLocation'
+            'https://admin.cloud.microsoft/?','https://admin.cloud.microsoft/'
+        )
+        'Get-M365AdminPortalData' = '/','https://admin.cloud.microsoft{0}','https://admin.cloud.microsoft/{0}'
+        'Invoke-M365AdminGraphRequest' = @(
+            '/','/beta/$batch','/fd/msgraph/','https://admin.cloud.microsoft{0}'
+            'https://admin.cloud.microsoft/fd/msgraph{0}','https://admin.cloud.microsoft/fd/msgraph/{0}'
+        )
+    }
     # Check executable literals rather than matching examples in comment help.
     foreach ($literal in $Ast.FindAll({
         $args[0] -is [StringConstantExpressionAst] -or $args[0] -is [ExpandableStringExpressionAst]
     }, $true)) {
         $value = $literal.Value
         $owner = (Get-ContainingFunction $literal).Name
-        if ($value -match '(^|https?://[^/]+)/(admin/|_api/|api/|fd/|v[0-9.]+/|beta/)' -and
-            !($owner -eq 'Invoke-M365AdminGraphRequest' -and $value -cin @(
-                '/beta/$batch','/fd/msgraph/','https://admin.cloud.microsoft/fd/msgraph{0}','https://admin.cloud.microsoft/fd/msgraph/{0}'
-            ))) { "$owner feature route" }
-        if ($value -match '^M365\w+:' ) { "$owner concrete feature key" }
+        $route = $value -match '^(?:/|https?://)' -or $value -match '(?:^|/)(adminportal|admin/api|_api|fd|beta|v[0-9.]+|solutions|providers)/'
+        if ($route -and $value -cnotin $permittedPaths[$owner]) { "$owner feature route" }
+        if ($value -match '^M365\w+:') { "$owner concrete feature key" }
         if ($value -match 'Offboarding|EnhancedRestoreStatus' -and $owner -ne 'ConvertTo-M365AdminEnhancedRestoreStatus') {
             "$owner misplaced restore interpretation"
         }
@@ -150,15 +187,24 @@ function Find-FeaturePolicy ([ScriptBlockAst]$Ast) {
             'feature selector parameter'
         }
     }
-    foreach ($table in $Ast.FindAll({ $args[0] -is [HashtableAst] }, $true)) {
-        foreach ($pair in $table.KeyValuePairs) {
-            if ($pair.Item1 -isnot [StringConstantExpressionAst]) { 'computed hashtable key' }
-            if ($pair.Item1.Value -eq 'CacheKey' -and $pair.Item2.Extent.Text -ne '$CacheKey') { 'feature cache splat' }
+    foreach ($assignment in $Ast.FindAll({ $args[0] -is [AssignmentStatementAst] }, $true)) {
+        if ($assignment.Left.Extent.Text -match '(\$|\.)CacheKey$' -and $assignment.Right.Extent.Text -ne '$CacheKey') {
+            'feature cache assignment'
         }
     }
-    foreach ($parameter in $Ast.FindAll({ $args[0] -is [CommandParameterAst] -and $args[0].ParameterName -eq 'CacheKey' }, $true)) {
-        $elements = $parameter.Parent.CommandElements
-        $value = $parameter.Argument ?? $elements[$elements.IndexOf($parameter) + 1]
+    # Keep the cache boundary explicit. Inspect the calls, never arbitrary
+    # payloads, status lookup tables or return values that happen to be maps.
+    foreach ($command in $Ast.FindAll({ $args[0] -is [CommandAst] }, $true)) {
+        $name = ($command.GetCommandName() -split '[\\/:]')[-1]
+        if ($name -notin 'Get-M365Cache','Set-M365Cache','Clear-M365Cache','Get-M365AdminPortalData') { continue }
+        $elements = $command.CommandElements
+        if ($elements.Where({ $_ -is [VariableExpressionAst] -and $_.Splatted })) {
+            'unexpected cache splat'
+            continue
+        }
+        $keys = @($elements.Where({ $_ -is [CommandParameterAst] -and $_.ParameterName -eq 'CacheKey' }))
+        if ($keys.Count -ne 1) { 'missing explicit cache argument'; continue }
+        $value = $keys[0].Argument ?? $elements[$elements.IndexOf($keys[0]) + 1]
         if ($value.Extent.Text -ne '$CacheKey') { 'feature cache argument' }
     }
 
@@ -202,7 +248,13 @@ else {
     $branches = @($graph.FindAll({
         $args[0] -is [IfStatementAst] -and $args[0].Extent.Text -match 'EnhancedRestore|/beta/\$batch|\$anchorTenantId\s*='
     }, $true))
-    if ($branches.Count -ne 1 -or (Get-PolicyTokens $branches[0].Extent.Text) -cne (Get-PolicyTokens $anchor)) {
+    $writes = $graph.FindAll({
+        $args[0] -is [AssignmentStatementAst] -and $args[0].Left.Extent.Text -eq '$anchorTenantId'
+    }, $true)
+    $markers = $graph.FindAll({
+        $args[0] -is [StringConstantExpressionAst] -and $args[0].Value -in 'EnhancedRestore','/beta/$batch'
+    }, $true)
+    if ($writes.Count -ne 2 -or $markers.Count -ne 2 -or $branches.Count -ne 1 -or (Get-PolicyTokens $branches[0].Extent.Text) -cne (Get-PolicyTokens $anchor)) {
         'unexpected tenant anchor branch'
     }
 
@@ -266,9 +318,15 @@ function Find-ProfileIssue ($Transport) {
     $headers = @($switches.Where({ $_.Condition.Extent.Text -eq '$Context' }))
     $resolver = @($switches.Where({ $_.Condition.Extent.Text -eq '$AdminAppRequest' }))
     if ($headers.Count -ne 1 -or $resolver.Count -ne 1) { 'missing or duplicate profile switch'; return }
-    if ($headers[0].Default -or (Compare-Object $profiles @($headers[0].Clauses.Item1.Value) -CaseSensitive)) {
+    foreach ($block in $headers + $resolver) {
+        foreach ($clause in $block.Clauses) {
+            if ($clause.Item1 -isnot [StringConstantExpressionAst]) { 'computed profile case'; return }
+        }
+    }
+    if ($headers[0].Flags -ne 'None' -or $headers[0].Default -or (Compare-Object $profiles @($headers[0].Clauses.Item1.Value) -CaseSensitive)) {
         'unexpected header profiles'
     }
+    $targets = 'MicrosoftSearch','EnhancedRestore','DataLocation','BrandCenter','OfficeOnline','Viva'
     $patterns = @(
         '^/MicrosoftSearch($|/)'
         '^/Settings/enhancedRestore($|/)'
@@ -277,7 +335,16 @@ function Find-ProfileIssue ($Transport) {
         '^/Settings/Services/:/Settings/L1/OfficeOnline($|/)'
         '^/viva($|/)'
     )
-    if ($resolver[0].Flags -ne 'Regex' -or (Compare-Object $patterns @($resolver[0].Clauses.Item1.Value) -CaseSensitive)) {
+    if ($resolver[0].Flags -ne 'Regex' -or $resolver[0].Clauses.Count -ne $patterns.Count -or
+        (Get-PolicyTokens $resolver[0].Default.Extent.Text) -cne "{ return 'Homepage' }") {
         'unexpected context routes'
+        return
+    }
+    for ($i = 0; $i -lt $patterns.Count; $i++) {
+        $clause = $resolver[0].Clauses[$i]
+        if ($clause.Item1.Value -cne $patterns[$i] -or
+            (Get-PolicyTokens $clause.Item2.Extent.Text) -cne "{ return '$($targets[$i])' }") {
+            'unexpected context mapping'
+        }
     }
 }

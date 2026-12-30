@@ -44,8 +44,11 @@ Describe 'PowerShell helper ownership' {
         $copy = $scripts.Clone()
         $path = 'internal/functions/features/Sample.ps1'
         $copy[$path] = Read-OwnershipSource @'
-function Get-M365Sample($Name) {
-    function Get-Label { 'Invoke-RestMethod' }
+function Get-M365Sample {
+    # /admin/api/example and Get-M365Missing in help are inert
+    param([Alias("Item")]$Name)
+    M365Internals\Get-M365AdminGroup
+    function Get-Label($Item) { 'Invoke-RestMethod' }
     Get-M365AdminPortalData -Path '/admin/api/example' -CacheKey 'M365Sample:Data'
 }
 '@ $path
@@ -54,6 +57,9 @@ function Get-M365Sample($Name) {
     }
 
     It 'rejects <Case> in a public file' -ForEach @(
+        @{ Case = 'a non-module name'; Code = 'function Get-External {}'; Issue = '*invalid or duplicate*' }
+        @{ Case = 'a named client constructor'; Code = 'New-Object -TypeName System.Net.Http.HttpClient'; Issue = '*HTTP client*' }
+        @{ Case = 'a positional client constructor'; Code = 'New-Object System.Net.WebClient'; Issue = '*HTTP client*' }
         @{ Case = 'a conditional definition'; Code = 'if ($false) { function Get-M365Sample {} }'; Issue = '*conditional definition*' }
         @{ Case = 'local shadowing'; Code = 'function Get-Sample { function Get-M365Cache {} }'; Issue = '*shadow*' }
         @{ Case = 'a scoped missing call'; Code = 'script:Get-M365Missing'; Issue = '*unresolved*' }
@@ -94,10 +100,21 @@ function Get-M365Sample($Name) {
     It 'rejects <Case> in an existing generic operation' -ForEach @(
         @{ Case = 'a new edge'; Code = 'Get-M365AdminGroup'; Issue = '*dependency*' }
         @{ Case = 'a second caller of an allowed edge'; Code = 'Get-M365HttpStatusFromMessage'; Issue = '*dependency*' }
+        @{ Case = 'an admin portal route'; Code = "'/adminportal/home/Foo'"; Issue = '*feature route*' }
+        @{ Case = 'a Graph route'; Code = "'/solutions/backupRestore/sample'"; Issue = '*feature route*' }
+        @{ Case = 'a direct request'; Code = 'Microsoft.PowerShell.Utility\iwr -Uri $Path'; Issue = '*direct HTTP*' }
         @{ Case = 'a route'; Code = "'/admin/api/example'"; Issue = '*feature route*' }
+        @{ Case = 'a relative Graph route'; Code = "'v1.0/users'"; Issue = '*feature route*' }
+        @{ Case = 'a formatted route'; Code = "'{0}/admin/api/example'"; Issue = '*feature route*' }
+        @{ Case = 'an interpolated route'; Code = '"$baseUri/admin/api/example"'; Issue = '*feature route*' }
+        @{ Case = 'a cache assignment'; Code = '$p.CacheKey = "Example"'; Issue = '*cache assignment*' }
+        @{ Case = 'a concrete key'; Code = "'M365AdminVivaSetting:Modules'"; Issue = '*concrete feature key*' }
+        @{ Case = 'a positional key'; Code = "Get-M365Cache 'Sample'"; Issue = '*cache argument*' }
+        @{ Case = 'an abbreviated key'; Code = "Get-M365Cache -Cache 'Sample'"; Issue = '*cache argument*' }
+        @{ Case = 'an abbreviated key splat'; Code = '$p = @{ Cache = "Sample" }; Get-M365Cache @p'; Issue = '*cache splat*' }
         @{ Case = 'a cache argument'; Code = "Get-M365Cache -CacheKey 'Sample'"; Issue = '*cache argument*' }
         @{ Case = 'a splat'; Code = '$p = @{ CacheKey = "Sample" }; Get-M365Cache @p'; Issue = '*cache splat*' }
-        @{ Case = 'a computed key'; Code = '$p = @{ $key = "Sample" }'; Issue = '*computed*' }
+        @{ Case = 'a computed key'; Code = '$p = @{ $key = "Sample" }; Get-M365Cache @p'; Issue = '*cache splat*' }
         @{ Case = 'a selector'; Code = 'switch ($Service) { Foo { 1 } }'; Issue = '*selector*' }
         @{ Case = 'a second interpretation'; Code = "'SiteOffboardingCount'"; Issue = '*misplaced*' }
     ) {
@@ -109,6 +126,7 @@ function Get-M365Sample($Name) {
 
     It 'rejects broadening the anchor condition or adding a second branch' {
         foreach ($change in @(
+            (Edit-SourceCopy $transport '$anchorTenantId = $tenantGuid' '$anchorTenantId = $tenantGuid; $anchorTenantId = $other')
             (Edit-SourceCopy $transport '$Method -eq ''Post''' '$Method -ne ''Delete''')
             (Edit-SourceCopy $transport '$tenantGuid = [guid]::Empty' 'if ($requestContext -eq "EnhancedRestore") { return }; $tenantGuid = [guid]::Empty')
         )) {
@@ -177,7 +195,25 @@ function Get-M365Sample($Name) {
     It 'rejects a profile extension and a service selector in an inline signature' {
         $change = Edit-SourceCopy $transport 'switch ($Context) {' 'switch ($Context) { Extra { @{} }'
         Find-ProfileIssue $change | Should -Be 'unexpected header profiles'
+        $extra = Edit-SourceCopy $transport 'switch ($Context) {' 'switch ($Context) { { $_ -eq "Extra" } { @{} }'
+        Find-ProfileIssue $extra | Should -Be 'computed profile case'
+        $remap = Edit-SourceCopy $transport "return 'Viva'" "return 'BrandCenter'"
+        Find-ProfileIssue $remap | Should -Be 'unexpected context mapping'
         $inline = Read-OwnershipSource 'function Get-Data($Service) { $Service }' 'example'
         Find-FeaturePolicy $inline | Should -Be 'feature selector parameter'
+    }
+
+    It 'detects a new nonstandard feature dependency and a script-level call' {
+        $copy = $scripts.Clone()
+        $copy['internal/functions/features/X.ps1'] = Read-OwnershipSource 'function Get-Other {}' 'X'
+        $copy[$outputPath] = Edit-SourceCopy $outputAst '$InputObject.PSObject.TypeNames.Insert(0, $TypeName)' 'Get-Other'
+        Find-InfrastructureIssue $copy | Should -BeLike '*dependency*'
+        $copy[$outputPath] = Read-OwnershipSource ($outputAst.Extent.Text + [Environment]::NewLine + 'Get-M365AdminGroup') 'output'
+        Find-InfrastructureIssue $copy | Should -BeLike '*executable setup*'
+    }
+
+    It 'permits ordinary maps and an explicit forwarded cache key' {
+        $source = '@{ 401 = "Unauthorized"; $header = 1; CacheKey = $null }; Get-M365Cache -CacheKey $CacheKey'
+        Find-FeaturePolicy (Read-OwnershipSource $source 'sample') | Should -BeNullOrEmpty
     }
 }
