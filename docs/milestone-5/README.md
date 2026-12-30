@@ -1,8 +1,8 @@
 # Milestone 5 authentication qualification
 
 Verified 30 December 2026 against public `main` at
-`49b1ead7736552442e80acbe8d2414fb44b2cda9`. The checks were read-only: no
-settings writes were attempted.
+`49b1ead7736552442e80acbe8d2414fb44b2cda9`. The test invoked only getter and
+identity commands; no setter was run.
 
 ## Scope
 
@@ -26,12 +26,13 @@ settings writes were attempted.
 | Company Profile | One object returned | One object returned |
 | Disconnect | No active connection | No active connection |
 
-The browser check used the approved Chromium virtual-authenticator helper to
-load the browser-specific software passkey into the dedicated profile. It did
-not reuse cookies from the shared browser session.
+The browser check used the Chromium virtual-authenticator helper from the local
+browser tooling to load the browser-specific software passkey into the
+dedicated profile. The profile directory was newly created for this run, and
+the window opened at the Microsoft sign-in page.
 
-The Windows SSO run used the normal `Connect-M365Portal -SSO` path. No visible
-window, credentials, or MFA interaction were needed.
+The Windows SSO run used the normal `Connect-M365Portal -SSO` path. It
+completed headless without an interactive prompt in this test.
 
 ## Verification shape
 
