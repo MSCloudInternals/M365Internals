@@ -59,9 +59,24 @@ Trace the cold batch, the 15-minute summary and raw entries, a hit on only one e
 
 Keep the exact Enhanced Restore branch of `Invoke-M365AdminGraphRequest` in `M365PortalTransport.ps1` during this move. It selects the tenant anchor for the specific relative POST batch under existing context, authorization and tenant constraints. Preserve the fallback for every near miss. Revisit only in a separate change with independent parity evidence from `PortalRequestDiagnostics.Tests.ps1`, `PortalRequestPreparation.Tests.ps1` and `RequestBodySerialization.Tests.ps1`. Retire the exception only when the feature owns equivalent selection and transport still enforces the necessary validation.
 
-### 3. Decide cache lifetime in one place
+### 3. Cache lifetime decision
 
-`Get-M365Cache` checks expiry before copying. Group, directory sync, Enhanced Restore, portal data and the access-token helper check again. Intune consumes the returned entry directly. First use a controlled clock to expire an entry before lookup, exactly at expiry and during copying. Compare hit, eviction and dispatch counts for each path. Record the stored tenant key, entry identity, copy timing, returned value and eviction on each path. Intune bypasses lookup on Force and retains a previous entry on failure. The broker currently copies before clearing on Force. Preserve both behaviors here. Consolidate only demonstrably equivalent work. Leave the rechecks in place if needed. Changing the validity point, copy cost on Force or eviction requires a separate proposal. Test replacement during copying so stale cleanup cannot evict a newer entry. Preserve tenant partitioning, deep-copy isolation, Force clearing, existing TTLs, same-generation refresh, disconnect and same-tenant replacement. Keep token freshness and cache lifetime distinct. Exercise isolation, bypass and publication suites with synthetic state only.
+**Retain the existing checks at `fcb3ed1`.** The cache owns eviction at lookup. Five readers also require validity after copying. Moving that second decision into every lookup would change Intune dispatch. Removing it would return expired copies from the other readers. A new switch would move a comparison into the cache while leaving the choice at each call site. Keep token freshness independent.
+
+[Controlled-clock tests](../../tests/functions/M365CacheLifetime.Tests.ps1) use the real tenant-scoped store and a synthetic failing transport. All views hit one tick before expiry. At or after expiry each evicts before copying and dispatches once. The table shows reads starting one tick before expiry when the clock reaches expiry during copying, and separate forced reads starting with a valid entry.
+
+| Reader | Key after the tenant prefix | Expiry during copy | Force with failed dispatch |
+|---|---|---|---|
+| Portal data | Caller supplied | Dispatch once | Clear without copying |
+| Directory sync | `M365AdminDirectorySyncError:List` | Dispatch once | Clear without copying |
+| Groups, first page | `M365AdminGroup:Groups` | Dispatch once | Clear without copying |
+| Enhanced Restore | `M365AdminEnhancedRestoreStatus` and its `:Raw` variant | Dispatch once for either view | Clear both without copying |
+| Intune | `M365AdminIntuneDevice:List` | Return copied inventory | Bypass lookup and retain prior entry |
+| Broker | `M365AdminAccessToken:GraphAT:main` in this fixture | Dispatch once | Copy then clear |
+
+After expiry during copying the original entry stays in the store on failed refresh or a cache hit. When the fixture replaces the same tenant key during copying, the replacement survives by object identity. These tests isolate eviction from successful publication. Keep the isolation, bypass and publication suites for deep copies, both Restore keys, same-generation refresh, disconnect and reconnect.
+
+The cache owner should reopen this decision only with a separate proposal for changing validity, eviction or Force cost. Require before-and-after dispatch and retention results. Reverting this characterization removes only tests and documentation.
 
 ### 4. Simplify one getter or setter family per change
 
