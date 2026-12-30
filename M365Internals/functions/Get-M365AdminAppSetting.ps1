@@ -81,8 +81,8 @@
             )
 
             $definition = Get-M365AdminSettingDefinition -Name $Name
-            $headers = if ($Name -in 'Microsoft365OnTheWeb', 'OfficeOnline') {
-                Get-M365PortalContextHeaders -Context OfficeOnline
+            $headers = if ($definition['ReadHeaderProfile']) {
+                Get-M365PortalContextHeaders -Context $definition.ReadHeaderProfile
             }
             try {
                 $rawResult = Get-M365AdminPortalData -Path $definition.Path -CacheKey "M365AdminAppSetting:$Name" -Headers $headers -Force:$bypassCache
