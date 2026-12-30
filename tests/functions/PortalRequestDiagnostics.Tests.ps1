@@ -103,7 +103,7 @@ InModuleScope M365Internals {
 
         It 'does not echo the cache key in a cache-hit diagnostic' {
             Mock Get-M365Cache {
-                [pscustomobject]@{ NotValidAfter = (Get-Date).AddMinutes(5); Value = [pscustomobject]@{ Cached = $true } }
+                [pscustomobject]@{ NotValidAfter = (Get-Date).ToUniversalTime().AddMinutes(5); Value = [pscustomobject]@{ Cached = $true } }
             }
             $cacheKey = 'synthetic-cache-canary'
             $records = @(Get-M365AdminPortalData -Path '/test' -CacheKey $cacheKey -Verbose 4>&1)

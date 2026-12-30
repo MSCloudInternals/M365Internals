@@ -59,7 +59,7 @@
         else {
             $cacheKey = if ($Raw -or $RawJson) { $rawCacheKey } else { $summaryCacheKey }
             $currentCacheValue = Get-M365Cache -CacheKey $cacheKey -ErrorAction SilentlyContinue
-            if ($currentCacheValue -and $currentCacheValue.NotValidAfter -gt (Get-Date)) {
+            if ($currentCacheValue -and $currentCacheValue.NotValidAfter -gt (Get-Date).ToUniversalTime()) {
                 Write-Verbose "Using cached $cacheKey data"
                 return Resolve-M365AdminOutput -DefaultValue $currentCacheValue.Value -Raw:$Raw -RawJson:$RawJson
             }

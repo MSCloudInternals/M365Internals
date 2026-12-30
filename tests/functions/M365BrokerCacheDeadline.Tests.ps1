@@ -1,5 +1,5 @@
 InModuleScope M365Internals {
-    Describe 'Admin access token cache deadline' {
+    Describe 'Shared cache and admin access token deadlines' {
         BeforeAll {
             if ($IsLinux) {
                 $previousTimeZone = $env:TZ
@@ -123,6 +123,28 @@ InModuleScope M365Internals {
             Should -Invoke Invoke-RestMethod -Exactly -Times $Dispatches
         }
 
+        It 'expires and prunes data after 15 elapsed minutes across <Case>' -Skip:(-not $IsLinux) -ForEach @(
+            @{ Case = 'spring forward'; Start = '2026-03-08T06:55:00Z' }
+            @{ Case = 'fall back'; Start = '2026-11-01T05:55:00Z' }
+        ) {
+            $clock.NowUtc = [datetimeoffset]::Parse($Start).UtcDateTime
+            $deadline = $clock.NowUtc.AddMinutes(15)
+            $null = Set-M365Cache -CacheKey lookup -Value 'data'
+            $null = Set-M365Cache -CacheKey prune -Value 'data'
+
+            $clock.NowUtc = $deadline.AddTicks(-1)
+            (Get-M365Cache -CacheKey lookup).Value | Should -BeExactly 'data'
+            $clock.NowUtc = $deadline
+            Get-M365Cache -CacheKey lookup | Should -BeNullOrEmpty
+            $script:m365CacheStore.ContainsKey('fixture::lookup') | Should -BeFalse
+            $entry = Set-M365Cache -CacheKey trigger -Value 'new'
+            $script:m365CacheStore.ContainsKey('fixture::prune') | Should -BeFalse
+            $entry.CachedAt.Kind | Should -Be ([DateTimeKind]::Utc)
+            $entry.NotValidAfter.Kind | Should -Be ([DateTimeKind]::Utc)
+            $script:m365CacheNextPruneAt.Kind | Should -Be ([DateTimeKind]::Utc)
+            $script:m365CacheNextPruneAt | Should -Be $deadline.AddMinutes(1)
+        }
+
         It 'respects the UTC <Case> cutoff through the repeated New York hour' -Skip:(-not $IsLinux) -ForEach @(
             @{ Case = 'known'; Lifetime = 60 }
             @{ Case = 'fallback'; Lifetime = 45 }
@@ -137,8 +159,9 @@ InModuleScope M365Internals {
             $null = Get-M365AdminAccessToken -TokenType GraphAT -Scenario main
             Should -Invoke Invoke-RestMethod -Exactly -Times 1
             $clock.NowUtc = $clock.NowUtc.AddTicks(1)
-            # The local store still considers this entry valid after the clock rolls back.
-            $script:m365CacheStore[$slot].NotValidAfter | Should -BeGreaterThan $clock.NowUtc.ToLocalTime()
+            $script:m365CacheStore[$slot].NotValidAfter | Should -Be $clock.NowUtc
+            # Keep the store entry available to exercise the independent broker cutoff.
+            $script:m365CacheStore[$slot].NotValidAfter = $clock.NowUtc.AddMinutes(1)
             $null = Get-M365AdminAccessToken -TokenType GraphAT -Scenario main
             Should -Invoke Invoke-RestMethod -Exactly -Times 2
         }

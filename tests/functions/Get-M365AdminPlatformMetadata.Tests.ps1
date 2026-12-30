@@ -79,7 +79,7 @@ InModuleScope M365Internals {
         }
 
         It 'refreshes expired data and retains the endpoint-specific failure' {
-            $script:m365CacheStore[$Key] = @{ Value = 'old'; NotValidAfter = (Get-Date).AddMinutes(-1) }
+            $script:m365CacheStore[$Key] = @{ Value = 'old'; NotValidAfter = (Get-Date).ToUniversalTime().AddMinutes(-1) }
             Mock Invoke-WebRequest { throw 'fixture' }
             Mock Get-M365SafeFailureDetail { 'detail' }
             { & $command } | Should -Throw "Failed to retrieve M365 admin ${Label}: detail"

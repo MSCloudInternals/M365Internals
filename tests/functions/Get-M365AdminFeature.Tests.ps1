@@ -51,7 +51,7 @@
     It 'reuses the isolated cached response without issuing a request' {
         Mock -ModuleName M365Internals Get-M365Cache {
             [pscustomobject]@{
-                NotValidAfter = (Get-Date).AddMinutes(5)
+                NotValidAfter = (Get-Date).ToUniversalTime().AddMinutes(5)
                 Value = [pscustomobject]@{ EnableAXReqAgents = 'true' }
             }
         } -ParameterFilter { $CacheKey -ceq 'M365AdminFeature:Agent365Config' }

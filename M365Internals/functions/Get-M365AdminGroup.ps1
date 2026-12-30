@@ -82,7 +82,7 @@
             }
             else {
                 $currentCacheValue = Get-M365Cache -CacheKey $cacheKey -ErrorAction SilentlyContinue
-                if ($currentCacheValue -and $currentCacheValue.NotValidAfter -gt (Get-Date)) {
+                if ($currentCacheValue -and $currentCacheValue.NotValidAfter -gt (Get-Date).ToUniversalTime()) {
                     Write-Verbose "Using cached $cacheKey data"
                     $result = ConvertTo-M365AdminResult -InputObject $currentCacheValue.Value -TypeName 'M365Admin.Group.Groups' -Category 'Groups' -ItemName 'Groups' -Endpoint '/admin/api/groups/GetGroups'
                     return Resolve-M365AdminOutput -DefaultValue $result -RawValue $currentCacheValue.Value -JsonDepth 100 -Raw:$Raw -RawJson:$RawJson

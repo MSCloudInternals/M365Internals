@@ -23,8 +23,8 @@ InModuleScope M365Internals {
             $script:m365SettingsReadbackContext = $null
             $script:m365CacheStore = @{}
             $script:m365CacheNextPruneAt = $null
-            $clock = @{ Now = [datetime]'2040-01-01'; Copies = 0; Dispatches = 0 }
-            Mock Get-Date { $clock.Now }
+            $clock = @{ Now = [datetime]::new(2040, 1, 1, 12, 0, 0, [DateTimeKind]::Utc); Copies = 0; Dispatches = 0 }
+            Mock Get-Date { $clock.Now.ToLocalTime() }
             Mock Update-M365PortalConnectionSettings {}
             # A failed refresh leaves any prior eviction visible.
             $failure = {

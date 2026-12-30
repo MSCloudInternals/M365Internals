@@ -86,7 +86,7 @@
     process {
         $cacheKey = 'M365AdminDirectorySyncError:List'
         $entry = if (-not $Force) { Get-M365Cache -CacheKey $cacheKey -ErrorAction SilentlyContinue }
-        if ($entry -and $entry.NotValidAfter -gt (Get-Date)) {
+        if ($entry -and $entry.NotValidAfter -gt (Get-Date).ToUniversalTime()) {
             Write-Verbose "Using cached $cacheKey data"
             $rawResult = $entry.Value
         }

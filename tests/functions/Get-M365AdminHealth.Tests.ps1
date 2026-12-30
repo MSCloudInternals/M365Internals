@@ -155,7 +155,7 @@ Describe 'Get-M365AdminHealth array responses' {
         ConvertTo-Json -InputObject $decoded -Compress | Should -BeExactly $Json
 
         Mock -ModuleName M365Internals Get-M365Cache {
-            [pscustomobject]@{ NotValidAfter = (Get-Date).AddMinutes(5); Value = $decoded }
+            [pscustomobject]@{ NotValidAfter = (Get-Date).ToUniversalTime().AddMinutes(5); Value = $decoded }
         } -ParameterFilter { $CacheKey -ceq 'M365AdminHealth:ServiceHealthActiveCM' }
         $typed = Get-M365AdminHealth -Name ServiceHealthActiveCM
         $raw = Get-M365AdminHealth -Name ServiceHealthActiveCM -Raw

@@ -208,7 +208,7 @@ function Get-M365Cache {
     if ($script:m365DataCacheMinutes -eq 0 -and !$cacheEntry.PSObject.Properties['IsBroker']?.Value) {
         return
     }
-    if ($cacheEntry.NotValidAfter -le (Get-Date)) {
+    if ($cacheEntry.NotValidAfter -le (Get-Date).ToUniversalTime()) {
         $null = $script:m365CacheStore.Remove($resolvedCacheKey)
         return
     }
@@ -263,7 +263,7 @@ function Set-M365Cache {
     $isBroker = $PSBoundParameters.ContainsKey('BrokerTTLMinutes')
     if (!$isBroker -and $script:m365DataCacheMinutes -eq 0) { return }
 
-    $now = Get-Date
+    $now = (Get-Date).ToUniversalTime()
     if (-not $script:m365CacheStore) {
         $script:m365CacheStore = @{}
         $script:m365CacheNextPruneAt = $now.AddMinutes(1)

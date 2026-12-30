@@ -423,7 +423,7 @@ function Get-M365AdminPortalData {
         }
         elseif (-not $script:m365SettingsReadbackContext) {
             $currentCacheValue = Get-M365Cache -CacheKey $CacheKey -ErrorAction SilentlyContinue
-            if ($currentCacheValue -and $currentCacheValue.NotValidAfter -gt (Get-Date)) {
+            if ($currentCacheValue -and $currentCacheValue.NotValidAfter -gt (Get-Date).ToUniversalTime()) {
                 Write-Verbose 'Using cached Microsoft 365 admin portal data.'
                 if ($PreserveJsonArray -and $currentCacheValue.Value -is [array]) {
                     $PSCmdlet.WriteObject($currentCacheValue.Value, $false)
