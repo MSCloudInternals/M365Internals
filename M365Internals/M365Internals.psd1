@@ -2,7 +2,7 @@
 
     RootModule        = 'M365Internals.psm1'
 
-    ModuleVersion     = '0.2.0'
+    ModuleVersion     = '0.3.0'
 
     PowerShellVersion = '7.6'
 
@@ -115,7 +115,7 @@
 
             ProjectUri   = 'https://github.com/MSCloudInternals/M365Internals'
 
-            ReleaseNotes = 'Version 0.2.0 requires PowerShell 7.6 or later. Disconnect-M365Portal clears the local connection and all cached tenant data while preserving browser profiles and caller-supplied sessions. It does not sign you out of Microsoft 365. Settings commands share endpoint definitions and guarded update preparation. Browse all commands offline with Get-M365AdminCommandCatalog. Connect with Connect-M365Portal and verify the account and tenant with Test-M365PortalIdentity. Preview settings changes with -WhatIf. Multi-step updates can leave earlier changes in place if a later step fails. The module uses undocumented APIs that can change without notice. Availability varies by tenant and permissions.'
+            ReleaseNotes = 'Version 0.3.0 requires PowerShell 7.6 or later. Set-M365DataCachePolicy sets the data cache lifetime across tenants in the current module instance. The default for HomeData increases from 5 to 15 minutes. Use -Minutes 0 to disable data caching or -Reset to restore the default. Cached reads stop if the connection changes during a request. Get-M365AdminCommandCatalog accepts command names from the pipeline and reports available -Name choices and -WhatIf support. Settings results preserve empty and single-item arrays. The module uses undocumented APIs that can change without notice. Availability varies by tenant and permissions.'
 
         }
 
