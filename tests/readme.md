@@ -59,4 +59,4 @@ try {
 
 ## Generated files
 
-Run `./build/Sync-CmdletDocumentation.ps1` and inspect `git diff`. The script updates both README inventories and the manifest exports. It generates both browsers’ JSON files from `CmdletMappingOverrides` and `TrackedPrefixes` in the [portal surface registry](../build/metadata/portal-surface-registry.json). Keep mappings in first-match order. Both packages must match byte for byte, even after deleting the generated files and rerunning sync.
+Run `./build/Sync-CmdletDocumentation.ps1` and inspect `git diff`. The script updates both README inventories and the manifest exports. It generates both browsers’ JSON files from `CmdletMappingOverrides` and `TrackedPrefixes` in the [portal surface registry](../build/metadata/portal-surface-registry.json). Keep mappings in first-match order. Sync rejects unknown top-level mapping fields. When adding a field, update the registry validator, browser projection and round-trip test together. Both packages must match byte for byte, even after deleting the generated files and rerunning sync.

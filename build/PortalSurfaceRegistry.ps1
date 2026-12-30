@@ -295,11 +295,18 @@ function Test-PortalSurfaceRegistry {
     if ($Registry.CmdletMappingOverrides -isnot [array]) {
         Add-PortalSurfaceValidationIssue -Issues $issues -Code 'InvalidMappingList' -Location 'CmdletMappingOverrides' -Message 'Expected an ordered array of browser mappings.'
     }
+    # Keep this list aligned with Convert-PortalSurfaceRegistryToCmdletApiMappings.
+    $mappingFields = @('Cmdlet', 'ApiUri', 'Method', 'Parameters', 'SwitchParameters', 'MatchBodyIncludes')
     $mappingKeys = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($mapping in $Registry.CmdletMappingOverrides) {
         if ($null -eq $mapping) {
             Add-PortalSurfaceValidationIssue -Issues $issues -Code 'InvalidMapping' -Location 'CmdletMappingOverrides' -Message 'A browser mapping cannot be null.'
             continue
+        }
+        foreach ($field in $mapping.PSObject.Properties.Name) {
+            if ($field -notin $mappingFields) {
+                Add-PortalSurfaceValidationIssue -Issues $issues -Code 'UnknownMappingField' -Location "CmdletMappingOverrides/$($mapping.Cmdlet)/$field" -Message "Browser mapping field '$field' would be discarded during sync."
+            }
         }
         if (!$mappingKeys.Add("$($mapping.Cmdlet)|$($mapping.ApiUri)")) {
             Add-PortalSurfaceValidationIssue -Issues $issues -Code 'DuplicateCmdletMapping' -Location "CmdletMappingOverrides/$($mapping.Cmdlet)" -Message "Duplicate cmdlet and URI '$($mapping.ApiUri)'."
