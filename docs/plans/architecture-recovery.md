@@ -1,6 +1,6 @@
 # PowerShell ownership and simplification plan
 
-Baseline on 30 December 2026 is `4b07dc5`. The first change adds offline checks and this plan. Later steps are proposed, each requiring its own decision. Keep product behavior fixed while changing ownership. Stop a step for any unapproved behavioral difference or unresolved affected consumer.
+The recovery started at `4b07dc5` on 30 December 2026. Steps 1–5 are complete. See the [ownership audit](helper-ownership.md) for retained boundaries and conditions for reopening them. Keep product behavior fixed while changing ownership. Stop a step for any unapproved behavioral difference or unresolved affected consumer.
 
 ## How to review a change
 
@@ -55,7 +55,7 @@ Other existing files are review-owned for now. Settings owns guarded write and s
 
 **Decision against `4dac604`.** Keep `ConvertTo-M365AdminEnhancedRestoreStatus` as a private projection in `internal/functions/features/M365AdminEnhancedRestore.ps1`. The standalone getter calls it before publishing summary and raw entries. Backup All calls it on the raw batch for its typed bundle. Inlining would duplicate the three response IDs and the rules for failed responses, nulls, structured bodies and oversized counts. Extending generic output would couple it to Graph response IDs. The converter needs only `Add-M365TypeName` from the module. Callers retain dispatch, error handling, cache decisions and enumeration. Revert the move and its placement checks together and rerun the original ownership and Backup suites.
 
-Trace the cold batch, the 15-minute summary and raw entries, a hit on only one entry, Force, partial failures and reconnect between publications. Backup All currently asks for raw data and projects again. Keep that pure projection unchanged. Only consider sharing a single feature result in a separate proposal after step 3. Reject any second request, different cache-hit behavior or changed raw object. Use `Get-M365AdminMicrosoft365BackupSetting.Tests.ps1`, `M365CachePublication.Tests.ps1` and `M365CacheBypass.Tests.ps1` as starting points.
+Trace the cold batch, the summary and raw entries under the [data policy](data-cache-policy.md) (15 minutes by default), a hit on only one entry, Force, partial failures and reconnect between publications. Backup All currently asks for raw data and projects again. Keep that pure projection unchanged. Only consider sharing a single feature result in a separate proposal after step 3. Reject any second request, different cache-hit behavior or changed raw object. Use `Get-M365AdminMicrosoft365BackupSetting.Tests.ps1`, `M365CachePublication.Tests.ps1` and `M365CacheBypass.Tests.ps1` as starting points.
 
 Keep the exact Enhanced Restore branch of `Invoke-M365AdminGraphRequest` in `M365PortalTransport.ps1` during this move. It selects the tenant anchor for the specific relative POST batch under existing context, authorization and tenant constraints. Preserve the fallback for every near miss. Revisit only in a separate change with independent parity evidence from `PortalRequestDiagnostics.Tests.ps1`, `PortalRequestPreparation.Tests.ps1` and `RequestBodySerialization.Tests.ps1`. Retire the exception only when the feature owns equivalent selection and transport still enforces the necessary validation.
 
@@ -80,7 +80,7 @@ The cache owner should reopen this decision only with a separate proposal for ch
 
 ### 4. Simplify one getter or setter family per change
 
-* **Copilot baseline.** `Get-M365AdminCopilotOverview.ps1` and `Get-M365AdminCopilotSetting.ps1` contain identical nested `Get-PurviewAIBaselineSummary` definitions. Each captures a tenant ID from its parent. Compare a single Copilot-owned operation taking explicit tenant, caller-selected key and Force with keeping the two copies. Separate header construction from dispatch, error handling and projection. Preserve the timing of tenant capture. Prefer sharing only the matching parts if both call sites retain independent cache keys, fresh per-request IDs, tenant headers, reconnect termination, unavailable results and output shapes. The generic portal read already dispatches the request. It should not learn how to build Copilot headers. Test both public views together, including a failure in only one view. Compare request attribution from `build/Compare-M365AdminSpecCoverage.ps1` before and after moving any literal path. Preserve both public consumers and the registry projection.
+* **Copilot baseline.** [Share the header builder](copilot-baseline.md). Both public commands retain their literal GET, cache key, failure policy and projection. Keep both consumers visible to the spec coverage build.
 * **Viva and Backup.** [Retain the separate operations](#viva-and-backup-decisions) after comparing named and All reads on `40f3627`.
 * **Settings writes.** [Share the Office Online read profile](#settings-write-decisions) through the existing setting definition. Retain the distinct write flows.
 * **Transport parameters.** [Keep serialization local to each transport](#transport-parameter-decisions) and set each body’s content type once.
@@ -113,13 +113,9 @@ Keep the command-local calls and endpoint labels. A common dispatcher would need
 
 ### 5. Finish the ownership audit
 
-At baseline the literal module scan found 81 exports, 146 private top-level functions and 49 with one direct caller. These are leads only. Inventory each affected family before its step, then reconcile the remainder here. Rebuild the list on the implementation base using the manifest and recursively parsed function scripts. Resolve names case-insensitively within lexical scope, record direct callers separately from transitive roots, then inspect operation-specific arguments, splats, script blocks, aliases and external registrations. Reconcile all helpers by family, including high fan-in infrastructure. The browser, credential and phone scripts together account for 39 of the 49 single-caller candidates. Schedule separate reviews by family. Examine resource cleanup, cancellation, error redaction and provider-specific contracts using offline fixtures. Keep provider boundaries unless parity is demonstrated. Include the remaining connection, settings, output, adapter and provider helpers regardless of caller count.
+The [family inventory](helper-ownership.md) reconciles all private definitions, including the documentation build and worker entry points. [Two phone helpers were removed](phone-helper-ownership.md). The [installed worker checks](../../mcp/README.md#m365-domain-compatibility) cover both adapter shapes. Retire the older checkout path only after the supported minimum requires the bridge and installed tests prove array and identity parity.
 
-Track open questions and disposition with evidence alongside each family. Close the audit when every operation has an owner and a reviewed disposition or an explicit deferred risk with a trigger.
-
-* Retain the catalog group helpers shared with `build/Sync-CmdletDocumentation.ps1` and the public SSO compatibility wrapper. Test generated documentation, binding, defaults and staged exports.
-* Retain both `M365McpBridge.ps1` entries consumed by `mcp/worker.ps1`. Compare the legacy domain fallback against supported older packages. Require the MCP maintainer to document the supported minimum in `mcp/README.md` and test both old and new pairings. Remove only after the supported minimum contains the bridge and installed-worker tests prove array and identity parity. Check the worker actually selects the bridge when present.
-* [Retire the two unreferenced phone helpers](phone-helper-ownership.md) after checking dynamic calls, release tags, build and packaging.
+On catalog or wrapper changes, regenerate documentation, check SSO binding and defaults, and verify staged exports, help and catalog entries. Keep the existing mutation checks for Force, JSON arrays and inventory filtering.
 
 ## Delivery and rollback
 
