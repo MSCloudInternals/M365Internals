@@ -1,8 +1,7 @@
 # Milestone 5 authentication qualification
 
 Verified 30 December 2026 against public `main` at
-`49b1ead7736552442e80acbe8d2414fb44b2cda9`. The test invoked only getter and
-identity commands; no setter was run.
+`49b1ead7736552442e80acbe8d2414fb44b2cda9`. No setter was run.
 
 ## Scope
 
@@ -19,7 +18,7 @@ identity commands; no setter was run.
 | --- | --- | --- |
 | Host | `paseo-director` | `paseo-windows` |
 | Runtime | PowerShell 7.6.6, Chromium 156 | PowerShell 7.7.1 x64, Edge 159 |
-| Start state | New dedicated profile; no shared cookies | Entra-joined device account |
+| Start state | New dedicated profile directory | Entra-joined device account |
 | Sign-in | Browser flow with the browser-specific software passkey | Headless `-SSO` completed in 32.06 s |
 | `Test-M365PortalIdentity` | Connected; account and tenant Verified | Connected; account and tenant Verified |
 | Current User UPN | Matched the expected account | Matched the expected account |
