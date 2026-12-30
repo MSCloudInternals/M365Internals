@@ -618,7 +618,7 @@
     if (-not [string]::IsNullOrWhiteSpace($shellInfoContent)) {
         try {
             $shellInfo = ConvertFrom-Json -InputObject $shellInfoContent -Depth 20 -ErrorAction Stop
-            $null = Set-M365Cache -CacheKey 'ShellInfo' -Value $shellInfo -TTLMinutes 15 -TenantId $resolvedTenantId -ErrorAction Stop
+            $null = Set-M365Cache -CacheKey 'ShellInfo' -Value $shellInfo -TenantId $resolvedTenantId -ErrorAction Stop
         }
         catch {
             Write-Verbose 'The validated shell information could not be cached.'

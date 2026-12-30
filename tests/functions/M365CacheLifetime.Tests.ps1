@@ -42,7 +42,12 @@ InModuleScope M365Internals {
                 'Broker' { 'cached' }
                 default { [pscustomobject]@{ Marker = 'cached' } }
             }
-            $null = Set-M365Cache -CacheKey $Key -Value $payload -TTLMinutes 1
+            if ($View -eq 'Broker') {
+                $null = Set-M365Cache -CacheKey $Key -Value $payload -BrokerTTLMinutes 1
+            }
+            else {
+                $null = Set-M365Cache -CacheKey $Key -Value $payload
+            }
             $slot = "fixture::$Key"
             $original = $script:m365CacheStore[$slot]
             $expiry = $original.NotValidAfter

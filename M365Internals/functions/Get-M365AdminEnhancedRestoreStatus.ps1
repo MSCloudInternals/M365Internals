@@ -97,9 +97,9 @@
 
         Assert-M365CacheReadConnection -Context $readContext
         if ((@($result.responses | Where-Object { $_.status -ge 400 })).Count -eq 0) {
-            Set-M365Cache -CacheKey $summaryCacheKey -Value $summary -TTLMinutes 15 | Out-Null
+            Set-M365Cache -CacheKey $summaryCacheKey -Value $summary | Out-Null
             Assert-M365CacheReadConnection -Context $readContext
-            Set-M365Cache -CacheKey $rawCacheKey -Value $result -TTLMinutes 15 | Out-Null
+            Set-M365Cache -CacheKey $rawCacheKey -Value $result | Out-Null
         }
 
         return Resolve-M365AdminOutput -DefaultValue $summary -RawValue $result -Raw:$Raw -RawJson:$RawJson

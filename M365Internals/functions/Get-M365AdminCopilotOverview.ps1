@@ -6,7 +6,7 @@
     .DESCRIPTION
         By default, All returns Overview, Security, Usage, and About. With an empty
         cache and successful responses, it makes 35 distinct GET requests. Each
-        response is cached for 15 minutes. Repeating All while every entry is
+        response is cached for 15 minutes by default. Repeating All while every entry is
         valid makes no additional requests.
 
         The three Purview recommendations use a rolling 31-day UTC window ending

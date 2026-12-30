@@ -118,6 +118,28 @@
             [object]::ReferenceEquals($script:m365PortalSession, $session) | Should -BeTrue
         }
 
+        It 'keeps the local policy across reconnects and applies it to bootstrap ShellInfo' {
+            Mock Invoke-WebRequest {
+                $content = if ($Uri -like '*/shellinfo') { '{"TID":"22222222-2222-2222-2222-222222222222"}' }
+                else { '{}' }
+                [pscustomobject]@{ StatusCode = 200; Content = $content; Headers = @{ 'Content-Type' = 'application/json' } }
+            }
+            try {
+                Set-M365DataCachePolicy -Minutes 7
+                $null = Connect-M365Portal -WebSession (& $script:newTestPortalWebSession -TenantId 'invalid')
+                $entry = Get-M365Cache -CacheKey ShellInfo
+                ($entry.NotValidAfter - $entry.CachedAt).TotalMinutes | Should -Be 7
+                Set-M365DataCachePolicy -Minutes 0
+                Disconnect-M365Portal
+                $null = Connect-M365Portal -WebSession (& $script:newTestPortalWebSession -TenantId 'invalid')
+                $null = Get-M365AdminShellInfo -Raw
+                $null = Get-M365AdminShellInfo -Raw
+                Should -Invoke Invoke-WebRequest -Times 4 -Exactly -ParameterFilter { $Uri -like '*/shellinfo' }
+                $script:m365CacheStore.Count | Should -Be 0
+            }
+            finally { Set-M365DataCachePolicy -Reset }
+        }
+
         It 'falls back to ShellInfo for invalid tenant evidence and caches the same object shape as a fresh read' {
             $session = & $script:newTestPortalWebSession -TenantId 'invalid'
             Mock Invoke-WebRequest {

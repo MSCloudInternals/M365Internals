@@ -51,7 +51,6 @@
             Path          = $endpoint
             Headers       = Get-M365PortalContextHeaders -Context Homepage
             CacheKey      = 'M365AdminHomeData'
-            CacheMinutes  = 5
             FailurePrefix = 'Failed to retrieve M365 admin home data:'
         }
         $payload = Get-M365AdminPortalData @request -Force:$Force -PreserveJsonArray

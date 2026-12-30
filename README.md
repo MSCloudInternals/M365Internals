@@ -25,9 +25,9 @@ USE AT YOUR OWN RISK. The authors and contributors are not responsible for any i
 Many cmdlets in this module implement intelligent caching to improve performance and reduce repeated portal calls:
 
 - Cached data is stored in memory with tenant-aware cache keys
-- Default cache duration varies by cmdlet, typically between 5 and 15 minutes
+- Data is cached for 15 minutes by default, including HomeData (previously five minutes).
 - Many read cmdlets support the `-Force` parameter to bypass cache and retrieve fresh data
-- Cached responses are automatically refreshed when they expire
+- The next read after expiry fetches fresh data
 
 Example:
 ```powershell
@@ -39,6 +39,16 @@ Get-M365AdminShellInfo
 
 # Force a fresh retrieval
 Get-M365AdminShellInfo -Force
+```
+
+Use `Set-M365DataCachePolicy` without a connection to change the lifetime for this module instance. Choose an integer from 1 to 1440 minutes or use zero to disable data caching. Longer lifetimes can return older data. Changing the value clears cached data across all tenants, including ShellInfo. Broker and sign-in lifetimes are independent. The setting survives reconnects and resets when you unload the module.
+
+Preview the change below. Omit `-WhatIf` to apply it.
+
+```powershell
+Set-M365DataCachePolicy -Minutes 30 -WhatIf
+Set-M365DataCachePolicy -Minutes 0 -WhatIf
+Set-M365DataCachePolicy -Reset -WhatIf
 ```
 
 ### Result Shapes
@@ -284,6 +294,7 @@ Navigation, shell, feature, bootstrap, and supporting platform metadata.
 | Get-M365PortalConnectionStatus | Reports local Microsoft 365 portal connection availability. |
 | Get-M365PowerPlatformEnvironment | Lists Power Platform environments available to the authenticated user. |
 | Get-M365PowerPlatformRuleBasedPolicy | Reads Power Platform governance policies and environment-group policy assignments. |
+| Set-M365DataCachePolicy | Sets the in-memory data cache lifetime for this module instance. |
 | Test-M365PortalIdentity | Checks the identity of the active Microsoft 365 admin portal session. |
 
 ### Write Operations
