@@ -91,13 +91,16 @@ InModuleScope M365Internals {
             }
         }
 
-        It 'preserves the wrapper behavior for an explicit JSON content type' {
+        It 'preserves the wrapper behavior for explicit <ExplicitType>' -ForEach @(
+            @{ ExplicitType = 'application/json' }
+            @{ ExplicitType = 'application/vnd.test+json' }
+        ) {
             $payload = @('first')
-            & $Wrapper @request -Method Post -Body $payload -ContentType 'application/vnd.test+json' | Out-Null
+            & $Wrapper @request -Method Post -Body $payload -ContentType $ExplicitType | Out-Null
 
             Should -Invoke $Transport -Exactly -Times 1
             Should -Invoke $Transport -Exactly -Times 1 -ParameterFilter {
-                $ContentType -eq 'application/vnd.test+json' -and $(if ($Wrapper -ne 'Invoke-M365PortalRequest') {
+                $ContentType -eq $ExplicitType -and $(if ($Wrapper -ne 'Invoke-M365PortalRequest') {
                     $Body -is [string] -and ($Body -replace '\s', '') -ceq '["first"]'
                 }
                 else {

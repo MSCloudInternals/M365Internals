@@ -627,12 +627,11 @@ function Invoke-M365AdminGraphRequest {
     }
 
     if ($PSBoundParameters.ContainsKey('Body')) {
+        $invokeParams.ContentType = $ContentType
         if ($Body -is [string]) {
-            $invokeParams.ContentType = $ContentType
             $invokeParams.Body = $Body
         }
         else {
-            $invokeParams.ContentType = $ContentType
             $invokeParams.Body = ConvertTo-Json -InputObject $Body -Depth 100 -Compress -WarningAction Stop -ErrorAction Stop
         }
     }
