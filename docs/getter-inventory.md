@@ -69,7 +69,9 @@ The [section tests](../tests/functions/M365SettingSectionOutput.Tests.ps1) exerc
 
 ## Pipeline and aggregate output
 
-No getter declares pipeline input. 59 expose both `-Raw` and `-RawJson`. Only `Get-M365PortalConnectionStatus` omits them. Its local `M365Portal.ConnectionStatus` result contains only `ConnectionPresent` and `RetainedBrowserProfile`. [Resolve-M365AdminOutput](../M365Internals/internal/functions/M365AdminOutput.ps1) uses the default value when no raw value is supplied. `-RawJson` takes precedence, leaves null as null and serializes a non-null value once at depth 30 by default. Plain `-Raw` normally enumerates arrays.
+Only the local CommandCatalog getter accepts pipeline input. It matches literal command names by value or by the `Name` or `CmdletName` property. Use explicit `-CmdletName` for wildcards.
+
+59 getters expose both `-Raw` and `-RawJson`. Only `Get-M365PortalConnectionStatus` omits them. Its local `M365Portal.ConnectionStatus` result contains only `ConnectionPresent` and `RetainedBrowserProfile`. [Resolve-M365AdminOutput](../M365Internals/internal/functions/M365AdminOutput.ps1) uses the default value when no raw value is supplied. `-RawJson` takes precedence, leaves null as null and serializes a non-null value once at depth 30 by default. Plain `-Raw` normally enumerates arrays.
 
 `ConvertTo-M365AdminResult` retains `RawData` and adds metadata. `Add-M365TypeName` can label an envelope or a summary. Six getters use `New-M365AdminResultBundle` (AppSetting, BrandCenterSetting, CompanySetting, IntegratedAppSetting, Microsoft365BackupSetting and UserSetting).
 
@@ -77,7 +79,7 @@ No getter declares pipeline input. 59 expose both `-Raw` and `-RawJson`. Only `G
 | --- | --- |
 | PartnerClient DAP and Domain Verified lists | One default wrapper with Items and RawData, individual raw rows or one JSON array. A PartnerClient GDAP envelope with a nested Clients array stays one object. |
 | Agent ShadowAgents, Recommendation, EdgeSiteList SiteLists and Notifications | Individual rows in default and raw output, one array in JSON. EdgeSiteList All keeps both responses in one object. |
-| CommandCatalog | Individual entries by default, groups with Raw and a group array with RawJson |
+| CommandCatalog | Individual entries by default, groups with Raw and one group array per input with RawJson (including `[]` for a miss). |
 | Health | A top-level array stays one object in default and raw output. Only the default copy gets a type name. |
 | TenantSetting AdminDashboardTenantSettings, DirectorySyncManagement, HasObjectsWithDirSyncErrors and UnifiedStorageQuotaEligibility | One default wrapper. A raw array stays one pipeline object. |
 

@@ -272,7 +272,7 @@ Navigation, shell, feature, bootstrap, and supporting platform metadata.
 | Cmdlet | Description |
 | --- | --- |
 | Get-M365AdminBillingSetting | Retrieves a billing, licensing, or marketplace view from the Microsoft 365 admin center. |
-| Get-M365AdminCommandCatalog | Retrieves the functional command catalog for M365Internals. |
+| Get-M365AdminCommandCatalog | Lists M365Internals commands, valid -Name choices and preview support offline. |
 | Get-M365AdminDirectorySyncError | Retrieve directory sync error rows from the admin center settings surface |
 | Get-M365AdminEdgeSiteList | Retrieve Microsoft Edge enterprise site lists and notifications |
 | Get-M365AdminFeature | Retrieve admin center feature metadata, including the explicit Agent365Config selector |
@@ -367,11 +367,18 @@ The [local MCP server](mcp/README.md) exposes verified, read-only M365 and Purvi
 
 ### First read
 
-After importing the module, browse its read commands without signing in.
+After importing the module, compare the company settings commands offline. **Names** counts the declared `-Name` choices. Inspect `NameValues` for the full list, including `All` where supported. The getter and setter can accept different choices. An empty array means the command declares no fixed set for `-Name`.
 
 ```powershell
-Get-M365AdminCommandCatalog -Group TenantUsersAndRelationships
+$catalog = Get-M365AdminCommandCatalog -CmdletName '*CompanySetting'
+$catalog
+($catalog | Where-Object Kind -eq Get).NameValues
+$preview = $catalog | Where-Object { $_.SupportsWhatIf -and $_.NameValues -contains 'Profile' }
+$preview.NameValues
+Get-Help -Name $preview.Cmdlet -Examples
 ```
+
+The **Raw** column indicates support for both `-Raw` and `-RawJson`. **Force** and **WhatIf** show which commands accept those switches. Use `-CmdletName` for wildcard searches. You can also pipe literal names or `Get-Command` results to the catalog.
 
 Connect with your authorized admin account, then verify the active account and tenant before reading data. For an expected-identity check, supply the account object ID in the resource tenant and the resource tenant ID from a trusted source.
 
@@ -382,7 +389,18 @@ if (-not $identity.Connected -or $identity.AccountVerification -ne 'Verified' -o
     $identity.ResourceTenantVerification -ne 'Verified') {
     throw 'Reconnect with the intended account and tenant before reading portal data.'
 }
-Get-M365AdminCompanySetting -Name Profile
+$companyProfile = Get-M365AdminCompanySetting -Name Profile -ErrorAction Stop
+```
+
+A valid selector does not guarantee data. An optional or tenant-specific section can return an `M365Admin.UnavailableResult`. Inspect its reason before proceeding. For an available profile, this example previews a change to the company name. The setter reads a fresh copy of the profile and shows the proposed operation without submitting it.
+
+```powershell
+if ($companyProfile.PSTypeNames -contains 'M365Admin.UnavailableResult') {
+    $companyProfile | Select-Object Name, Status, Reason, Description
+} elseif ($companyProfile.ItemName -eq 'Profile') {
+    $companyProfile | Select-Object ItemName, Name
+    Set-M365AdminCompanySetting -Name Profile -Settings @{ Name = 'Contoso' } -WhatIf
+}
 ```
 
 If you only want to check whether this PowerShell session has a connection, run

@@ -1,34 +1,57 @@
 ﻿function Get-M365AdminCommandCatalog {
     <#
     .SYNOPSIS
-        Retrieves the functional command catalog for M365Internals.
+        Lists M365Internals commands, valid -Name choices and preview support offline.
 
     .DESCRIPTION
-        Enumerates the public commands exported by M365Internals, groups them by functional
-        area, and returns a flattened catalog that helps admins discover the right cmdlet family
-        before release. The raw view returns grouped catalog sections.
+        Lists exported functions by functional area, then alphabetically within each area.
+        The Names column counts the values declared by the -Name parameter's ValidateSet.
+        NameValues contains those choices in declaration order, including All where declared,
+        or an empty array if there is no such set. A valid choice can still be unavailable
+        in a particular tenant.
+
+        Raw indicates support for both -Raw and -RawJson. Force and WhatIf indicate
+        whether the command exposes those parameters. Discovery requires no connection.
+        A command run with -WhatIf may still read tenant data.
 
     .PARAMETER Group
-        Filters the catalog to a single functional group.
+        Limits results to one functional group key. The default is All.
 
     .PARAMETER CmdletName
-        Filters the catalog to cmdlets whose names match the provided value.
+        Matches an exported command name. Pass wildcards explicitly with -CmdletName.
+        Pipeline input matches one literal name per record, case-insensitively.
 
     .PARAMETER Raw
-        Returns the grouped catalog sections instead of the flattened entry list.
+        Returns each matching group with its entries in Cmdlets.
 
     .PARAMETER RawJson
-        Returns the grouped catalog sections as formatted JSON.
+        Returns one JSON array of groups per input, including [] for no matches.
+        Takes precedence over Raw.
 
     .EXAMPLE
         Get-M365AdminCommandCatalog
 
-        Returns the flattened command catalog grouped by functional area.
+        Lists commands by functional area without signing in.
 
     .EXAMPLE
-        Get-M365AdminCommandCatalog -Group OrgSettingsAndWorkloads -Raw
+        (Get-M365AdminCommandCatalog -CmdletName Get-M365AdminCompanySetting).NameValues
 
-        Returns the grouped Org Settings & Workloads catalog section.
+        Shows the declared choices for Get-M365AdminCompanySetting -Name.
+
+    .EXAMPLE
+        Get-M365AdminCommandCatalog -Group WriteOperations -CmdletName '*Setting' |
+            Where-Object SupportsWhatIf
+
+        Lists matching settings commands that accept -WhatIf.
+
+    .EXAMPLE
+        Get-Command -Module M365Internals -Name '*CompanySetting' | Get-M365AdminCommandCatalog -Raw
+
+        Returns a separate group for each matching command.
+
+    .INPUTS
+        System.String, System.Management.Automation.CommandInfo
+        Pipe command names or objects with a CmdletName or Name property.
 
     .OUTPUTS
         M365Admin.CommandCatalog.Entry
@@ -47,7 +70,8 @@
         [ValidateSet('All', 'Authentication', 'AgentsAndCopilot', 'BillingAndLicenses', 'OrgSettingsAndWorkloads', 'SearchReportsAndInsights', 'TenantUsersAndRelationships', 'PlatformAndUtilities', 'WriteOperations', 'AdvancedAccess')]
         [string]$Group = 'All',
 
-        [Parameter()]
+        [Parameter(ValueFromPipeline, ValueFromPipelineByPropertyName)]
+        [Alias('Name')]
         [string]$CmdletName,
 
         [Parameter()]
@@ -57,71 +81,69 @@
         [switch]$RawJson
     )
 
-    process {
+    begin {
         $module = $ExecutionContext.SessionState.Module
         if ($null -eq $module) {
             throw 'The M365Internals module must be imported before the command catalog can be generated.'
         }
 
-        $groupDefinitions = @(Get-M365AdminCommandCatalogGroupDefinitions)
-        $groupLookup = @{}
-        foreach ($definition in $groupDefinitions) {
-            $groupLookup[$definition.Name] = $definition
+        $commands = $module.ExportedCommands
+        $groupDefinitions = Get-M365AdminCommandCatalogGroupDefinitions |
+            Where-Object { $Group -eq 'All' -or $_.Name -eq $Group } |
+            Sort-Object Order
+    }
+
+    process {
+        $candidates = if ($MyInvocation.ExpectingInput) {
+            # A blank or wildcard property must never expand to a catalog search.
+            $commands[$CmdletName]
+        }
+        elseif ([string]::IsNullOrWhiteSpace($CmdletName)) {
+            $commands.Values
+        }
+        else {
+            $commands.Values | Where-Object Name -like $CmdletName
         }
 
-        $filterByName = -not [string]::IsNullOrWhiteSpace($CmdletName)
-        $entries = foreach ($command in @($module.ExportedCommands.Values | Where-Object CommandType -eq 'Function')) {
-            if ($filterByName -and $command.Name -notlike $CmdletName) {
+        $byGroup = $candidates | Where-Object CommandType -eq 'Function' |
+            Sort-Object Name |
+            Group-Object -AsHashTable -AsString -Property { Get-M365AdminCommandCatalogGroupName -CmdletName $_.Name }
+
+        $rawGroups = @(foreach ($definition in $groupDefinitions) {
+            if (-not $byGroup -or -not $byGroup.ContainsKey($definition.Name)) {
                 continue
             }
 
-            $groupName = Get-M365AdminCommandCatalogGroupName -CmdletName $command.Name
-            if ($Group -ne 'All' -and $groupName -ne $Group) {
-                continue
-            }
-
-            $groupDefinition = $groupLookup[$groupName]
-            $help = Get-Help -Name $command.Name -ErrorAction SilentlyContinue
-
-            $entry = [pscustomobject]@{
-                Group = $groupDefinition.Title
-                GroupKey = $groupName
-                Cmdlet = $command.Name
-                Kind = ($command.Name -split '-', 2)[0]
-                Synopsis = if ($null -ne $help -and -not [string]::IsNullOrWhiteSpace($help.Synopsis)) { $help.Synopsis.Trim() } else { '' }
-                DefaultParameterSet = $command.DefaultParameterSet
-                SupportsForce = $command.Parameters.ContainsKey('Force')
-                SupportsRawOutput = ($command.Parameters.ContainsKey('Raw') -and $command.Parameters.ContainsKey('RawJson'))
-            }
-
-            $entry = Add-M365TypeName -InputObject $entry -TypeName 'M365Admin.CommandCatalog.Entry'
-            $entry
-        }
-
-        $orderedEntries = foreach ($groupDefinition in @($groupDefinitions | Sort-Object Order)) {
-            foreach ($entry in @($entries | Where-Object GroupKey -eq $groupDefinition.Name | Sort-Object Cmdlet)) {
-                $entry
-            }
-        }
-
-        $rawGroups = foreach ($groupDefinition in @($groupDefinitions | Sort-Object Order)) {
-            $groupEntries = @($orderedEntries | Where-Object GroupKey -eq $groupDefinition.Name)
-            if ($groupEntries.Count -eq 0) {
-                continue
-            }
+            $groupEntries = @(foreach ($command in $byGroup[$definition.Name]) {
+                $help = Get-Help -Name $command.Name -ErrorAction SilentlyContinue
+                $parameters = $command.Parameters
+                $entry = [pscustomobject]@{
+                    Group = $definition.Title
+                    GroupKey = $definition.Name
+                    Cmdlet = $command.Name
+                    Kind = ($command.Name -split '-', 2)[0]
+                    Synopsis = if ($null -ne $help -and -not [string]::IsNullOrWhiteSpace($help.Synopsis)) { $help.Synopsis.Trim() } else { '' }
+                    DefaultParameterSet = $command.DefaultParameterSet
+                    SupportsForce = $parameters.ContainsKey('Force')
+                    SupportsRawOutput = ($parameters.ContainsKey('Raw') -and $parameters.ContainsKey('RawJson'))
+                    NameValues = [string[]]@($parameters['Name'].Attributes |
+                        Where-Object { $_ -is [System.Management.Automation.ValidateSetAttribute] } |
+                        Select-Object -ExpandProperty ValidValues)
+                    SupportsWhatIf = $parameters.ContainsKey('WhatIf')
+                }
+                Add-M365TypeName -InputObject $entry -TypeName 'M365Admin.CommandCatalog.Entry'
+            })
 
             $groupResult = [pscustomobject]@{
-                Group = $groupDefinition.Title
-                GroupKey = $groupDefinition.Name
-                Description = $groupDefinition.Description
+                Group = $definition.Title
+                GroupKey = $definition.Name
+                Description = $definition.Description
                 CmdletCount = $groupEntries.Count
                 Cmdlets = $groupEntries
             }
+            Add-M365TypeName -InputObject $groupResult -TypeName 'M365Admin.CommandCatalog.Group'
+        })
 
-            $groupResult = Add-M365TypeName -InputObject $groupResult -TypeName 'M365Admin.CommandCatalog.Group'
-            $groupResult
-        }
-
-        return Resolve-M365AdminOutput -DefaultValue @($orderedEntries) -RawValue @($rawGroups) -Raw:$Raw -RawJson:$RawJson
+        Resolve-M365AdminOutput -DefaultValue ($rawGroups.Cmdlets ?? @()) -RawValue $rawGroups -Raw:$Raw -RawJson:$RawJson
     }
 }

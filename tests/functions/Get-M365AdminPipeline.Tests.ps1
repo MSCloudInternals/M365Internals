@@ -197,6 +197,32 @@ Describe 'Get-M365AdminCommandCatalog pipeline output' {
         $decoded[0].Cmdlets.Cmdlet | Should -Be $names
     }
 
+    It 'matches repeated strings and command names in input order without expanding implicit patterns' {
+        $getter = Get-Command Get-M365AdminCompanySetting
+        $setter = Get-Command Set-M365AdminCompanySetting
+        $records = $setter, $getter.Name.ToLowerInvariant(), $setter, [pscustomobject]@{ Name = $getter.Name }
+        ($records | Get-M365AdminCommandCatalog).Cmdlet | Should -BeExactly @(
+            $setter.Name, $getter.Name, $setter.Name, $getter.Name
+        )
+        $misses = '', ' ', $null, '*', [pscustomobject]@{ Name = 'Get-*' }, [pscustomobject]@{ CmdletName = '' }
+        @($misses | Get-M365AdminCommandCatalog).Count | Should -Be 0
+        Should -Invoke -ModuleName M365Internals Get-Help -Times 4 -Exactly
+    }
+
+    It 'keeps groups and JSON arrays separate per input, including misses and group exclusions' {
+        $command = Get-Command Get-M365AdminCompanySetting
+        $records = $command.Name, 'No-SuchCommand', 'Set-M365AdminCompanySetting', $command
+        $groups = @($records | Get-M365AdminCommandCatalog -Group OrgSettingsAndWorkloads -Raw)
+        $groups.Count | Should -Be 2
+        $groups.CmdletCount | Should -Be @(1, 1)
+        $groups.Cmdlets.Cmdlet | Should -BeExactly @($command.Name, $command.Name)
+
+        $json = @($records | Get-M365AdminCommandCatalog -Group OrgSettingsAndWorkloads -Raw -RawJson)
+        $single = ConvertTo-Json -InputObject @($groups[0]) -Depth 30
+        $json | Should -BeExactly @($single, '[]', '[]', $single)
+        Should -Invoke -ModuleName M365Internals Get-Help -Times 4 -Exactly
+    }
+
     It 'emits no entries or groups and serializes an empty array for an unmatched command' {
         @(Get-M365AdminCommandCatalog -CmdletName 'No-SuchCommand').Count | Should -Be 0
         @(Get-M365AdminCommandCatalog -CmdletName 'No-SuchCommand' -Raw).Count | Should -Be 0
