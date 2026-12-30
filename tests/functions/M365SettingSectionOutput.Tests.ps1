@@ -106,6 +106,27 @@
             }
         }
 
+        It 'isolates forced standalone Viva SKUs from the shared tenant and bundled view' {
+            $script:sectionJson = '[{"Id":1}]'
+            (Get-M365AdminTenantSetting -Name AccountSkus).Id | Should -Be 1
+            $script:sectionJson = '[{"Id":2}]'
+            (Get-M365AdminVivaSetting -Name AccountSkus).Id | Should -Be 2
+
+            $script:sectionJson = 'null'
+            $missing = Get-M365AdminVivaSetting -Name AccountSkus -Force
+            $missing.PSTypeNames[0] | Should -BeExactly 'M365Admin.UnavailableResult'
+            $missing.Reason | Should -BeExactly 'TenantSpecific'
+            (Get-M365AdminVivaSetting).AccountSkus[0].Id | Should -Be 1
+            (Get-M365AdminTenantSetting -Name AccountSkus).Id | Should -Be 1
+            # Null is not cached. The next standalone read must refetch.
+            $script:sectionJson = '[{"Id":3}]'
+            (Get-M365AdminVivaSetting -Name AccountSkus).Id | Should -Be 3
+            $script:sectionJson = '[{"Id":4}]'
+            (Get-M365AdminTenantSetting -Name AccountSkus -Force).Id | Should -Be 4
+            (Get-M365AdminVivaSetting -Name AccountSkus).Id | Should -Be 3
+            Should -Invoke Invoke-WebRequest -Exactly -Times 5 -ParameterFilter { $Uri -like '*/tenant/accountSkus' }
+        }
+
         It 'keeps <Json> intact for tenant SKUs and the nested Viva property' -ForEach @(
             @{ Json = 'null' }
             @{ Json = 'false' }
