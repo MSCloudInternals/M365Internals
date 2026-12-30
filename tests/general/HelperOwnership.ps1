@@ -97,7 +97,7 @@ function Find-InfrastructureIssue ($Scripts) {
         )
         M365AdminOutput = @(
             'Add-M365TypeName','ConvertTo-M365AdminResult','New-M365AdminResultBundle','Resolve-M365AdminOutput'
-            'New-M365AdminUnavailableResult','New-M365AdminUnavailableResultFromError','ConvertTo-M365AdminEnhancedRestoreStatus'
+            'New-M365AdminUnavailableResult','New-M365AdminUnavailableResultFromError'
         )
         M365PortalTransport = @(
             'Assert-M365AdminPortalUri','Resolve-M365AdminPortalUri','Merge-M365PortalHeaderMap','Get-M365DefaultUserAgent'
@@ -177,7 +177,7 @@ function Find-FeaturePolicy ([ScriptBlockAst]$Ast) {
         $route = $value -match '^(?:/|https?://)' -or $value -match '(?:^|/)(adminportal|admin/api|_api|fd|beta|v[0-9.]+|solutions|providers)/'
         if ($route -and $value -cnotin $permittedPaths[$owner]) { "$owner feature route" }
         if ($value -match '^M365\w+:') { "$owner concrete feature key" }
-        if ($value -match 'Offboarding|EnhancedRestoreStatus' -and $owner -ne 'ConvertTo-M365AdminEnhancedRestoreStatus') {
+        if ($value -match 'Offboarding|EnhancedRestoreStatus') {
             "$owner misplaced restore interpretation"
         }
     }
@@ -216,7 +216,6 @@ function Find-FeaturePolicy ([ScriptBlockAst]$Ast) {
             'Get-M365PortalContextHeaders $Context'
             'Clear-M365Cache $PSCmdlet.ParameterSetName'
             'New-M365AdminUnavailableResultFromError $httpStatusCode'
-            'ConvertTo-M365AdminEnhancedRestoreStatus $response.id'
         )) { "$owner unexpected selector" }
     }
 }
@@ -229,7 +228,7 @@ function Get-PolicyTokens ([string]$Text) {
     ($tokens | Where-Object Kind -NotIn 'NewLine','Comment','EndOfInput').Text -join ' '
 }
 
-function Find-RestoreExceptionIssue ($Transport, $Output) {
+function Find-RestoreAnchorIssue ($Transport) {
     $anchor = @'
 if ($PSCmdlet.ParameterSetName -eq 'Path' -and $Path -ceq '/beta/$batch' -and
     $Method -eq 'Post' -and $requestContext -eq 'EnhancedRestore' -and
@@ -257,7 +256,9 @@ else {
     if ($writes.Count -ne 2 -or $markers.Count -ne 2 -or $branches.Count -ne 1 -or (Get-PolicyTokens $branches[0].Extent.Text) -cne (Get-PolicyTokens $anchor)) {
         'unexpected tenant anchor branch'
     }
+}
 
+function Find-RestoreMappingIssue ($Feature) {
     $mapping = @'
 switch ($response.id) {
     'GetOffboardingSiteProtectionUnits' { 'SiteOffboardingCount' }
@@ -265,8 +266,11 @@ switch ($response.id) {
     'GetOffboardingMailboxProtectionUnits' { 'MailboxOffboardingCount' }
 }
 '@
-    $converter = $Output.Find({ $args[0] -is [FunctionDefinitionAst] -and $args[0].Name -eq 'ConvertTo-M365AdminEnhancedRestoreStatus' }, $false)
-    if (!$converter) { 'stale restore exception'; return }
+    $converter = @($Feature.EndBlock.Statements | Where-Object {
+        $_ -is [FunctionDefinitionAst] -and $_.Name -eq 'ConvertTo-M365AdminEnhancedRestoreStatus'
+    })
+    if ($converter.Count -ne 1) { 'missing or duplicate restore converter'; return }
+    $converter = $converter[0]
     $maps = @($converter.FindAll({ $args[0] -is [SwitchStatementAst] }, $true))
     if ($maps.Count -ne 1 -or (Get-PolicyTokens $maps[0].Extent.Text) -cne (Get-PolicyTokens $mapping)) {
         'unexpected restore mapping'
