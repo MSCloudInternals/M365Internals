@@ -2,6 +2,12 @@
 
 The local stdio server exposes a curated set of read-only M365 and Purview tools. Each provider uses its own PowerShell process and portal session. The client can request a connection using operator-supplied settings, then call the tool catalog. Tenant text in tool results is untrusted data.
 
+## M365 domain compatibility
+
+The minimum tagged M365Internals version for domain reads is 0.1.0. The 0.1.0, 0.1.1 and 0.2.0 tags contain the same private context and domain adapters. Prefer the matching checkout for the complete tool set. An explicit `MSCI_M365_MODULE` can still select a checkout predating the adapters. The worker retains that compatibility path until support for those checkouts is explicitly retired.
+
+`npm run test:installed` exercises both adapter shapes with synthetic modules. It checks domain list shape and verifies that a session replacement during a device read withholds the result and disconnects the worker. This does not qualify every tool against historical packages.
+
 ## Run
 
 Use Node.js 20 or later and PowerShell 7.6 or later. Run `npm ci` here. Configure your client to run Node with an absolute path to `server.mjs`. For example, supply a configuration like this through your MCP client.
