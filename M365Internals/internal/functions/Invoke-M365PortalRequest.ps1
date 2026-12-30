@@ -24,7 +24,8 @@
         An optional request body.
 
     .PARAMETER ContentType
-        The request content type to use when a body is provided.
+        An explicit content type forwards the body unchanged. When omitted, the request
+        uses application/json and serializes non-string bodies.
 
     .PARAMETER WebSession
         The web session to use. When omitted, the current portal connection session is used.
@@ -75,7 +76,7 @@
 
         $Body,
 
-        [string]$ContentType,
+        [string]$ContentType = 'application/json',
 
         [Microsoft.PowerShell.Commands.WebRequestSession]$WebSession,
 
@@ -254,16 +255,11 @@
         }
 
         if ($PSBoundParameters.ContainsKey('Body')) {
-            if ($PSBoundParameters.ContainsKey('ContentType')) {
-                $invokeParams.ContentType = $ContentType
-                $invokeParams.Body = $Body
-            }
-            elseif ($Body -is [string]) {
-                $invokeParams.ContentType = 'application/json'
+            $invokeParams.ContentType = $ContentType
+            if ($PSBoundParameters.ContainsKey('ContentType') -or $Body -is [string]) {
                 $invokeParams.Body = $Body
             }
             else {
-                $invokeParams.ContentType = 'application/json'
                 $invokeParams.Body = ConvertTo-Json -InputObject $Body -Depth 100 -WarningAction Stop -ErrorAction Stop
             }
         }

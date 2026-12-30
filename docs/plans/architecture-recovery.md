@@ -83,7 +83,7 @@ The cache owner should reopen this decision only with a separate proposal for ch
 * **Copilot baseline.** `Get-M365AdminCopilotOverview.ps1` and `Get-M365AdminCopilotSetting.ps1` contain identical nested `Get-PurviewAIBaselineSummary` definitions. Each captures a tenant ID from its parent. Compare a single Copilot-owned operation taking explicit tenant, caller-selected key and Force with keeping the two copies. Separate header construction from dispatch, error handling and projection. Preserve the timing of tenant capture. Prefer sharing only the matching parts if both call sites retain independent cache keys, fresh per-request IDs, tenant headers, reconnect termination, unavailable results and output shapes. The generic portal read already dispatches the request. It should not learn how to build Copilot headers. Test both public views together, including a failure in only one view. Compare request attribution from `build/Compare-M365AdminSpecCoverage.ps1` before and after moving any literal path. Preserve both public consumers and the registry projection.
 * **Viva and Backup.** [Retain the separate operations](#viva-and-backup-decisions) after comparing named and All reads on `40f3627`.
 * **Settings writes.** [Share the Office Online read profile](#settings-write-decisions) through the existing setting definition. Retain the distinct write flows.
-* **Transport parameters.** Trace each mode separately. Graph has one direct production caller. Power Platform has four callers but only ManagedApp supplies the inventory query. Test-only calls do not establish production demand. Check parameter forwarding, defaults, legacy package use and negative tests before narrowing. Keep required validation and serialization boundaries even if a branch has one caller.
+* **Transport parameters.** [Keep serialization local to each transport](#transport-parameter-decisions) and set each body’s content type once.
 
 #### Viva and Backup decisions
 
@@ -102,6 +102,14 @@ Keep the command-local calls and endpoint labels. A common dispatcher would need
 **Other full-document writes.** AgentFrontierAccess, CompanySetting, CopilotPinPolicy, Microsoft365GroupSetting, PeopleSetting and SecuritySetting already share `Get-M365AdminSettingsWritePayload`. All seven full-document setters prepare the baseline before confirmation and use `Invoke-M365AdminSettingsWrite` for one confirmed request, successful tenant invalidation and optional pinned readback. Keep confirmation text and readback selection in each command.
 
 **Dedicated flows.** UserOwnedAppSetting confirms each change independently and invalidates the captured tenant once even after partial success. CopilotConnector resolves identity, compares the gallery before confirmation and can read back an unchanged result. Neither fits the single-document write contract. Revisit with the setter maintainers if these sequences converge. Verify preview and decline, request counts, tenant and generation drift, partial failure, cache retention, and null and array results before combining paths.
+
+#### Transport parameter decisions
+
+**Portal and Graph.** With a body, Portal defaults to JSON but forwards the original object when the caller explicitly binds a content type, including `application/json`. Graph compresses non-string bodies as JSON even with an explicit type. REST checks whether the type matches JSON. Keep those rules separate. A common serializer would need to distinguish binding, encoding and compression. Retain the depth and warning checks. Verify strings, omitted bodies, explicit nulls, arrays and explicit media types in `RequestBodySerialization.Tests.ps1`.
+
+**Consumers.** In the module and tags v0.1.0, v0.1.1 and v0.2.0, Enhanced Restore is the sole direct Graph caller. It posts a relative batch. The MCP worker uses the public getter. The older documentation build defined its own Graph stub. Tests exercise alternate URI, header and method paths independently. They do not establish product demand. Leave the exact tenant-anchor exception and related parameters intact pending a separate review of the fallback and compatibility requirements by the transport maintainer.
+
+**Power Platform.** AppEnvironmentGroup, Environment and RuleBasedPolicy use GET. ManagedApp owns the inventory query and supplies `-Query` to select POST. Retain this distinction and the shared response handling. Revisit if a second query format needs different serialization. Verify the four public paths in `PowerPlatformRead.Tests.ps1`.
 
 ### 5. Finish the ownership audit
 
