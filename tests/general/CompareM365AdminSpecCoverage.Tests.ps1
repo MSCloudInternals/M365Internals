@@ -93,6 +93,7 @@
             '/adminportal/home/ClassicModernAdminDataStream?ref=/homepage' = @('Get Get-M365AdminHomeData')
             '/admin/api/tenant/accountSkus' = @('Get Get-M365AdminTenantSetting', 'Get Get-M365AdminVivaSetting')
             '/admin/api/viva/modules' = @('Get Get-M365AdminVivaSetting')
+            '/fd/purview/apiproxy/cpm/v1.0/Tenant/AIBaselineSummary' = @('Get Get-M365AdminCopilotOverview', 'Get Get-M365AdminCopilotSetting')
             '/admin/api/Settings/company/theme/v2' = @('Get Get-M365AdminCompanySetting', 'Put Set-M365AdminCompanySetting')
             '/admin/api/Settings/company/helpdesk' = @('Get Get-M365AdminCompanySetting', 'Post Set-M365AdminCompanySetting')
             '/admin/api/Settings/company/profile' = @('Get Get-M365AdminCompanySetting', 'Post Set-M365AdminCompanySetting')
