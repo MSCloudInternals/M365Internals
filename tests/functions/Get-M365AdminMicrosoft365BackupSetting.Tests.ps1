@@ -84,54 +84,6 @@
             Should -Invoke Invoke-M365AdminGraphRequest -Times 2 -Exactly
         }
 
-        It 'reads only BackupRestoreSolution once for <View> output with Force=<Refresh>' -ForEach @(
-            @{ View = 'typed'; Arguments = @{}; Refresh = $false }
-            @{ View = 'typed'; Arguments = @{}; Refresh = $true }
-            @{ View = 'raw'; Arguments = @{ Raw = $true }; Refresh = $false }
-            @{ View = 'JSON'; Arguments = @{ RawJson = $true }; Refresh = $true }
-        ) {
-            Mock Get-M365AdminPortalData {
-                [pscustomobject]@{
-                    serviceStatus = [pscustomobject]@{
-                        status = 'enabled'
-                        backupServiceConsumer = 'microsoft365'
-                        disableReason = $null
-                        lastModifiedBy = [pscustomobject]@{ roles = @('admin') }
-                    }
-                }
-            } -ParameterFilter { $Path -ceq '/fd/msgraph/beta/solutions/backupRestore' }
-
-            $result = Get-M365AdminMicrosoft365BackupSetting -Name BackupRestoreSolution -Force:$Refresh @Arguments
-            if ($View -eq 'typed') {
-                $result.PSObject.TypeNames[0] | Should -BeExactly 'M365Admin.Microsoft365BackupSetting.BackupRestoreSolution'
-                $result.ItemName | Should -BeExactly 'BackupRestoreSolution'
-                $result.Category | Should -BeExactly 'Microsoft 365 Backup'
-                $result.Endpoint | Should -BeExactly '/fd/msgraph/beta/solutions/backupRestore'
-                $result.serviceStatus.status | Should -BeExactly 'enabled'
-                $result = $result.RawData
-            }
-            elseif ($View -eq 'JSON') {
-                $result | Should -BeOfType ([string])
-                $result = ConvertFrom-Json -InputObject $result
-            }
-
-            $result.PSObject.Properties.Name | Should -BeExactly @('serviceStatus')
-            $result.serviceStatus.status | Should -BeExactly 'enabled'
-            $result.serviceStatus.backupServiceConsumer | Should -BeExactly 'microsoft365'
-            $result.serviceStatus.PSObject.Properties.Name | Should -Contain 'disableReason'
-            ($null -eq $result.serviceStatus.disableReason) | Should -BeTrue
-            ($result.serviceStatus.lastModifiedBy.roles -is [array]) | Should -BeTrue
-            $result.serviceStatus.lastModifiedBy.roles | Should -BeExactly @('admin')
-
-            Should -Invoke Get-M365AdminPortalData -Exactly -Times 1
-            Should -Invoke Get-M365AdminPortalData -Exactly -Times 1 -ParameterFilter {
-                $Path -ceq '/fd/msgraph/beta/solutions/backupRestore' -and (-not $Method -or $Method -eq 'Get') -and
-                $CacheKey -ceq 'M365AdminMicrosoft365BackupSetting:BackupRestoreSolution' -and
-                [bool]$Force -eq $Refresh
-            }
-            Should -Invoke Invoke-M365AdminGraphRequest -Times 0
-        }
-
         It 'keeps the existing array handling for <Section>' -ForEach @(
             @{ Section = 'AzureSubscriptions' }
             @{ Section = 'BillingFeature' }
@@ -208,9 +160,11 @@
             $previous.Session = $script:m365PortalSession
             $previous.Headers = $script:m365PortalHeaders
             $previous.Cache = $script:m365CacheStore
+            $previous.Prune = $script:m365CacheNextPruneAt
             $script:m365PortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
             $script:m365PortalHeaders = @{}
             $script:m365CacheStore = @{}
+            $script:m365CacheNextPruneAt = $null
             Mock Update-M365PortalConnectionSettings {}
             Mock Test-M365PortalConnectionNeedsRefresh { $false }
             Mock Invoke-WebRequest {
@@ -226,41 +180,55 @@
             $script:m365PortalSession = $previous.Session
             $script:m365PortalHeaders = $previous.Headers
             $script:m365CacheStore = $previous.Cache
+            $script:m365CacheNextPruneAt = $previous.Prune
         }
 
-        It 'preserves <Payload> in <View> output on cold, forced and warm reads' -ForEach @(
-            foreach ($view in 'typed', 'JSON', 'raw') {
-                @{ View = $view; Payload = '[{"serviceStatus":{"status":"enabled"}}]' }
-                @{ View = $view; Payload = '[]' }
-                @{ View = $view; Payload = '{"serviceStatus":{"status":"enabled"}}' }
-            }
-        ) {
-            foreach ($read in 'cold', 'forced', 'warm') {
-                $refresh = $read -eq 'forced'
-                if ($View -eq 'typed') {
-                    $result = Get-M365AdminMicrosoft365BackupSetting -Name BackupRestoreSolution -Force:$refresh
-                    $result.PSObject.TypeNames[0] | Should -BeExactly 'M365Admin.Microsoft365BackupSetting.BackupRestoreSolution'
-                    ($result.RawData -is [array]) | Should -Be $Payload.StartsWith('[')
-                    ConvertTo-Json -InputObject $result.RawData -Compress | Should -BeExactly $Payload
-                }
-                elseif ($View -eq 'JSON') {
-                    $json = Get-M365AdminMicrosoft365BackupSetting -Name BackupRestoreSolution -Force:$refresh -RawJson
-                    $json | Should -BeOfType ([string])
-                    $decoded = ConvertFrom-Json -InputObject $json -NoEnumerate
-                    ConvertTo-Json -InputObject $decoded -Compress | Should -BeExactly $Payload
-                }
-                else {
-                    $rows = @(Get-M365AdminMicrosoft365BackupSetting -Name BackupRestoreSolution -Force:$refresh -Raw)
-                    $expected = if ($Payload.StartsWith('[')) { $Payload } else { "[$Payload]" }
-                    ConvertTo-Json -InputObject $rows -Compress | Should -BeExactly $expected
-                }
+        It 'keeps BackupRestoreSolution and BillingFeature separate in the same cache' {
+            $Payload = '{"enabled":true}'
+            (Get-M365AdminMicrosoft365BackupSetting -Name BillingFeature -Raw).enabled | Should -BeTrue
+            $Payload = '{"serviceStatus":{"status":"disabled"}}'
+            (Get-M365AdminMicrosoft365BackupSetting -Name BackupRestoreSolution -Raw).serviceStatus.status | Should -BeExactly 'disabled'
 
-                $requests = if ($read -eq 'cold') { 1 } else { 2 }
-                Should -Invoke Invoke-WebRequest -Exactly -Times $requests
+            (Get-M365AdminMicrosoft365BackupSetting -Name BillingFeature -Raw).enabled | Should -BeTrue
+            (Get-M365AdminMicrosoft365BackupSetting -Name BackupRestoreSolution -Raw).serviceStatus.status | Should -BeExactly 'disabled'
+            Should -Invoke Invoke-WebRequest -Exactly -Times 2
+        }
+
+        It 'preserves the solution through cached reads and replaces it on Force' {
+            $Payload = '{"serviceStatus":{"status":"enabled","backupServiceConsumer":"microsoft365","disableReason":null,"lastModifiedBy":{"roles":["admin"]}}}'
+            $typed = Get-M365AdminMicrosoft365BackupSetting -Name BackupRestoreSolution
+            $typed.PSObject.TypeNames[0] | Should -BeExactly 'M365Admin.Microsoft365BackupSetting.BackupRestoreSolution'
+            $typed.ItemName | Should -BeExactly 'BackupRestoreSolution'
+            $typed.Category | Should -BeExactly 'Microsoft 365 Backup'
+            $typed.Endpoint | Should -BeExactly '/fd/msgraph/beta/solutions/backupRestore'
+            $typed.serviceStatus.status | Should -BeExactly 'enabled'
+            $raw = Get-M365AdminMicrosoft365BackupSetting -Name BackupRestoreSolution -Raw
+            foreach ($view in $typed.RawData, $raw) {
+                ConvertTo-Json -InputObject $view -Depth 5 -Compress | Should -BeExactly $Payload
             }
+            Should -Invoke Invoke-WebRequest -Exactly -Times 1
+
+            $Payload = '{"serviceStatus":{"status":"disabled"}}'
+            $json = Get-M365AdminMicrosoft365BackupSetting -Name BackupRestoreSolution -RawJson -Force
+            ConvertTo-Json -InputObject (ConvertFrom-Json $json) -Compress | Should -BeExactly $Payload
+            (Get-M365AdminMicrosoft365BackupSetting -Name BackupRestoreSolution).serviceStatus.status | Should -BeExactly 'disabled'
+            Should -Invoke Invoke-WebRequest -Exactly -Times 2
             Should -Invoke Invoke-WebRequest -Exactly -Times 2 -ParameterFilter {
                 $Uri.OriginalString -ceq 'https://admin.cloud.microsoft/fd/msgraph/beta/solutions/backupRestore' -and $Method -eq 'Get'
             }
+        }
+
+        It 'preserves <Payload> as a top-level array across output modes' -ForEach @(
+            @{ Payload = '[]' }
+            @{ Payload = '[{"serviceStatus":{"status":"enabled"}}]' }
+        ) {
+            $typed = Get-M365AdminMicrosoft365BackupSetting -Name BackupRestoreSolution
+            $rows = @(Get-M365AdminMicrosoft365BackupSetting -Name BackupRestoreSolution -Raw)
+            $json = Get-M365AdminMicrosoft365BackupSetting -Name BackupRestoreSolution -RawJson
+            foreach ($view in $typed.RawData, $rows, (ConvertFrom-Json -InputObject $json -NoEnumerate)) {
+                ConvertTo-Json -InputObject $view -Compress | Should -BeExactly $Payload
+            }
+            Should -Invoke Invoke-WebRequest -Exactly -Times 1
         }
     }
 }

@@ -1,7 +1,3 @@
-﻿# Description
+﻿# Function tests
 
-This is where the function tests go.
-
-Make sure to put them in folders reflecting the actual module structure.
-
-It is not necessary to differentiate between internal and public functions here.
+Group related command behavior in a `*.Tests.ps1` file. Follow the [coverage and isolation guidance](../readme.md) for public commands and private helpers.

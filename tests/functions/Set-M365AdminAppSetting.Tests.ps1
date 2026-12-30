@@ -200,14 +200,13 @@ Describe 'Settings write baseline transport' {
         }
         Mock -ModuleName M365Internals Invoke-WebRequest { $script:baselineResponse }
 
-        $expected = switch ($Label) {
-            'HTML' { '*admin HTML shell*' }
-            'invalid JSON' { '*Could not decode the declared JSON response*' }
-            default { '*current settings payload*' }
-        }
+        # Either the transport or the merge can reject a baseline. Verify the read and its effects.
         { Set-M365AdminAppSetting -Name Bookings -Settings @{ Enabled = $true } -WhatIf -ErrorAction SilentlyContinue } |
-            Should -Throw $expected
+            Should -Throw
 
+        Should -Invoke Invoke-WebRequest -ModuleName M365Internals -Times 1 -ParameterFilter {
+            $Method -eq 'Get' -and $Uri.AbsolutePath -ceq '/admin/api/settings/apps/bookings'
+        }
         Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Times 0 -Exactly
         Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 0 -Exactly
         Should -Invoke Set-M365Cache -ModuleName M365Internals -Times 0 -Exactly

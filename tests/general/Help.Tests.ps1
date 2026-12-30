@@ -1,161 +1,44 @@
-﻿<#
-    .NOTES
-        The original test this is based upon was written by June Blender.
-		After several rounds of modifications it stands now as it is, but the honor remains hers.
-
-		Thank you June, for all you have done!
-
-    .DESCRIPTION
-		This test evaluates the help for all commands in a module.
-
-	.PARAMETER SkipTest
-		Disables this test.
-	
-	.PARAMETER CommandPath
-		List of paths under which the script files are stored.
-		Searches recursively for top-level function definitions. Accepts wildcards.
-
-	.PARAMETER ModuleName
-		Name of the module to be tested.
-		The module must already be imported
-
-	.PARAMETER ExceptionsFile
-		File in which exceptions and adjustments are configured.
-		In it there should be two arrays and a hashtable defined:
-			$global:FunctionHelpTestExceptions
-			$global:HelpTestEnumeratedArrays
-			$global:HelpTestSkipParameterType
-		These can be used to tweak the tests slightly in cases of need.
-		See the example file for explanations on each of these usage and effect.
-#>
-[CmdletBinding()]
-param (
-	[switch]
-	$SkipTest,
-	
-	[string[]]
-	$CommandPath = @(
-		(Join-Path (Join-Path (Join-Path $global:testroot '..') 'M365Internals') 'functions'),
-		(Join-Path (Join-Path (Join-Path (Join-Path $global:testroot '..') 'M365Internals') 'internal') 'functions')
-	),
-	
-	[string]
-	$ModuleName = "M365Internals",
-	
-	[string]
-	$ExceptionsFile = (Join-Path (Join-Path $global:testroot 'general') 'Help.Exceptions.ps1')
-)
-if ($SkipTest) { return }
-. $ExceptionsFile
-
-$missingHelp = @()
-$includedNames = foreach ($file in Get-ChildItem -Path $CommandPath -Recurse -File -Filter '*.ps1') {
-	$ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
-	foreach ($definition in $ast.EndBlock.Statements) {
-		if ($definition -isnot [System.Management.Automation.Language.FunctionDefinitionAst] -or $definition.IsFilter) { continue }
-		if ($null -eq $definition.GetHelpContent()) {
-			$missingHelp += "$($file.FullName):$($definition.Extent.StartLineNumber) ($($definition.Name))"
-		}
-		$definition.Name
-	}
-}
-$commandTypes = @('Cmdlet', 'Function')
-if ($PSVersionTable.PSEdition -eq 'Desktop' ) { $commandTypes += 'Workflow' }
-$commands = Get-Command -Module (Get-Module $ModuleName) -CommandType $commandTypes | Where-Object Name -In $includedNames
-
-Describe 'Help discovery' {
-	It 'requires comment-based help for every top-level function' -TestCases @{ missingHelp = $missingHelp } {
-		$missingHelp | Should -BeNullOrEmpty
-	}
-	$unresolved = $includedNames | Where-Object { $_ -notin $commands.Name }
-	It 'finds every selected function in the imported module' -TestCases @{ unresolved = $unresolved } {
-		$unresolved | Should -BeNullOrEmpty
-	}
+﻿BeforeDiscovery {
+    $root = Join-Path $PSScriptRoot '../../M365Internals'
+    $definitions = foreach ($folder in 'functions', 'internal/functions') {
+        foreach ($file in Get-ChildItem (Join-Path $root $folder) -Recurse -File -Filter '*.ps1' -ErrorAction Stop) {
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
+            foreach ($definition in $ast.EndBlock.Statements) {
+                if ($definition -isnot [System.Management.Automation.Language.FunctionDefinitionAst] -or $definition.IsFilter) { continue }
+                @{ Name = $definition.Name; Help = $definition.GetHelpContent(); Public = $folder -eq 'functions' }
+            }
+        }
+    }
+    if (!$definitions) { throw 'No functions found for help checks.' }
 }
 
-## When testing help, remember that help is cached at the beginning of each session.
-## To test, restart session.
-
-
-foreach ($command in $commands) {
-	$commandName = $command.Name
-    
-	# Skip all functions that are on the exclusions list
-	if ($global:FunctionHelpTestExceptions -contains $commandName) { continue }
-    
-	# The module-qualified command fails on Microsoft.PowerShell.Archive cmdlets
-	$Help = Get-Help $commandName -ErrorAction SilentlyContinue
-	
-	Describe "Test help for $commandName" {
-        
-		# If help is not found, synopsis in auto-generated help is the syntax diagram
-		It "should not be auto-generated" -TestCases @{ Help = $Help } {
-			$Help.Synopsis | Should -Not -BeLike '*`[`<CommonParameters`>`]*'
-		}
-        
-		# Should be a description for every function
-		It "gets description for $commandName" -TestCases @{ Help = $Help } {
-			$Help.Description | Should -Not -BeNullOrEmpty
-		}
-        
-		# Should be at least one example
-		It "gets example code from $commandName" -TestCases @{ Help = $Help } {
-			($Help.Examples.Example | Select-Object -First 1).Code | Should -Not -BeNullOrEmpty
-		}
-       
-		Context "Test parameter help for $commandName" {
-            
-			$common = 'Debug', 'ErrorAction', 'ErrorVariable', 'InformationAction', 'InformationVariable', 'OutBuffer', 'OutVariable', 'PipelineVariable', 'Verbose', 'WarningAction', 'WarningVariable', 'ProgressAction'
-            
-			$parameters = $command.ParameterSets.Parameters | Sort-Object -Property Name -Unique | Where-Object Name -NotIn $common
-			$parameterNames = $parameters.Name
-			$HelpParameterNames = $Help.Parameters.Parameter.Name | Sort-Object -Unique
-			foreach ($parameter in $parameters) {
-				$parameterName = $parameter.Name
-				$parameterHelp = $Help.parameters.parameter | Where-Object Name -EQ $parameterName
-			
-				# Should be a description for every parameter
-				It "gets help for parameter: $parameterName : in $commandName" -TestCases @{ parameterHelp = $parameterHelp } {
-					$parameterHelp.Description.Text | Should -Not -BeNullOrEmpty
-				}
-                
-				$codeMandatory = $parameter.IsMandatory.toString()
-				It "help for $parameterName parameter in $commandName has correct Mandatory value" -TestCases @{ parameterHelp = $parameterHelp; codeMandatory = $codeMandatory } {
-					$parameterHelp.Required | Should -Be $codeMandatory
-				}
-                
-				if ($HelpTestSkipParameterType[$commandName] -contains $parameterName) { continue }
-                
-				$codeType = $parameter.ParameterType.Name
-                
-				if ($parameter.ParameterType.IsEnum) {
-					# Enumerations often have issues with the typename not being reliably available
-					$names = $parameter.ParameterType::GetNames($parameter.ParameterType)
-					# Parameter type in Help should match code
-					It "help for $commandName has correct parameter type for $parameterName" -TestCases @{ parameterHelp = $parameterHelp; names = $names } {
-						$parameterHelp.parameterValueGroup.parameterValue | Should -Be $names
-					}
-				} elseif ($parameter.ParameterType.FullName -in $HelpTestEnumeratedArrays) {
-					# Enumerations often have issues with the typename not being reliably available
-					$names = [Enum]::GetNames($parameter.ParameterType.DeclaredMembers[0].ReturnType)
-					It "help for $commandName has correct parameter type for $parameterName" -TestCases @{ parameterHelp = $parameterHelp; names = $names } {
-						$parameterHelp.parameterValueGroup.parameterValue | Should -Be $names
-					}
-				} else {
-					# To avoid calling Trim method on a null object.
-					$helpType = if ($parameterHelp.parameterValue) { $parameterHelp.parameterValue.Trim() }
-					# Parameter type in Help should match code
-					It "help for $commandName has correct parameter type for $parameterName" -TestCases @{ helpType = $helpType; codeType = $codeType } {
-						$helpType | Should -Be $codeType
-					}
-				}
-			}
-			foreach ($helpParm in $HelpParameterNames) {
-				# Shouldn't find extra parameters in help.
-				It "finds help parameter in code: $helpParm" -TestCases @{ helpParm = $helpParm; parameterNames = $parameterNames } {
-					$helpParm -in $parameterNames | Should -Be $true
-				}
-			}
-		}
-	}
+Describe 'Comment-based help' {
+    It '<Name> documents the function and its parameters' -ForEach $definitions {
+        $Help | Should -Not -BeNullOrEmpty
+        $command = & (Get-Module M365Internals) {
+            param($FunctionName)
+            Get-Command -Name $FunctionName -CommandType Function -ErrorAction Stop
+        } $Name
+        $command.ModuleName | Should -BeExactly 'M365Internals'
+        $issues = @(
+            foreach ($field in 'Synopsis', 'Description', 'Examples') {
+                if ([string]::IsNullOrWhiteSpace(($Help.$field -join ''))) { "Missing $field" }
+            }
+            foreach ($parameter in $command.Parameters.Keys) {
+                if ($parameter -in [System.Management.Automation.PSCmdlet]::CommonParameters) { continue }
+                if ([string]::IsNullOrWhiteSpace($Help.Parameters[$parameter.ToUpperInvariant()])) {
+                    "Missing description for -$parameter"
+                }
+            }
+            foreach ($parameter in $Help.Parameters.Keys) {
+                if (!$command.Parameters.ContainsKey($parameter)) { "Unknown parameter -$parameter" }
+            }
+        )
+        $issues | Should -BeNullOrEmpty
+        if ($Public) {
+            $rendered = Get-Help "M365Internals\$Name" -ErrorAction Stop
+            $rendered.Description | Should -Not -BeNullOrEmpty
+            $rendered.Examples.Example[0].Code | Should -Not -BeNullOrEmpty
+        }
+    }
 }

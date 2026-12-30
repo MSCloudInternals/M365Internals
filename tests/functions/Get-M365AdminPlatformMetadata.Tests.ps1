@@ -7,14 +7,12 @@ InModuleScope M365Internals {
             $command = "Get-M365Admin$Item"
             $originalSession = $script:m365PortalSession
             $script:m365PortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
-            $script:metadataEntry = $null
+            $store = $script:m365CacheStore
+            $prune = $script:m365CacheNextPruneAt
+            $script:m365CacheStore = @{}
+            $script:m365CacheNextPruneAt = $null
             Mock Update-M365PortalConnectionSettings {}
             Mock Test-M365PortalConnectionNeedsRefresh { $false }
-            Mock Get-M365Cache { $script:metadataEntry }
-            Mock Clear-M365Cache { $script:metadataEntry = $null }
-            Mock Set-M365Cache {
-                $script:metadataEntry = @{ Value = $Value; NotValidAfter = (Get-Date).AddMinutes($TTLMinutes) }
-            }
             Mock Invoke-WebRequest {
                 [pscustomobject]@{
                     StatusCode = 200
@@ -26,7 +24,9 @@ InModuleScope M365Internals {
 
         AfterEach {
             $script:m365PortalSession = $originalSession
-            $script:metadataEntry = $script:metadataRows = $null
+            $script:m365CacheStore = $store
+            $script:m365CacheNextPruneAt = $prune
+            $script:metadataRows = $null
         }
 
         It 'declares the typed wrapper, raw payload and JSON output' {
@@ -57,11 +57,12 @@ InModuleScope M365Internals {
             @(& $command -Raw).Count | Should -Be $Size
             (& $command -RawJson) | Should -BeExactly $expected
             Should -Invoke Invoke-WebRequest -Exactly -Times 1
-            Should -Invoke Clear-M365Cache -Exactly -Times 0
+            $entry = Get-M365Cache -CacheKey $Key
+            ($entry.NotValidAfter - $entry.CachedAt).TotalMinutes | Should -Be $Minutes
 
-            (& $command -Force -Raw -RawJson) | Should -BeExactly $expected
-            Should -Invoke Clear-M365Cache -Exactly -Times 1 -ParameterFilter { $CacheKey -eq $Key }
-            Should -Invoke Set-M365Cache -Exactly -Times 2 -ParameterFilter { $CacheKey -eq $Key -and $TTLMinutes -eq $Minutes }
+            $script:metadataRows = @([pscustomobject]@{ Id = 77 })
+            (& $command -Force -Raw -RawJson) | Should -BeExactly (ConvertTo-Json -InputObject $script:metadataRows)
+            (& $command -Raw).Id | Should -Be 77
             Should -Invoke Invoke-WebRequest -Exactly -Times 2
             Should -Invoke Invoke-WebRequest -Exactly -Times 2 -ParameterFilter {
                 "$Uri" -ceq "https://admin.cloud.microsoft$Endpoint" -and $Headers['x-adminapp-request'] -eq '/homepage'
@@ -71,19 +72,18 @@ InModuleScope M365Internals {
         It 'does not cache missing metadata and fetches the next response' {
             $script:metadataRows = $null
             (& $command -Force -RawJson) | Should -BeNullOrEmpty
-            Should -Invoke Get-M365Cache -Exactly -Times 0
-            Should -Invoke Set-M365Cache -Exactly -Times 0
+            Get-M365Cache -CacheKey $Key | Should -BeNullOrEmpty
             $script:metadataRows = [pscustomobject]@{ Id = 7 }
             (& $command -Raw).Id | Should -Be 7
             Should -Invoke Invoke-WebRequest -Exactly -Times 2
         }
 
         It 'refreshes expired data and retains the endpoint-specific failure' {
-            $script:metadataEntry = @{ Value = 'old'; NotValidAfter = (Get-Date).AddMinutes(-1) }
+            $script:m365CacheStore[$Key] = @{ Value = 'old'; NotValidAfter = (Get-Date).AddMinutes(-1) }
             Mock Invoke-WebRequest { throw 'fixture' }
             Mock Get-M365SafeFailureDetail { 'detail' }
             { & $command } | Should -Throw "Failed to retrieve M365 admin ${Label}: detail"
-            Should -Invoke Set-M365Cache -Exactly -Times 0
+            Get-M365Cache -CacheKey $Key | Should -BeNullOrEmpty
         }
     }
 }

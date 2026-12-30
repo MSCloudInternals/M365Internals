@@ -1,4 +1,6 @@
-﻿# Run the standard maintainer validation workflow used by CI.
-$repositoryRoot = Join-Path $PSScriptRoot '..'
-$validationScriptPath = Join-Path $PSScriptRoot 'run-maintainer-validation.ps1'
-& $validationScriptPath -PesterOutput None
+﻿param(
+    [ValidateSet('All', 'General', 'Function')]
+    [string]$Suite = 'All'
+)
+
+& (Join-Path $PSScriptRoot 'run-maintainer-validation.ps1') -Suite $Suite -PesterOutput None

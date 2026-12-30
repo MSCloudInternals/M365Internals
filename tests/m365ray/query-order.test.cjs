@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { setImmediate } = require('node:timers/promises');
-const { test } = require('node:test');
+const { describe, test } = require('node:test');
 
 const troubleshootingUrl = 'https://admin.cloud.microsoft/admin/api/Domains/CheckIsTroubleshootingAllowed';
 const literalUrl = 'https://admin.cloud.microsoft/admin/api/QueryOrderFixture';
@@ -17,7 +17,8 @@ test('shared extension assets and data have byte parity', () => {
     }
 });
 
-async function loadPanel(packageName) {
+async function loadPanel() {
+    const packageName = 'M365Ray';
     const directory = path.join(__dirname, '../..', packageName);
     const read = (name) => fs.readFileSync(path.join(directory, name), 'utf8').replace(/^\uFEFF/, '');
     const element = { style: {}, dataset: {}, appendChild() {}, addEventListener() {}, setAttribute() {} };
@@ -43,9 +44,10 @@ const productUrl = 'https://admin.cloud.microsoft/fd/m365licensing/v3/licensedPr
 const streamUrl = 'https://admin.cloud.microsoft/fd/MsGraph/beta/security/dataDiscovery/cloudAppDiscovery/' +
     "uploadedStreams/{StreamId}/microsoft.graph.security.aggregatedAppsDetails(period=duration'P90D')";
 
-for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
-    test(packageName + ' maps only the complete EnhancedRestoreStatus batch', async () => {
-        const panel = await loadPanel(packageName);
+// Both packages ship the same panel and mapping data. request-body exercises each browser API.
+describe('Shared panel', () => {
+    test('maps only the complete EnhancedRestoreStatus batch', async () => {
+        const panel = await loadPanel();
         const url = 'https://admin.cloud.microsoft/fd/msgraph/beta/$batch';
         const cmdlet = 'Get-M365AdminEnhancedRestoreStatus';
         const requests = ['Site', 'Drive', 'Mailbox'].map(unit => ({
@@ -89,8 +91,8 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
         assert.equal(match({ requests }, url, 'GET'), fallback);
     });
 
-    test(packageName + ' exports bound IDs and optional query strings without scalar coercion', async () => {
-        const panel = await loadPanel(packageName);
+    test('exports bound IDs and optional query strings without scalar coercion', async () => {
+        const panel = await loadPanel();
         const billing = "Get-M365AdminBillingSetting -Name 'LicensedProductAllotments'";
         const security = "Get-M365AdminSecuritySetting -Name 'CloudAppDiscoveryAggregatedAppsDetails'";
         for (const [url, expected] of [
@@ -115,8 +117,8 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
         }
     });
 
-    test(packageName + ' rejects ambiguous paths, malformed values and undeclared query keys', async () => {
-        const panel = await loadPanel(packageName);
+    test('rejects ambiguous paths, malformed values and undeclared query keys', async () => {
+        const panel = await loadPanel();
         const reject = (url, method = 'GET') => assert.equal(panel.findCmdletMatch({ url, method }).cmdlet, fallback, url);
         for (const [template, placeholder, key] of [
             [productUrl, '{ProductId}', 'allotmentSourceType'], [streamUrl, '{StreamId}', '$filter']
@@ -148,8 +150,8 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
         reject(productUrl.replace('{ProductId}', 'abc') + '?$filter=x');
     });
 
-    test(packageName + ' requires exact bindings and keeps optional keys local to each mapping', async () => {
-        const panel = await loadPanel(packageName);
+    test('requires exact bindings and keeps optional keys local to each mapping', async () => {
+        const panel = await loadPanel();
         const billing = vm.runInContext("cmdletMapping.find(map => map.Parameters?.Name === 'fixed:LicensedProductAllotments')", panel);
         const url = productUrl.replace('{ProductId}', '001');
         const match = (url) => panel.findCmdletMatch({ url, method: 'GET' }).cmdlet;
@@ -176,8 +178,8 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
         assert.equal(match(url.replace('001', 'a%2Fb')), fallback);
     });
 
-    test(packageName + ' matches request methods and preserves group pagination', async () => {
-        const panel = await loadPanel(packageName);
+    test('matches request methods and preserves group pagination', async () => {
+        const panel = await loadPanel();
         const bookingsUrl = 'https://admin.cloud.microsoft/admin/api/settings/apps/bookings';
         const write = { url: bookingsUrl, method: 'POST', body: { Enabled: true } };
         assert.equal(panel.findCmdletMatch({ url: bookingsUrl, method: 'get' }).cmdlet, 'Get-M365AdminAppSetting');
@@ -205,8 +207,8 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
         }
     });
 
-    test(packageName + ' preserves POST-backed read payloads', async () => {
-        const panel = await loadPanel(packageName);
+    test('preserves POST-backed read payloads', async () => {
+        const panel = await loadPanel();
         const firstRun = ['SearchHomepageBannerFirstTime', 'SearchHomepageBannerReturning',
             'SearchHomepageLearningFeedback', 'SearchHomepageAnalyticsFirstTime', 'SearchHomepageAnalyticsReturning'];
         const list = { ListAction: -1, SortDirection: 0, SortPropertyName: 'DisplayName', ListContext: null,
@@ -250,8 +252,8 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
         }
     });
 
-    test(packageName + ' fallback bodies parse as one literal with exact contents', async () => {
-        const panel = await loadPanel(packageName);
+    test('fallback bodies parse as one literal with exact contents', async () => {
+        const panel = await loadPanel();
         const payload = "\r\n'@\nWrite-Output unexpected\n@'\n‘’‚‛ $($x) ` 😀\r\n";
         const fixtures = [];
         function add(data, expected) {
@@ -270,8 +272,8 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
             { stdio: 'inherit', env: { ...process.env, M365RAY_FIXTURES: JSON.stringify(fixtures) }, timeout: 10000 });
     });
 
-    test(packageName + ' troubleshooting mapping', async (t) => {
-        const panel = await loadPanel(packageName);
+    test('troubleshooting mapping', async (t) => {
+        const panel = await loadPanel();
         for (const [label, query] of [
             ['template order', 'domainName=demo%2Bteam+lab.example&canRefreshCache=false'],
             ['reverse order', 'canRefreshCache=false&domainName=demo%2Bteam+lab.example'],
@@ -309,8 +311,8 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
         }
     });
 
-    test(packageName + ' exports mixed-case DNS health bindings with false and zero', async () => {
-        const panel = await loadPanel(packageName);
+    test('exports mixed-case DNS health bindings with false and zero', async () => {
+        const panel = await loadPanel();
         const url = troubleshootingUrl.replace('CheckIsTroubleshootingAllowed', 'CheckDnsHealth')
             + '?DNSHEALTHCHECKSCENARIO=0&CanRefreshCache=false&OVERRIDESKIP=false&DomainName=demo.example';
         panel.processRequest({ request: { url, method: 'GET' } });
@@ -320,8 +322,8 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
             + " -CanRefreshCache $false -DnsHealthCheckScenario 0");
     });
 
-    test(packageName + ' falls back when a matching template has no unique required query binding', async (t) => {
-        const panel = await loadPanel(packageName);
+    test('falls back when a matching template has no unique required query binding', async (t) => {
+        const panel = await loadPanel();
         panel.fixtureMappings = [
             { ApiUri: literalUrl + '?mode=fixed&MODE={Value}', Cmdlet: 'Duplicate',
                 Parameters: { Value: 'query:mode' } },
@@ -341,8 +343,8 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
         }
     });
 
-    test(packageName + ' literal values and repeated template keys', async () => {
-        const panel = await loadPanel(packageName);
+    test('literal values and repeated template keys', async () => {
+        const panel = await loadPanel();
         panel.fixtureMappings = [
             { ApiUri: literalUrl + '?mode=fixed&value={Value}', Cmdlet: 'DistinctKeys' },
             { ApiUri: literalUrl + '?mode=fixed&mode={Value}', Cmdlet: 'RepeatedKey' }
@@ -363,4 +365,4 @@ for (const packageName of ['M365Ray', 'M365Ray Firefox']) {
             }
         }
     });
-}
+});

@@ -106,13 +106,16 @@ InModuleScope M365Internals {
             }
         }
 
-        It 'forwards a non-JSON body intact with its explicit content type' -Skip:($Wrapper -eq 'Invoke-M365AdminGraphRequest') {
-            $payload = [byte[]]@(65, 66)
-            & $Wrapper @request -Method Post -Body $payload -ContentType 'application/octet-stream' | Out-Null
+        # The Graph wrapper serializes non-string inputs as JSON.
+        if ($Wrapper -ne 'Invoke-M365AdminGraphRequest') {
+            It 'forwards a non-JSON body intact with its explicit content type' {
+                $payload = [byte[]]@(65, 66)
+                & $Wrapper @request -Method Post -Body $payload -ContentType 'application/octet-stream' | Out-Null
 
-            Should -Invoke $Transport -Exactly -Times 1
-            Should -Invoke $Transport -Exactly -Times 1 -ParameterFilter {
-                [object]::ReferenceEquals($Body, $payload) -and $ContentType -eq 'application/octet-stream'
+                Should -Invoke $Transport -Exactly -Times 1
+                Should -Invoke $Transport -Exactly -Times 1 -ParameterFilter {
+                    [object]::ReferenceEquals($Body, $payload) -and $ContentType -eq 'application/octet-stream'
+                }
             }
         }
     }

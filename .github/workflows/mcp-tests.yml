@@ -4,6 +4,11 @@ on:
   workflow_call:
   push:
     branches: [main]
+    paths:
+      - 'mcp/**'
+      - 'M365Internals/**'
+      - 'build/**'
+      - '.github/**'
 
 permissions:
   contents: read

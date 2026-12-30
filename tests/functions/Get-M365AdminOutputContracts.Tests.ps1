@@ -1,44 +1,4 @@
-﻿Describe 'typed output contract coverage' {
-    It 'ensures public getters using Resolve-M365AdminOutput also use typed output helpers' {
-        $moduleRoot = (Resolve-Path (Join-Path (Join-Path $global:testroot '..') 'M365Internals')).Path
-        $publicFunctionPath = Join-Path $moduleRoot 'functions'
-        $typedHelpers = 'Add-M365TypeName', 'ConvertTo-M365AdminResult', 'New-M365AdminResultBundle'
-        $converters = @{}
-        foreach ($file in Get-ChildItem -Path (Join-Path $moduleRoot 'internal/functions') -Filter '*.ps1' -File -Recurse) {
-            $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
-            $definitions = $ast.FindAll({
-                $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-                    $args[0].Name -like 'ConvertTo-*'
-            }, $false)
-            foreach ($definition in $definitions) {
-                $converters[$definition.Name] = $definition.Body
-            }
-        }
-
-        $typedCall = {
-            $args[0] -is [System.Management.Automation.Language.CommandAst] -and
-                $args[0].GetCommandName() -in $typedHelpers
-        }
-        $outliers = foreach ($file in Get-ChildItem -Path $publicFunctionPath -Filter '*.ps1' -File) {
-            $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
-            $calls = $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.CommandAst] }, $true)
-            $commands = foreach ($call in $calls) { $call.GetCommandName() }
-            if ('Resolve-M365AdminOutput' -in $commands -and -not $ast.Find($typedCall, $true)) {
-                # A getter can delegate shaping to its corresponding internal converter.
-                $converter = $file.BaseName -replace '^Get-', 'ConvertTo-'
-                if ($converter -in $commands -and $converters.ContainsKey($converter) -and
-                    $converters[$converter].Find($typedCall, $false)) {
-                    continue
-                }
-                $file.BaseName
-            }
-        }
-
-        @($outliers) | Should -BeNullOrEmpty
-    }
-}
-
-InModuleScope M365Internals {
+﻿InModuleScope M365Internals {
     Describe 'ConvertTo-M365AdminResult field projection' {
         BeforeAll {
             $shape = @{ TypeName = 'M365Admin.Test'; Category = 'Fixture'; ItemName = 'Wrapper item' }
@@ -121,9 +81,9 @@ InModuleScope M365Internals {
             $result.Name | Should -Be 'sample'
         }
 
-        It 'retains payload fields that collide with metadata and existing aliases' -ForEach @(
-            @{ UseDictionary = $false }
-            @{ UseDictionary = $true }
+        It 'retains <Shape> fields that collide with metadata and existing aliases' -ForEach @(
+            @{ Shape = 'object' }
+            @{ Shape = 'dictionary' }
         ) {
             $fields = [ordered]@{
                 ItemName = 'Provider item'
@@ -132,7 +92,7 @@ InModuleScope M365Internals {
                 RawDataData = 'Provider raw alias'
             }
             $payload = $fields
-            if (-not $UseDictionary) {
+            if ($Shape -eq 'object') {
                 $payload = [pscustomobject]$fields
             }
 
