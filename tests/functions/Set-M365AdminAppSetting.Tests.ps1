@@ -129,7 +129,7 @@ Describe 'Settings write baseline transport' {
         Mock -ModuleName M365Internals Get-M365PortalTenantId { 'tenant-1234' }
         Mock -ModuleName M365Internals Get-M365Cache {
             [pscustomobject]@{
-                NotValidAfter = (Get-Date).AddMinutes(15)
+                NotValidAfter = (Get-Date).ToUniversalTime().AddMinutes(15)
                 Value = $script:cachedSettings
             }
         }

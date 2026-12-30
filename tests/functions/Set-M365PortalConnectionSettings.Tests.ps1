@@ -348,7 +348,7 @@
             foreach ($key in @($userKey, $tokenKey)) {
                 $script:m365CacheStore["$($old.TenantId)::$key"] = [pscustomobject]@{
                     Value = 'old-account-data'
-                    NotValidAfter = (Get-Date).AddMinutes(5)
+                    NotValidAfter = (Get-Date).ToUniversalTime().AddMinutes(5)
                 }
             }
 

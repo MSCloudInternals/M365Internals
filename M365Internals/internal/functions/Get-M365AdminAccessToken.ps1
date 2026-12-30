@@ -55,13 +55,13 @@
     $cacheExpiryBufferMinutes = 5
     $currentCacheValue = Get-M365Cache -CacheKey $cacheKey -ErrorAction SilentlyContinue
     if (-not $Force -and $currentCacheValue) {
-        $now = Get-Date
+        $now = (Get-Date).ToUniversalTime()
         $cachedExpiresOn = if ($null -ne $currentCacheValue.Value) {
             $currentCacheValue.Value.PSObject.Properties['ExpiresOn']?.Value
         }
         # The store uses a relative lifetime. Recheck the absolute cutoff after copying.
         if ($currentCacheValue.NotValidAfter -gt $now -and
-            (!$cachedExpiresOn -or $cachedExpiresOn.ToUniversalTime().AddMinutes(-$cacheExpiryBufferMinutes) -gt $now.ToUniversalTime())) {
+            (!$cachedExpiresOn -or $cachedExpiresOn.ToUniversalTime().AddMinutes(-$cacheExpiryBufferMinutes) -gt $now)) {
             Write-Verbose "Using cached admin $TokenType token."
             return $currentCacheValue.Value
         }

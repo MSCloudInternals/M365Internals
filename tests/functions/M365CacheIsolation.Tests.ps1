@@ -29,7 +29,7 @@ InModuleScope M365Internals {
             $response.PSObject.TypeNames.Insert(0, 'M365.SyntheticResponse')
             $written = Set-M365Cache @key -Value $response
             $written.Value.nested.items[0].name = 'changed after write'
-            $written.NotValidAfter = (Get-Date).AddDays(-1)
+            $written.NotValidAfter = (Get-Date).ToUniversalTime().AddDays(-1)
 
             $firstRead = Get-M365Cache @key
             $firstRead.PSObject.TypeNames[0] | Should -BeExactly 'M365.CacheEntry'
@@ -40,7 +40,7 @@ InModuleScope M365Internals {
             ($firstRead.Value.nested.empty -is [array]) | Should -BeTrue
             $firstRead.Value.nested.empty.Count | Should -Be 0
             $firstRead.Value.nested.items[0].name = 'changed after read'
-            $firstRead.NotValidAfter = (Get-Date).AddDays(-1)
+            $firstRead.NotValidAfter = (Get-Date).ToUniversalTime().AddDays(-1)
 
             (Get-M365Cache @key).Value.nested.items[0].name | Should -BeExactly 'original'
         }

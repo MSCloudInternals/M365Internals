@@ -92,7 +92,7 @@ InModuleScope M365Internals {
             Set-M365DataCachePolicy -Minutes 0
             $script:m365CacheStore['first::fixture'] = [pscustomobject]@{
                 Value = 1
-                NotValidAfter = (Get-Date).AddHours(1)
+                NotValidAfter = (Get-Date).ToUniversalTime().AddHours(1)
             }
             Mock Copy-M365CacheValue { throw 'unexpected copy' }
             Get-M365Cache -TenantId first -CacheKey fixture | Should -BeNullOrEmpty
