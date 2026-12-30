@@ -4,7 +4,7 @@ The module dot-sources every `.ps1` file in this folder. During import, it initi
 
 Group closely related helpers in a script named for their shared domain. Keep unrelated helpers separate.
 
-- `M365AdminCache.ps1` copies cache values and gets, sets, and clears entries.
+- `M365AdminCache.ps1` owns the module data lifetime and selective eviction. The broker supplies its own lifetime.
 - `M365AdminCommandCatalog.ps1` defines catalog groups and assigns commands to them.
 - `features/M365AdminCopilot.ps1` builds Purview AI baseline headers for `Get-M365AdminCopilotOverview` Security and `Get-M365AdminCopilotSetting` AIBaselineSummary, including when those views are reached through their bundles.
 - `features/M365AdminEnhancedRestore.ps1` maps offboarding counts for the standalone Enhanced Restore getter and the Microsoft 365 Backup All view.

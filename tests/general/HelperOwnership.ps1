@@ -128,7 +128,11 @@ function Find-InfrastructureIssue ($Scripts) {
         $ast = $Scripts["internal/functions/$file.ps1"]
         if (!$ast) { "$file missing infrastructure"; continue }
         if ($ast.EndBlock.Statements.Where({ $_ -isnot [FunctionDefinitionAst] -and
-            !($file -eq 'M365AdminCache' -and $_.Extent.Text -eq '$script:m365CacheNextPruneAt = $null') })) {
+            !($file -eq 'M365AdminCache' -and $_.Extent.Text -in @(
+                '$script:m365CacheNextPruneAt = $null'
+                '$script:m365DefaultDataCacheMinutes = 15'
+                '$script:m365DataCacheMinutes = $script:m365DefaultDataCacheMinutes'
+            )) })) {
             "$file unexpected executable setup"
         }
         $functions = @($ast.EndBlock.Statements | Where-Object { $_ -is [FunctionDefinitionAst] })

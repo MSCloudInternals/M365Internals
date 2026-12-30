@@ -8,9 +8,10 @@ InModuleScope M365Internals {
             Clear-M365Cache -All
             try {
                 Mock Get-Date { [datetime]'2040-01-01T00:00:00' }
-                $null = Set-M365Cache -CacheKey 'expired' -TenantId 'synthetic-tenant' -Value 1 -TTLMinutes 1
+                $null = Set-M365Cache -CacheKey 'expired' -TenantId 'synthetic-tenant' -Value 1
+                Mock Get-Date { [datetime]'2040-01-01T00:14:00' }
                 $null = Set-M365Cache -CacheKey 'live' -TenantId 'another-tenant' -Value 2
-                Mock Get-Date { [datetime]'2040-01-01T00:02:00' }
+                Mock Get-Date { [datetime]'2040-01-01T00:16:00' }
                 $null = Set-M365Cache -CacheKey 'new' -TenantId 'synthetic-tenant' -Value 3
 
                 $script:m365CacheStore.ContainsKey('synthetic-tenant::expired') | Should -BeFalse

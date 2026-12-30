@@ -6,7 +6,7 @@
     .DESCRIPTION
         Reads the device projection returned by the admin center using the current portal
         session. By default, emits each device's display name, operating system, and
-        compliance state. The provider response is cached in memory for up to 15 minutes.
+        compliance state. The provider response is cached for 15 minutes by default.
 
         The endpoint was observed in an authenticated portal session. A standalone
         read passed in a test tenant. Minimum permissions remain unknown.

@@ -55,6 +55,24 @@ InModuleScope M365Internals {
             $script:m365PortalHeaders = $previous.Headers
         }
 
+        It 'keeps broker reuse, freshness and publication independent of disabled data caching' {
+            try {
+                $null = Get-M365AdminAccessToken -TokenType GraphAT -Scenario main
+                $original = $script:m365CacheStore[$slot]
+                $freshness = $script:m365PortalConnection.TokenFreshUntilUtc
+                Set-M365DataCachePolicy -Minutes 0
+                $null = Get-M365AdminAccessToken -TokenType GraphAT -Scenario main
+                Should -Invoke Invoke-RestMethod -Exactly -Times 1
+                [object]::ReferenceEquals($original, $script:m365CacheStore[$slot]) | Should -BeTrue
+                $script:m365PortalConnection.TokenFreshUntilUtc | Should -Be $freshness
+                $null = Get-M365AdminAccessToken -TokenType GraphAT -Scenario main -Force
+                $null = Get-M365AdminAccessToken -TokenType GraphAT -Scenario main
+                Should -Invoke Invoke-RestMethod -Exactly -Times 2
+                $script:m365CacheStore[$slot].NotValidAfter.ToUniversalTime() | Should -Be $clock.NowUtc.AddMinutes(55)
+            }
+            finally { Set-M365DataCachePolicy -Reset }
+        }
+
         It 'writes a 55-minute entry for one hour of known lifetime and reuses it' {
             if ($IsLinux) {
                 [TimeZoneInfo]::Local.GetUtcOffset($clock.NowUtc).TotalHours | Should -Be -5
@@ -96,7 +114,7 @@ InModuleScope M365Internals {
             @{ Case = 'exact cutoff'; Minutes = 5; Ticks = 0; Marker = 'provider-marker'; Dispatches = 1 }
             @{ Case = 'expired'; Minutes = -1; Ticks = 0; Marker = 'provider-marker'; Dispatches = 1 }
         ) {
-            $null = Set-M365Cache -CacheKey $key -TTLMinutes 60 -Value ([pscustomobject]@{
+            $null = Set-M365Cache -CacheKey $key -BrokerTTLMinutes 60 -Value ([pscustomobject]@{
                 Token = 'cached-marker'
                 ExpiresOn = $clock.NowUtc.AddMinutes($Minutes).AddTicks($Ticks)
             })

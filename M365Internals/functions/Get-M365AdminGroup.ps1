@@ -114,7 +114,7 @@
 
             Assert-M365CacheReadConnection -Context $readContext
             if ($null -ne $parsedResult) {
-                Set-M365Cache -CacheKey $cacheKey -Value $parsedResult -TTLMinutes 15 | Out-Null
+                Set-M365Cache -CacheKey $cacheKey -Value $parsedResult | Out-Null
             }
             $result = ConvertTo-M365AdminResult -InputObject $parsedResult -TypeName 'M365Admin.Group.Groups' -Category 'Groups' -ItemName 'Groups' -Endpoint '/admin/api/groups/GetGroups'
             return Resolve-M365AdminOutput -DefaultValue $result -RawValue $parsedResult -JsonDepth 100 -Raw:$Raw -RawJson:$RawJson

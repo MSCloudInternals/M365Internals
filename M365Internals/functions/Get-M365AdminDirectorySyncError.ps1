@@ -98,7 +98,7 @@
             finally {
                 Assert-M365CacheReadConnection -Context $readContext
             }
-            Set-M365Cache -CacheKey $cacheKey -Value $rawResult -TTLMinutes 15 | Out-Null
+            Set-M365Cache -CacheKey $cacheKey -Value $rawResult | Out-Null
         }
 
         if ($selectRows) {

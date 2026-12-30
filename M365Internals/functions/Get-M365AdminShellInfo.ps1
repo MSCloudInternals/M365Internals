@@ -56,7 +56,6 @@
             Path          = $endpoint
             Headers       = Get-M365PortalContextHeaders -Context Homepage
             CacheKey      = 'ShellInfo'
-            CacheMinutes  = 15
             FailurePrefix = 'Failed to retrieve M365 admin shell info:'
         }
         $payload = Get-M365AdminPortalData @request -Force:$Force -PreserveJsonArray

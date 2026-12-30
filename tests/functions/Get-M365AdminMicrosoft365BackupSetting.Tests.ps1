@@ -36,7 +36,7 @@
             $status.MailboxOffboardingCount | Should -BeOfType ([int])
             $status.MailboxOffboardingCount | Should -Be 7
             $status.RawResponses[2].body | Should -BeExactly '007'
-            Should -Invoke Set-M365Cache -Exactly -Times 2 -ParameterFilter { $TTLMinutes -eq 15 }
+            Should -Invoke Set-M365Cache -Exactly -Times 2 -ParameterFilter { !$BrokerTTLMinutes }
         }
 
         It 'keeps structured and oversized values and ignores failed counts without caching' {

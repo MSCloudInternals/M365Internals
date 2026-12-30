@@ -29,9 +29,9 @@ InModuleScope M365Internals {
             $session.Cookies.Add([Net.Cookie]::new('s.UserTenantId', $tenant, '/', 'admin.cloud.microsoft'))
             $null = Set-M365PortalConnectionSettings -WebSession $session -RetainedProfilePath $profilePath -SkipValidation -SkipBootstrap
             $generation = $script:m365PortalConnectionGeneration
-            $null = Set-M365Cache -CacheKey 'ShellInfo' -Value 'old' -TTLMinutes 15
+            $null = Set-M365Cache -CacheKey 'ShellInfo' -Value 'old'
             $otherTenant = '22222222-2222-2222-2222-222222222222'
-            $null = Set-M365Cache -CacheKey 'ShellInfo' -Value 'other' -TTLMinutes 15 -TenantId $otherTenant
+            $null = Set-M365Cache -CacheKey 'ShellInfo' -Value 'other' -TenantId $otherTenant
 
             Test-M365PortalConnectionGeneration -Generation $generation -TenantId $tenant | Should -BeTrue
             (Get-M365PortalConnectionStatus).RetainedBrowserProfile | Should -BeTrue

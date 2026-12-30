@@ -1,6 +1,6 @@
 # Public getter inventory
 
-The module has 60 getters among 81 public commands. Names omit `Get-M365Admin` unless written in full. The counts below cover `M365Internals/functions/Get-*.ps1` with the CopilotSetting and SearchAndIntelligenceSetting aggregation changes.
+The module has 60 getters among 82 public commands. Names omit `Get-M365Admin` unless written in full. The counts below cover `M365Internals/functions/Get-*.ps1` with the CopilotSetting and SearchAndIntelligenceSetting aggregation changes.
 
 For each file, PowerShell's `Parser.ParseFile` and `FindAll(..., $true)` count nested `CommandAst` nodes by `GetCommandName()`. This includes local functions and excludes help examples and private helper files. A **site** is one occurrence in source. A loop can invoke it many times and a cache hit can avoid a network request entirely.
 
@@ -30,9 +30,9 @@ Three getters mix transports. AgentSetting uses `Invoke-M365AdminRestMethod` for
 
 | Count | Getters | Contract and decision |
 | ---: | --- | --- |
-| 1 | DirectorySyncError | Read-only POST with an empty JSON object and a 15-minute cache. Force refreshes the whole provider response. Filter, Skip and First select local rows only, defaulting to 100 rows with a maximum of 1,000. Raw streams selected rows and RawJson preserves the array. |
-| 1 | EnhancedRestoreStatus | Graph batch POST with separate 15-minute summary and raw entries. Force clears both. A subresponse status of 400 or higher suppresses both writes. |
-| 1 | IntuneDevice | Cache validated JSON text for 15 minutes. Force skips the lookup without evicting the old entry first. Reparse with NoEnumerate and string dates, require an array and project one summary per device. |
+| 1 | DirectorySyncError | Read-only POST with an empty JSON object and the module data cache policy. Force refreshes the whole provider response. Filter, Skip and First select local rows only, defaulting to 100 rows with a maximum of 1,000. Raw streams selected rows and RawJson preserves the array. |
+| 1 | EnhancedRestoreStatus | Graph batch POST with separate summary and raw entries under the module data policy. Force clears both. A subresponse status of 400 or higher suppresses both writes. |
+| 1 | IntuneDevice | Cache validated JSON text under the data policy. Force skips the lookup without evicting the old entry first. Reparse with NoEnumerate and string dates, require an array and project one summary per device. |
 | 1 | Notification | One uncached, single-attempt GET. The default `M365Admin.Notification` envelope retains date text, polling metadata and extra fields. Raw returns the untyped envelope. RawJson serializes it once. No polling follows. |
 | 4 | AppEnvironmentGroup, ManagedApp, Get-M365PowerPlatformEnvironment, Get-M365PowerPlatformRuleBasedPolicy | Each calls `Invoke-M365PowerPlatformRead` once. The getters build and validate their own endpoints. |
 | 2 | PeopleSetting, VivaSetting | Use `Get-M365AdminSettingSection`. VivaSetting All shares the private account SKU read with TenantSetting. |
@@ -53,7 +53,7 @@ The [section tests](../tests/functions/M365SettingSectionOutput.Tests.ps1) exerc
 
 ## Cache and request headers
 
-53 getters expose `-Force`. The [in-memory cache](../M365Internals/internal/functions/M365AdminCache.ps1) prefixes keys with the tenant ID when available, removes expired entries on lookup and copies values on storage and retrieval. The portal helper caches non-null results for 15 minutes. Cache writes also prune expired entries at most once per minute. Force skips copying the old value and clears the selected key before requesting fresh data. Output switches normally reuse that key. Preserve the inputs that distinguish requests, including the Qnas body hash, DashboardLayout category and culture, and the case-sensitive MWSUsers entity name encoded as UTF-8 hex.
+53 getters expose `-Force`. The [in-memory cache](../M365Internals/internal/functions/M365AdminCache.ps1) prefixes keys with the tenant ID when available, removes expired entries on lookup and copies values on storage and retrieval. The module caches data for 15 minutes by default. `Set-M365DataCachePolicy` overrides that duration for all tenants or disables data caching at zero. Broker entries retain their own deadlines. Cache writes also prune expired entries at most once per minute. Force skips copying the old value and clears the selected key before requesting fresh data. Output switches normally reuse that key. Preserve the inputs that distinguish requests, including the Qnas body hash, DashboardLayout category and culture, and the case-sensitive MWSUsers entity name encoded as UTF-8 hex.
 
 [Invoke-M365PortalRequest](../M365Internals/internal/functions/Invoke-M365PortalRequest.ps1) copies the base headers and overlays request headers. A profile's HTTP `Cache-Control: no-cache` does not disable the module cache. Keep the context with the view, even when two views use the same transport.
 
@@ -129,7 +129,7 @@ Six getters expose eight ways to request a subsequent page. Each leaves progress
 | AgentTool Registry | Pass nextLink as ContinuationToken, escaped into the GET query with pageSize 500 | Cache by view and page. The request uses `x-adminapp-request` set to `/agents/tools/all/plugins`. |
 | AgentTool PendingRequests | Pass nextPageToken as ContinuationToken in the POST body with pageSize 500, initially null | Separate view key. The request uses `/agents/tools/requests`. |
 | Health MessageCenterMessages and ServiceHealthActiveCM | Set Top and Skip per view. Optional Filter values are URI-encoded once. | Append the SHA-256 hex digest of the full UTF-8 query path to the view key to distinguish filter case and offsets. |
-| Group Groups | Pass PageToken in the sorted POST body, initially null. The request uses `/orgsettings/payasyougo` as its page header. | Parse raw Content with arrays and opaque PageToken text intact, cache non-null data for 15 minutes and wrap the default result. This view uses depth 100 for `-RawJson` |
+| Group Groups | Pass PageToken in the sorted POST body, initially null. The request uses `/orgsettings/payasyougo` as its page header. | Parse raw Content with arrays and opaque PageToken text intact, cache non-null data under the module policy and wrap the default result. This view uses depth 100 for `-RawJson` |
 | ManagedApp | POST SkipToken alongside Top (default 100) in query options | Uncached provider response |
 | AppEnvironmentGroup | Supply @odata.nextLink as NextLink. The getter requires HTTPS on api.powerplatform.com port 443, the environmentGroups collection path and no user info or fragment. | Uncached provider response |
 | Get-M365PowerPlatformEnvironment | Select Top and Skip in the GET query | Uncached envelope retains opaque next-link metadata |
@@ -153,9 +153,9 @@ Pass IDs and filter values unencoded. Each getter encodes them once and appends 
 
 `Get-M365AdminHomeData` and `Get-M365AdminShellInfo` call `Get-M365AdminPortalData -PreserveJsonArray` directly with Homepage headers, including `x-adminapp-request: /homepage`. The shared transport handles requests and caching, preserves the top-level array, and uses the original endpoint-specific failure messages. The dedicated `Get-M365AdminPlatformMetadataResult` helper was removed.
 
-| Getter | Cache key | TTL in minutes | Endpoint |
+| Getter | Cache key | Default TTL in minutes | Endpoint |
 | --- | --- | ---: | --- |
-| HomeData | M365AdminHomeData | 5 | /adminportal/home/ClassicModernAdminDataStream?ref=/homepage |
+| HomeData | M365AdminHomeData | 15 | /adminportal/home/ClassicModernAdminDataStream?ref=/homepage |
 | ShellInfo | ShellInfo | 15 | /admin/api/coordinatedbootstrap/shellinfo |
 
 On cache hits and fresh reads, HomeData and ShellInfo return one `M365Admin.HomeData` or `M365Admin.ShellInfo` wrapper by default. Each includes `ItemName`, `Category`, `Endpoint` and the original payload in `RawData`. For array payloads, the wrapper also exposes `Items`. The `-Raw` view emits each element separately and `-RawJson` serializes the entire array.

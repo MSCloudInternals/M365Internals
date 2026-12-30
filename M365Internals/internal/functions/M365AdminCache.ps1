@@ -1,4 +1,6 @@
 ﻿$script:m365CacheNextPruneAt = $null
+$script:m365DefaultDataCacheMinutes = 15
+$script:m365DataCacheMinutes = $script:m365DefaultDataCacheMinutes
 
 function Copy-M365CacheValue {
     <#
@@ -203,6 +205,9 @@ function Get-M365Cache {
     }
 
     $cacheEntry = $script:m365CacheStore[$resolvedCacheKey]
+    if ($script:m365DataCacheMinutes -eq 0 -and !$cacheEntry.PSObject.Properties['IsBroker']?.Value) {
+        return
+    }
     if ($cacheEntry.NotValidAfter -le (Get-Date)) {
         $null = $script:m365CacheStore.Remove($resolvedCacheKey)
         return
@@ -228,17 +233,17 @@ function Set-M365Cache {
     .PARAMETER Value
         The value to store.
 
-    .PARAMETER TTLMinutes
-        The cache time-to-live in minutes.
+    .PARAMETER BrokerTTLMinutes
+        Broker-supplied lifetime in minutes. Omit for data governed by the module policy.
 
     .PARAMETER TenantId
         The tenant ID scope for the cache key. When omitted, the current portal connection tenant
         is used when available.
 
     .EXAMPLE
-        Set-M365Cache -CacheKey 'ShellInfo' -Value $response -TTLMinutes 15
+        Set-M365Cache -CacheKey 'ShellInfo' -Value $response
 
-        Stores a shell info response for the current tenant for 15 minutes.
+        Stores a shell info response for the current tenant using the data cache policy.
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Updates only the in-memory cache for the current PowerShell session')]
     [CmdletBinding()]
@@ -249,10 +254,14 @@ function Set-M365Cache {
         [Parameter(Mandatory)]
         $Value,
 
-        [int]$TTLMinutes = 15,
+        [ValidateRange(1, 2147483647)]
+        [int]$BrokerTTLMinutes,
 
         [string]$TenantId
     )
+
+    $isBroker = $PSBoundParameters.ContainsKey('BrokerTTLMinutes')
+    if (!$isBroker -and $script:m365DataCacheMinutes -eq 0) { return }
 
     $now = Get-Date
     if (-not $script:m365CacheStore) {
@@ -283,17 +292,23 @@ function Set-M365Cache {
         $CacheKey
     }
 
+    $copy = Copy-M365CacheValue -Value $Value
+    # A policy change during copying applies to the pending publication.
+    $lifetime = if ($isBroker) { $BrokerTTLMinutes } else { $script:m365DataCacheMinutes }
+    if ($lifetime -eq 0) { return }
+
     $cacheEntry = [pscustomobject]@{
+        IsBroker      = $isBroker
         CacheKey      = $CacheKey
         TenantId      = $resolvedTenantId
         Value         = $Value
         CachedAt      = $now
-        NotValidAfter = $now.AddMinutes($TTLMinutes)
+        NotValidAfter = $now.AddMinutes($lifetime)
     }
     $cacheEntry.PSObject.TypeNames.Insert(0, 'M365.CacheEntry')
 
     $storedEntry = $cacheEntry.PSObject.Copy()
-    $storedEntry.Value = Copy-M365CacheValue -Value $Value
+    $storedEntry.Value = $copy
     $script:m365CacheStore[$resolvedCacheKey] = $storedEntry
     $cacheEntry
 }
@@ -314,6 +329,9 @@ function Clear-M365Cache {
     .PARAMETER TenantId
         The tenant ID scope for the cache key. When omitted for tenant-scoped operations, the
         current portal connection tenant is used when available.
+
+    .PARAMETER DataOnly
+        Clears cached data for all tenants while preserving broker entries.
 
     .PARAMETER All
         Clears the entire cache store.
@@ -336,6 +354,9 @@ function Clear-M365Cache {
         [Parameter(ParameterSetName = 'Key')]
         [Parameter(ParameterSetName = 'Tenant')]
         [string]$TenantId,
+
+        [Parameter(Mandatory, ParameterSetName = 'Data')]
+        [switch]$DataOnly,
 
         [Parameter(ParameterSetName = 'All')]
         [switch]$All
@@ -361,6 +382,14 @@ function Clear-M365Cache {
                 $CacheKey
             }
             $null = $script:m365CacheStore.Remove($resolvedCacheKey)
+        }
+        'Data' {
+            if (!$DataOnly) { return }
+            foreach ($key in @($script:m365CacheStore.Keys)) {
+                if (!$script:m365CacheStore[$key].PSObject.Properties['IsBroker']?.Value) {
+                    $script:m365CacheStore.Remove($key)
+                }
+            }
         }
         'Tenant' {
             if ([string]::IsNullOrWhiteSpace($resolvedTenantId)) {

@@ -1,6 +1,6 @@
 InModuleScope M365Internals {
     Describe 'Get-M365Admin<Item> platform metadata' -ForEach @(
-        @{ Item = 'HomeData'; Key = 'M365AdminHomeData'; Minutes = 5; Endpoint = '/adminportal/home/ClassicModernAdminDataStream?ref=/homepage'; Label = 'home data' }
+        @{ Item = 'HomeData'; Key = 'M365AdminHomeData'; Minutes = 15; Endpoint = '/adminportal/home/ClassicModernAdminDataStream?ref=/homepage'; Label = 'home data' }
         @{ Item = 'ShellInfo'; Key = 'ShellInfo'; Minutes = 15; Endpoint = '/admin/api/coordinatedbootstrap/shellinfo'; Label = 'shell info' }
     ) {
         BeforeEach {

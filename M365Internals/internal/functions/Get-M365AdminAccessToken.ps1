@@ -148,7 +148,7 @@
     $ttlMinutes = [Math]::Floor(($cacheDeadlineUtc - (Get-Date).ToUniversalTime()).TotalMinutes)
     Assert-M365CacheReadConnection -Context $readContext
     if ($ttlMinutes -ge 1) {
-        Set-M365Cache -CacheKey $cacheKey -Value $result -TTLMinutes $ttlMinutes | Out-Null
+        Set-M365Cache -CacheKey $cacheKey -Value $result -BrokerTTLMinutes $ttlMinutes | Out-Null
     }
     # The freshly retrieved response is returned even if its expiry precludes caching.
     return $result

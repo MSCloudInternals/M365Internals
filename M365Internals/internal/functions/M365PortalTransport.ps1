@@ -355,9 +355,6 @@ function Get-M365AdminPortalData {
     .PARAMETER CacheKey
         The cache key used to store the retrieved response.
 
-    .PARAMETER CacheMinutes
-        The number of minutes that a successful response remains valid in cache.
-
     .PARAMETER Headers
         Optional request headers to merge with the current portal headers.
 
@@ -391,10 +388,6 @@ function Get-M365AdminPortalData {
 
         [Parameter(Mandatory)]
         [string]$CacheKey,
-
-        [Parameter()]
-        [ValidateRange(1, 1440)]
-        [int]$CacheMinutes = 15,
 
         [Parameter()]
         [hashtable]$Headers,
@@ -491,7 +484,7 @@ function Get-M365AdminPortalData {
             return $null
         }
 
-        Set-M365Cache -CacheKey $CacheKey -Value $result -TTLMinutes $CacheMinutes | Out-Null
+        Set-M365Cache -CacheKey $CacheKey -Value $result | Out-Null
         if ($PreserveJsonArray -and $result -is [array]) {
             $PSCmdlet.WriteObject($result, $false)
             return
