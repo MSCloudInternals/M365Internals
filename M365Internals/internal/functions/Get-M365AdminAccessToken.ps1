@@ -52,10 +52,19 @@
         'M365AdminAccessToken:{0}:{1}' -f $TokenType, $Scenario
     }
 
+    $cacheExpiryBufferMinutes = 5
     $currentCacheValue = Get-M365Cache -CacheKey $cacheKey -ErrorAction SilentlyContinue
-    if (-not $Force -and $currentCacheValue -and $currentCacheValue.NotValidAfter -gt (Get-Date)) {
-        Write-Verbose "Using cached admin $TokenType token."
-        return $currentCacheValue.Value
+    if (-not $Force -and $currentCacheValue) {
+        $now = Get-Date
+        $cachedExpiresOn = if ($null -ne $currentCacheValue.Value) {
+            $currentCacheValue.Value.PSObject.Properties['ExpiresOn']?.Value
+        }
+        # The store uses a relative lifetime. Recheck the absolute cutoff after copying.
+        if ($currentCacheValue.NotValidAfter -gt $now -and
+            (!$cachedExpiresOn -or $cachedExpiresOn.ToUniversalTime().AddMinutes(-$cacheExpiryBufferMinutes) -gt $now.ToUniversalTime())) {
+            Write-Verbose "Using cached admin $TokenType token."
+            return $currentCacheValue.Value
+        }
     }
     elseif ($Force) {
         Write-Verbose 'Force parameter specified, bypassing cache'
@@ -103,12 +112,14 @@
         $null
     }
     $claims = if ($tokenMetadata) { $tokenMetadata.Claims } else { $null }
-    $expiresOn = (Get-Date).AddMinutes(45)
     if ($tokenMetadata) {
         $expiresOn = $tokenMetadata.ExpiresOnUtc
     }
-    elseif ($token.Contains('.')) {
-        Write-Verbose "Unable to parse claims for $TokenType token. Falling back to a conservative cache TTL."
+    else {
+        $expiresOn = (Get-Date).ToUniversalTime().AddMinutes(45).ToLocalTime()
+        if ($token.Contains('.')) {
+            Write-Verbose "Unable to parse claims for $TokenType token. Falling back to a conservative cache TTL."
+        }
     }
 
     $result = [pscustomobject]@{
@@ -133,12 +144,12 @@
         }
     }
 
-    $ttlMinutes = [Math]::Floor((New-TimeSpan -Start (Get-Date) -End $expiresOn.AddMinutes(-5)).TotalMinutes)
-    if ($ttlMinutes -lt 1) {
-        $ttlMinutes = 1
-    }
-
+    $cacheDeadlineUtc = $expiresOn.ToUniversalTime().AddMinutes(-$cacheExpiryBufferMinutes)
+    $ttlMinutes = [Math]::Floor(($cacheDeadlineUtc - (Get-Date).ToUniversalTime()).TotalMinutes)
     Assert-M365CacheReadConnection -Context $readContext
-    Set-M365Cache -CacheKey $cacheKey -Value $result -TTLMinutes $ttlMinutes | Out-Null
+    if ($ttlMinutes -ge 1) {
+        Set-M365Cache -CacheKey $cacheKey -Value $result -TTLMinutes $ttlMinutes | Out-Null
+    }
+    # The freshly retrieved response is returned even if its expiry precludes caching.
     return $result
 }
