@@ -118,7 +118,7 @@
             Should -Invoke Get-M365AdminPortalData -Times 1 -Exactly
         }
 
-        It 'fetches subscriptions once and permissions once per entry for <Section> with <Size> subscriptions' -ForEach @(
+        It 'fetches subscriptions once and permissions once per valid ID for <Section> with <Size> valid subscriptions' -ForEach @(
             foreach ($section in 'All', 'AzureSubscriptionPermissions') {
                 foreach ($size in 0, 1, 3) {
                     @{ Section = $section; Size = $size }
@@ -128,6 +128,9 @@
             $script:backupSubscriptions.value = @(for ($i = 0; $i -lt $Size; $i++) {
                 @{ subscriptionId = "id-$i"; displayName = "Subscription $i" }
             })
+            if ($Size -eq 1) {
+                $script:backupSubscriptions.value += @{ subscriptionId = '  ' }
+            }
             $result = Get-M365AdminMicrosoft365BackupSetting -Name $Section -Force
             if ($Section -eq 'All') {
                 $result = $result.AzureSubscriptionPermissions
