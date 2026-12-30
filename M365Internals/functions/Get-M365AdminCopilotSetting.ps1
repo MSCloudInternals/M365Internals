@@ -91,6 +91,7 @@
                 & $ScriptBlock
             }
             catch {
+                if ($_.FullyQualifiedErrorId -eq 'M365CacheReadConnectionChanged') { throw }
                 New-M365AdminUnavailableResultFromError -Name $ResultName -Area 'Copilot settings section' -DefaultDescription 'The Copilot settings section did not return a usable payload.' -ErrorMessage $_.Exception.Message
             }
         }

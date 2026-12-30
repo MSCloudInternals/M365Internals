@@ -73,6 +73,7 @@
                 Get-M365AdminPortalData -Path $Path -CacheKey "M365AdminTenantRelationship:$ResultName" -Force:$bypassCache
             }
             catch {
+                if ($_.FullyQualifiedErrorId -eq 'M365CacheReadConnectionChanged') { throw }
                 return New-M365AdminUnavailableResult -Name $ResultName -Description 'The tenant relationship endpoint did not return data for this tenant configuration.' -Reason 'TenantSpecific' -ErrorMessage $_.Exception.Message
             }
         }

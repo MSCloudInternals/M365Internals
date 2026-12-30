@@ -1,4 +1,6 @@
-﻿function Assert-M365PortalConnectionGeneration {
+﻿$script:m365PortalConnectionGeneration = [guid]::Empty
+
+function Assert-M365PortalConnectionGeneration {
     <#
     .SYNOPSIS
         Checks that the active portal connection has not been replaced since preflight.
@@ -423,7 +425,7 @@ function Get-M365PortalTenantId {
             return $script:m365SettingsReadbackContext.TenantId
         }
 
-        Update-M365PortalConnectionSettings
+        $null = Initialize-M365CacheReadContext
 
         if (-not $script:m365PortalConnection -or [string]::IsNullOrWhiteSpace($script:m365PortalConnection.TenantId)) {
             throw 'No active Microsoft 365 admin portal tenant ID is available. Connect with Connect-M365Portal first.'

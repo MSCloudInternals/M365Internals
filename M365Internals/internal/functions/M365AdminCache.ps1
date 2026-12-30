@@ -1,4 +1,6 @@
-﻿function Copy-M365CacheValue {
+﻿$script:m365CacheNextPruneAt = $null
+
+function Copy-M365CacheValue {
     <#
     .SYNOPSIS
         Copies a value for the module cache.
@@ -64,6 +66,89 @@
     }
 
     return $Value
+}
+
+function Get-M365CacheReadContext {
+    <#
+    .SYNOPSIS
+        Captures the portal identity for a cached read.
+
+    .DESCRIPTION
+        Keeps the generation and optional tenant as values because normal refresh
+        rebuilds the connection object without starting a new session.
+
+    .EXAMPLE
+        $readContext = Get-M365CacheReadContext
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param ()
+
+    return @{
+        Generation = $script:m365PortalConnectionGeneration
+        TenantId   = if ($script:m365PortalConnection) { $script:m365PortalConnection.PSObject.Properties['TenantId']?.Value }
+    }
+}
+
+function Initialize-M365CacheReadContext {
+    <#
+    .SYNOPSIS
+        Refreshes a cached read's connection without crossing a reconnect.
+
+    .DESCRIPTION
+        A refresh can itself trigger a connection change. Check even on failure
+        so optional sections cannot mistake a reconnect for missing data.
+
+    .EXAMPLE
+        $readContext = Initialize-M365CacheReadContext
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param ()
+
+    $context = Get-M365CacheReadContext
+    try {
+        $null = Update-M365PortalConnectionSettings
+    }
+    finally {
+        # The first refresh may resolve an unknown tenant on this generation.
+        if (-not $context.TenantId) {
+            $context.TenantId = (Get-M365CacheReadContext).TenantId
+        }
+        Assert-M365CacheReadConnection -Context $context
+    }
+    return $context
+}
+
+function Assert-M365CacheReadConnection {
+    <#
+    .SYNOPSIS
+        Checks the connection before publishing a cached read.
+
+    .DESCRIPTION
+        Rejects a tenant change, disconnect or reconnect, including to the same tenant.
+
+    .PARAMETER Context
+        Portal identity captured before dispatch.
+
+    .EXAMPLE
+        Assert-M365CacheReadConnection -Context $readContext
+    #>
+    [CmdletBinding()]
+    param (
+        [Parameter(Mandatory)]
+        [hashtable]$Context
+    )
+
+    $current = Get-M365CacheReadContext
+    if ($Context.Generation -ne $current.Generation -or $Context.TenantId -ne $current.TenantId) {
+        throw [System.Management.Automation.ErrorRecord]::new(
+            [System.InvalidOperationException]::new('The Microsoft 365 admin portal connection changed during the read. Verify the active connection or run Connect-M365Portal, then retry the command.'),
+            'M365CacheReadConnectionChanged',
+            [System.Management.Automation.ErrorCategory]::InvalidOperation,
+            $null
+        )
+    }
 }
 
 function Get-M365Cache {

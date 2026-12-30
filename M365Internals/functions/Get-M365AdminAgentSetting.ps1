@@ -89,6 +89,7 @@
                 New-M365AdminUnavailableResult -Name $ResultName -Description 'The Agents settings endpoint returned no data for this section in the current tenant.' -Reason 'TenantSpecific'
             }
             catch {
+                if ($_.FullyQualifiedErrorId -eq 'M365CacheReadConnectionChanged') { throw }
                 New-M365AdminUnavailableResultFromError -Name $ResultName -Area 'Agents settings section' -DefaultDescription 'The Agents settings endpoint failed during direct retrieval. The portal may be returning a transient error for this section.' -DefaultReason 'Transient' -ErrorMessage $_.Exception.Message
             }
         }

@@ -65,7 +65,7 @@
         if ($PSBoundParameters.ContainsKey('PageToken') -and $Name -ne 'Groups') {
             throw 'PageToken is supported only for the Groups view.'
         }
-        Update-M365PortalConnectionSettings
+        $readContext = Initialize-M365CacheReadContext
     }
 
     process {
@@ -89,7 +89,7 @@
                 }
             }
 
-            $result = Invoke-M365PortalRequest -Path '/admin/api/groups/GetGroups' -Method Post -Headers @{ 'x-adminapp-request' = '/orgsettings/payasyougo' } -Body @{
+            $result = Invoke-M365PortalRequest -CacheReadContext $readContext -Path '/admin/api/groups/GetGroups' -Method Post -Headers @{ 'x-adminapp-request' = '/orgsettings/payasyougo' } -Body @{
                 PageToken = if ($PSBoundParameters.ContainsKey('PageToken')) { $PageToken } else { $null }
                 GroupTypes = $null
                 SearchString = ''
@@ -112,6 +112,7 @@
                 }
             }
 
+            Assert-M365CacheReadConnection -Context $readContext
             if ($null -ne $parsedResult) {
                 Set-M365Cache -CacheKey $cacheKey -Value $parsedResult -TTLMinutes 15 | Out-Null
             }

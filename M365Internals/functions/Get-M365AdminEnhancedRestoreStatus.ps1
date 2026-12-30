@@ -45,7 +45,7 @@
     )
 
     begin {
-        Update-M365PortalConnectionSettings
+        $readContext = Initialize-M365CacheReadContext
     }
 
     process {
@@ -86,16 +86,19 @@
         }
 
         try {
-            $result = Invoke-M365AdminGraphRequest -Path '/beta/$batch' -Method Post -AdminAppRequest '/Settings/enhancedRestore' -Body $batchBody
+            $result = Invoke-M365AdminGraphRequest -CacheReadContext $readContext -Path '/beta/$batch' -Method Post -AdminAppRequest '/Settings/enhancedRestore' -Body $batchBody
         }
         catch {
+            Assert-M365CacheReadConnection -Context $readContext
             throw "Failed to retrieve M365 admin enhanced restore status: $(Get-M365SafeFailureDetail -ErrorRecord $_)"
         }
 
         $summary = ConvertTo-M365AdminEnhancedRestoreStatus -InputObject $result
 
+        Assert-M365CacheReadConnection -Context $readContext
         if ((@($result.responses | Where-Object { $_.status -ge 400 })).Count -eq 0) {
             Set-M365Cache -CacheKey $summaryCacheKey -Value $summary -TTLMinutes 15 | Out-Null
+            Assert-M365CacheReadConnection -Context $readContext
             Set-M365Cache -CacheKey $rawCacheKey -Value $result -TTLMinutes 15 | Out-Null
         }
 

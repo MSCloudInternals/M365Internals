@@ -137,6 +137,7 @@
                 }
             }
             catch {
+                if ($_.FullyQualifiedErrorId -eq 'M365CacheReadConnectionChanged') { throw }
                 $directResult = New-M365AdminUnavailableResultFromError -Name 'Configurations' -Area 'Search configurations' -ErrorMessage $_.Exception.Message -DefaultDescription 'The direct Search configurations request failed.' -DefaultReason 'Transient'
             }
 
@@ -151,6 +152,7 @@
                 $configurationSettings = Get-ConfigurationSettingsResult
             }
             catch {
+                if ($_.FullyQualifiedErrorId -eq 'M365CacheReadConnectionChanged') { throw }
                 $fallbackFailure = New-M365AdminUnavailableResultFromError -Name 'ConfigurationSettings' -Area 'Search configuration inventory' -ErrorMessage $_.Exception.Message -DefaultDescription 'The fallback Search configuration inventory request failed.' -DefaultReason 'Transient'
             }
 
@@ -223,6 +225,7 @@
                 $result = Add-SearchSettingTypeName -InputObject $result -SectionName $Name
             }
             catch {
+                if ($_.FullyQualifiedErrorId -eq 'M365CacheReadConnectionChanged') { throw }
                 $result = New-M365AdminUnavailableResultFromError -Name 'FirstRunExperience' -Area 'Search first-run experience' -ErrorMessage $_.Exception.Message -DefaultDescription 'The Search first-run experience payload could not be retrieved, even though the live portal uses a POST-backed request shape for this surface.'
             }
 
@@ -241,6 +244,7 @@
                 $result = Add-SearchSettingTypeName -InputObject $result -SectionName $Name
             }
             catch {
+                if ($_.FullyQualifiedErrorId -eq 'M365CacheReadConnectionChanged') { throw }
                 $result = New-M365AdminUnavailableResult -Name 'Qnas' -Description ("The live portal uses a POST-backed QnAs request, but this tenant did not return a usable payload for ServiceType '{0}' and Filter '{1}'." -f $QnasServiceType, $QnasFilter) -Reason 'TenantSpecific' -ErrorMessage $_.Exception.Message -SuggestedAction 'Retry with the live-portal default Bing/Published combination or compare alternate QnAs filters and service types against the browser request payloads in the admin center.'
             }
 

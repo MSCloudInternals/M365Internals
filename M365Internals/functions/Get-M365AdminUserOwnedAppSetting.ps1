@@ -58,6 +58,7 @@
                 return Get-M365AdminPortalData -Path $definition.Path -CacheKey "M365AdminUserOwnedAppSetting:$Name" -Force:$bypassCache
             }
             catch {
+                if ($_.FullyQualifiedErrorId -eq 'M365CacheReadConnectionChanged') { throw }
                 return New-M365AdminUnavailableResultFromError -Name $Name -Area 'user-owned apps and services setting' -DefaultDescription 'This user-owned apps and services endpoint currently does not return a usable payload in the current tenant.' -ErrorMessage $_.Exception.Message
             }
         }

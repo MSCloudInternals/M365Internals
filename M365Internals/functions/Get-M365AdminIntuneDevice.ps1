@@ -49,7 +49,7 @@
     )
 
     process {
-        Update-M365PortalConnectionSettings
+        $readContext = Initialize-M365CacheReadContext
         $cacheKey = 'M365AdminIntuneDevice:List'
         $cached = if (-not $Force) { Get-M365Cache -CacheKey $cacheKey }
         $content = if ($cached) {
@@ -57,7 +57,7 @@
             $cached.Value
         }
         else {
-            $response = Invoke-M365PortalRequest -Path '/admin/api/Intune/devices' -Method Get -RawResponse
+            $response = Invoke-M365PortalRequest -CacheReadContext $readContext -Path '/admin/api/Intune/devices' -Method Get -RawResponse
             $response.Content
         }
 
@@ -73,6 +73,7 @@
         }
 
         if (-not $cached) {
+            Assert-M365CacheReadConnection -Context $readContext
             # Store the response text so callers cannot mutate cached records through -Raw.
             Set-M365Cache -CacheKey $cacheKey -Value $content | Out-Null
         }

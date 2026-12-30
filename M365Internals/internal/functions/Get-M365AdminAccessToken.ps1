@@ -43,7 +43,7 @@
         [switch]$Force
     )
 
-    Update-M365PortalConnectionSettings
+    $readContext = Initialize-M365CacheReadContext
 
     $cacheKey = if ([string]::IsNullOrWhiteSpace($Scenario)) {
         'M365AdminAccessToken:{0}' -f $TokenType
@@ -85,9 +85,11 @@
         $rawToken = Invoke-RestMethod -Debug:$false -Verbose:$false -Uri $uri -Method Get -ContentType 'application/json' -WebSession $script:m365PortalSession -Headers $resolvedHeaders -ErrorAction Stop
     }
     catch {
+        Assert-M365CacheReadConnection -Context $readContext
         throw "Failed to retrieve M365 admin access token '$TokenType': $(Get-M365SafeFailureDetail -ErrorRecord $_)"
     }
 
+    Assert-M365CacheReadConnection -Context $readContext
     $token = [string]$rawToken
     if ([string]::IsNullOrWhiteSpace($token)) {
         throw "The M365 admin access token endpoint returned an empty token for '$TokenType'."
@@ -121,6 +123,7 @@
     }
     $result.PSObject.TypeNames.Insert(0, 'M365Portal.AccessToken')
 
+    Assert-M365CacheReadConnection -Context $readContext
     if ($storedTokenMetadata) {
         $script:m365PortalSession | Add-Member -NotePropertyName M365TokenMetadata -NotePropertyValue $storedTokenMetadata -Force
         $script:m365PortalSession | Add-Member -NotePropertyName M365TokenRefreshSatisfiedUntilUtc -NotePropertyValue $null -Force
@@ -135,6 +138,7 @@
         $ttlMinutes = 1
     }
 
+    Assert-M365CacheReadConnection -Context $readContext
     Set-M365Cache -CacheKey $cacheKey -Value $result -TTLMinutes $ttlMinutes | Out-Null
     return $result
 }

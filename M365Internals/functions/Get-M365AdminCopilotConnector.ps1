@@ -97,6 +97,7 @@
                 $gallerySettings = Get-M365AdminCopilotConnector -Name GallerySettings -Force:$Force -Raw
             }
             catch {
+                if ($_.FullyQualifiedErrorId -eq 'M365CacheReadConnectionChanged') { throw }
                 return [pscustomobject]@{
                     IsKnown               = $false
                     ExcludedConnectionIds = $excludedConnectionIds
