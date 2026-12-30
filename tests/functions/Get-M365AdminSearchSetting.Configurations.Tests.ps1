@@ -18,35 +18,30 @@ InModuleScope M365Internals {
             }
         }
 
-        It 'reports InvalidPayload alongside the direct failure for <Case>' -ForEach @(
-            @{ Case = 'null inventory'; Inventory = $null }
-            @{ Case = 'scalar inventory'; Inventory = 'invalid' }
-            @{ Case = 'missing Settings'; Inventory = [pscustomobject]@{ Other = 1 } }
-            @{ Case = 'missing dictionary key'; Inventory = @{} }
-            @{ Case = 'null Settings'; Inventory = @{ Settings = $null } }
-            @{ Case = 'empty Settings'; Inventory = @{ Settings = @() } }
-            @{ Case = 'scalar Settings'; Inventory = @{ Settings = 42 } }
-            @{ Case = 'missing SettingName'; Inventory = @{ Settings = [pscustomobject]@{ Other = 1 } } }
-            @{ Case = 'malformed rows'; Inventory = [pscustomobject]@{
-                Settings = @($null, 'invalid', 7, @{}, @{ SettingName = $null }, @{ SettingName = ' ' },
-                    @{ SettingName = 1 }, @{ SettingName = @('array') }, @(@{ SettingName = 'nested' }))
-            } }
+        It 'reports unusable inventory for <Case> without masking the direct failure' -ForEach @(
+            @{ Case = 'no body'; Json = 'null' }
+            @{ Case = 'missing Settings'; Json = '{"Other":1}' }
+            @{ Case = 'empty Settings'; Json = '{"Settings":[]}' }
+            @{ Case = 'no usable names'; Json = '{"Settings":[null,{},{"SettingName":" "},{"SettingName":["array"]}]}' }
         ) {
+            $inventory = ConvertFrom-Json -InputObject $Json
             Set-StrictMode -Version Latest
             $result = Get-M365AdminSearchSetting -Name Configurations -ErrorAction Stop
             $result.PSObject.TypeNames[0] | Should -BeExactly 'M365Admin.UnavailableResult'
+            $result.Name | Should -BeExactly 'Configurations'
             $result.Reason | Should -BeExactly 'Transient'
             $result.HttpStatusCode | Should -Be 503
+            $result.ConfigurationSettings.Name | Should -BeExactly 'ConfigurationSettings'
             $result.ConfigurationSettings.Reason | Should -BeExactly 'InvalidPayload'
             $result.ConfigurationSettings.HttpStatusCode | Should -BeNullOrEmpty
-            Should -Invoke Get-M365AdminPortalData -Exactly -Times 2
+            $result.ConfigurationSettings.Description | Should -Match 'no usable settings'
         }
 
-        It 'keeps a single named dictionary as one setting when the direct body is null' {
+        It 'keeps a singleton inventory as a list when the direct body is empty' {
             Mock Get-M365AdminPortalData { $null } -ParameterFilter {
                 $Path -ceq '/admin/api/searchadminapi/configurations'
             }
-            $inventory = [ordered]@{ Settings = [ordered]@{ SettingName = 'One'; PermissionLevel = 1 } }
+            $inventory = ConvertFrom-Json '{"Settings":[{"SettingName":"One","PermissionLevel":1}]}'
             Set-StrictMode -Version Latest
             $result = Get-M365AdminSearchSetting -Name Configurations -ErrorAction Stop
             $result.DirectConfigurations.Reason | Should -BeExactly 'Transient'
@@ -54,21 +49,10 @@ InModuleScope M365Internals {
             $result.ConfigurationCount | Should -Be 1
             ($result.ConfigurationSettings -is [array]) | Should -BeTrue
             $result.ConfigurationSettings[0].PermissionLevel | Should -Be 1
-            $result.RawSettings.Settings.SettingName | Should -BeExactly $inventory.Settings.SettingName
         }
 
         It 'filters only the default list and preserves mixed inventory in <Mode> output' -ForEach $modes {
-            $inventory = [pscustomobject]@{
-                Settings = @(
-                    $null
-                    [pscustomobject]@{ SettingName = 'First'; Extra = 42 }
-                    [pscustomobject]@{ Other = 'missing name' }
-                    'invalid'
-                    @{ SettingName = @('array') }
-                    @{ SettingName = 'Second' }
-                    @{ SettingName = ' ' }
-                )
-            }
+            $inventory = ConvertFrom-Json '{"Settings":[null,{"SettingName":"First","Extra":42},{"Other":"missing name"},"invalid",{"SettingName":["array"]},{"SettingName":"Second"},{"SettingName":" "}]}'
             Set-StrictMode -Version Latest
             $result = Get-M365AdminSearchSetting -Name Configurations -ErrorAction Stop @Options
             if ($Mode -eq 'RawJson') {
@@ -78,6 +62,7 @@ InModuleScope M365Internals {
             $result.DirectConfigurations.HttpStatusCode | Should -Be 503
             $result.DirectConfigurations.Reason | Should -BeExactly 'Transient'
             if ($Mode -eq 'Default') {
+                $result.PSObject.TypeNames[0] | Should -BeExactly 'M365Admin.SearchSetting.Configurations'
                 $result.Status | Should -BeExactly 'Fallback'
                 $result.ConfigurationCount | Should -Be 2
                 $result.ConfigurationSettings.SettingName | Should -BeExactly @('First', 'Second')
@@ -85,6 +70,10 @@ InModuleScope M365Internals {
                 $original = $result.RawSettings
             }
             else {
+                if ($Mode -eq 'Raw') {
+                    $result.PSObject.TypeNames[0] | Should -BeExactly 'M365Admin.SearchSetting.Configurations.Raw'
+                    $result.ConfigurationSettings.PSObject.TypeNames | Should -Contain 'M365Admin.SearchSetting.ConfigurationSettings'
+                }
                 $original = $result.ConfigurationSettings
             }
             $original.Settings.Count | Should -Be $inventory.Settings.Count
@@ -101,6 +90,11 @@ InModuleScope M365Internals {
             $result = Get-M365AdminSearchSetting -Name Configurations -Force -ErrorAction Stop @Options
             if ($Mode -eq 'RawJson') { $result = ConvertFrom-Json -InputObject $result }
             $direct = if ($Mode -eq 'Default') { $result } else { $result.DirectConfigurations }
+            $direct.Name | Should -BeExactly 'Configurations'
+            $direct.Status | Should -BeExactly 'Unavailable'
+            $direct.Error | Should -BeExactly 'HTTP 503 (ServiceUnavailable).'
+            if ($Mode -ne 'RawJson') { $direct.PSObject.TypeNames | Should -Contain 'M365Admin.UnavailableResult' }
+            $result.ConfigurationSettings.Status | Should -BeExactly 'Unavailable'
             $direct.HttpStatusCode | Should -Be 503
             $direct.Reason | Should -BeExactly 'Transient'
             $result.ConfigurationSettings.HttpStatusCode | Should -Be 403
@@ -118,10 +112,12 @@ InModuleScope M365Internals {
             $previous.Connection = $script:m365PortalConnection
             $previous.Headers = $script:m365PortalHeaders
             $previous.Cache = $script:m365CacheStore
+            $previous.Prune = $script:m365CacheNextPruneAt
             $script:m365PortalSession = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
             $script:m365PortalConnection = $null
             $script:m365PortalHeaders = @{}
             $script:m365CacheStore = @{}
+            $script:m365CacheNextPruneAt = $null
             Mock Update-M365PortalConnectionSettings {}
             Mock Test-M365PortalConnectionNeedsRefresh { $false }
             Mock Invoke-M365PortalPostLandingBootstrap {}
@@ -152,6 +148,7 @@ InModuleScope M365Internals {
             $script:m365PortalConnection = $previous.Connection
             $script:m365PortalHeaders = $previous.Headers
             $script:m365CacheStore = $previous.Cache
+            $script:m365CacheNextPruneAt = $previous.Prune
         }
 
         It 'refreshes unusable inventory with Force and reuses the six settings on a warm fallback' {

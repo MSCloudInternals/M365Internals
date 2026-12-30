@@ -10,7 +10,9 @@ on:
       - 'build/Stage-M365Release.ps1'
       - 'build/Test-M365ReleaseImport.ps1'
       - 'build/Test-M365LocalPackage.ps1'
+      - 'build/metadata/portal-surface-registry.json'
       - 'M365Internals/M365Internals.psd1'
+      - 'M365Internals/M365Internals.psm1'
       - 'M365Internals/LICENSE'
 
 permissions: {}

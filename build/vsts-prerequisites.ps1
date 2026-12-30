@@ -1,6 +1,9 @@
 ﻿param (
     [string]
-    $Repository = 'PSGallery'
+    $Repository = 'PSGallery',
+
+    [ValidateSet('All', 'General', 'Function')]
+    [string]$Suite = 'All'
 )
 
 $repositoryRoot = Join-Path $PSScriptRoot '..'
@@ -8,7 +11,8 @@ $moduleRoot = Join-Path $repositoryRoot 'M365Internals'
 
 # List of required modules
 $pesterVersion = [version]'6.2.0'
-$modules = @("Pester", "PSScriptAnalyzer")
+$modules = @('Pester')
+if ($Suite -ne 'Function') { $modules += 'PSScriptAnalyzer' }
 
 # Automatically add missing dependencies
 $data = Import-PowerShellDataFile -Path (Join-Path $moduleRoot 'M365Internals.psd1')

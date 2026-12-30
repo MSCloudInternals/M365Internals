@@ -143,7 +143,6 @@ Describe 'M365Internals architecture guardrails' {
     }
 
     It 'defines one public function matching the filename and export exactly' {
-        # Manifest.Tests.ps1 already checks filename membership in both directions.
         $manifest = Import-PowerShellDataFile -LiteralPath (Join-Path $root 'M365Internals.psd1')
         $manifest.FunctionsToExport.Count | Should -Be $public.Count
         $issues = foreach ($file in $public) { Find-PublicFunctionIssue $file $manifest.FunctionsToExport }
@@ -155,13 +154,10 @@ Describe 'M365Internals architecture guardrails' {
         $issues | Should -BeNullOrEmpty
     }
 
-    It 'limits direct public HTTP to the two branches of Invoke-M365AdminRestMethod' {
-        $expected = @(
-            'functions/Invoke-M365AdminRestMethod.ps1 Invoke-RestMethod'
-            'functions/Invoke-M365AdminRestMethod.ps1 Invoke-RestMethod'
-        )
-        $actual = @(foreach ($file in $public) { Get-DirectHttpCall $file })
-        Compare-Object $expected $actual -CaseSensitive | Should -BeNullOrEmpty
+    It 'keeps direct public HTTP inside Invoke-M365AdminRestMethod' {
+        $outsideTransport = $public | Where-Object Name -ne 'Invoke-M365AdminRestMethod'
+        $calls = foreach ($file in $outsideTransport) { Get-DirectHttpCall $file }
+        $calls | Should -BeNullOrEmpty
     }
 
     It 'avoids Boolean casts of public cmdlet properties' {

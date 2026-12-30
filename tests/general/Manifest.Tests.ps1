@@ -92,36 +92,6 @@
 			$loaded.Variables | Should -Be 0
 		}
 
-		It "Exports all functions in the public folder" -TestCases @{ moduleRoot = $moduleRoot; manifest = $manifest } {
-			$publicFunctionPath = Join-Path $moduleRoot 'functions'
-			$files = Get-ChildItem $publicFunctionPath -Recurse -File | Where-Object Name -like "*.ps1"
-			$fileBaseNames = @($files | ForEach-Object BaseName)
-			$exportedFunctions = @($manifest.FunctionsToExport)
-			if ($fileBaseNames.Count -eq 0 -and $exportedFunctions.Count -eq 0) {
-				$functions = @()
-			} else {
-				$functions = (Compare-Object -ReferenceObject $fileBaseNames -DifferenceObject $exportedFunctions | Where-Object SideIndicator -Like '<=').InputObject
-			}
-			$functions | Should -BeNullOrEmpty
-		}
-		It "Exports no function that isn't also present in the public folder" -TestCases @{ moduleRoot = $moduleRoot; manifest = $manifest } {
-			$publicFunctionPath = Join-Path $moduleRoot 'functions'
-			$files = Get-ChildItem $publicFunctionPath -Recurse -File | Where-Object Name -like "*.ps1"
-			$fileBaseNames = @($files | ForEach-Object BaseName)
-			$exportedFunctions = @($manifest.FunctionsToExport)
-			if ($fileBaseNames.Count -eq 0 -and $exportedFunctions.Count -eq 0) {
-				$functions = @()
-			} else {
-				$functions = (Compare-Object -ReferenceObject $fileBaseNames -DifferenceObject $exportedFunctions | Where-Object SideIndicator -Like '=>').InputObject
-			}
-			$functions | Should -BeNullOrEmpty
-		}
-		
-		It "Exports none of its internal functions" -TestCases @{ moduleRoot = $moduleRoot; manifest = $manifest } {
-			$internalFunctionPath = Join-Path (Join-Path $moduleRoot 'internal') 'functions'
-			$files = Get-ChildItem $internalFunctionPath -Recurse -File -Filter "*.ps1"
-			$files | Where-Object BaseName -In $manifest.FunctionsToExport | Should -BeNullOrEmpty
-		}
 	}
 	
 	Context "Individual file validation" {

@@ -18,8 +18,6 @@
 
 Write-Host "Starting Tests"
 
-Write-Host "Importing Module"
-
 $global:testroot = $PSScriptRoot
 $global:__pester_data = @{ }
 $repositoryRoot = Join-Path $PSScriptRoot '..'
@@ -27,10 +25,6 @@ $moduleRoot = Join-Path $repositoryRoot 'M365Internals'
 $testResultsPath = Join-Path $repositoryRoot 'TestResults'
 $generalTestPath = Join-Path $PSScriptRoot 'general'
 $functionTestPath = Join-Path $PSScriptRoot 'functions'
-
-Remove-Module M365Internals -ErrorAction Ignore
-Import-Module (Join-Path $moduleRoot 'M365Internals.psd1')
-Import-Module (Join-Path $moduleRoot 'M365Internals.psm1') -Force
 
 $pesterVersion = [version]'6.2.0'
 if (Get-Module Pester | Where-Object Version -ne $pesterVersion)
@@ -65,12 +59,11 @@ foreach ($category in 'General', 'Function')
 	if ($category -eq 'General')
 	{
 		if (-not $TestGeneral) { continue }
-		Write-Host "Modules imported, proceeding with general tests"
+		Write-Host "Proceeding with general tests"
 		$files = Get-ChildItem $generalTestPath | Where-Object Name -like "*.Tests.ps1"
 	}
 	else
 	{
-		$global:__pester_data.ScriptAnalyzer | Out-Host
 		if (-not $TestFunctions) { continue }
 		Write-Host "Proceeding with individual tests"
 		$files = Get-ChildItem $functionTestPath -Recurse -File | Where-Object Name -like "*Tests.ps1"
@@ -86,7 +79,12 @@ foreach ($category in 'General', 'Function')
 		$config.Run.Path = $file.FullName
 		$config.Run.PassThru = $true
 		$config.Output.Verbosity = $Output
+		$timer = [System.Diagnostics.Stopwatch]::StartNew()
+		# Keep module state (including the tenant cache) local to one test file.
+		Remove-Module M365Internals -ErrorAction Ignore
+		Import-Module (Join-Path $moduleRoot 'M365Internals.psd1') -ErrorAction Stop
 		$results = Invoke-Pester -Configuration $config
+		$timer.Stop()
 		foreach ($result in $results)
 		{
 			$totalRun += $result.TotalCount
@@ -96,6 +94,7 @@ foreach ($category in 'General', 'Function')
 				Category = $category
 				FileName = $file.Name
 				Path = $file.FullName
+				DurationSeconds = [math]::Round($timer.Elapsed.TotalSeconds, 2)
 				TotalCount = $result.TotalCount
 				PassedCount = $result.PassedCount
 				FailedCount = $result.FailedCount
@@ -118,8 +117,8 @@ foreach ($category in 'General', 'Function')
 
 			$result.Tests | Where-Object Result -eq 'Failed' | ForEach-Object {
 				$testresults += [pscustomobject]@{
-					Block    = $_.Block
-					Name	 = "It $($_.Name)"
+					File     = $file.Name
+					Name     = $_.ExpandedPath
 					Result   = $_.Result
 					Message  = $_.ErrorRecord.DisplayErrorMessage
 				}
@@ -141,7 +140,7 @@ if ($testresults.Count -gt 0)
 	}
 
 	Write-Host 'Failed tests:'
-	($testresults | Sort-Object Block, Name, Result, Message | Format-List | Out-String).TrimEnd() | Write-Host
+	($testresults | Sort-Object File, Name | Format-List | Out-String).TrimEnd() | Write-Host
 }
 
 $summary = [pscustomobject]@{

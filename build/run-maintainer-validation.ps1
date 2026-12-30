@@ -3,6 +3,9 @@ param (
     [ValidateSet('None', 'Normal', 'Detailed', 'Diagnostic')]
     [string]$PesterOutput = 'None',
 
+    [ValidateSet('All', 'General', 'Function')]
+    [string]$Suite = 'All',
+
     [string[]]$LiveScript = @(),
 
     [switch]$SkipPester,
@@ -26,6 +29,7 @@ $null = New-Item -Path $artifactPath -ItemType Directory -Force
 $stepResults = New-Object System.Collections.Generic.List[object]
 $failureMessages = New-Object System.Collections.Generic.List[string]
 $loadedPesterVersion = $null
+$pesterSummary = $null
 
 function Resolve-LiveScriptPath {
     param (
@@ -43,7 +47,8 @@ function Resolve-LiveScriptPath {
 if (-not $SkipPester) {
     $pesterStopwatch = [System.Diagnostics.Stopwatch]::StartNew()
     try {
-        $pesterSummary = & $testScriptPath -Output $PesterOutput -PassThru -LoadedPesterVersion ([ref]$loadedPesterVersion)
+        $pesterSummary = & $testScriptPath -Output $PesterOutput -PassThru -LoadedPesterVersion ([ref]$loadedPesterVersion) `
+            -TestGeneral ($Suite -ne 'Function') -TestFunctions ($Suite -ne 'General')
         $pesterStopwatch.Stop()
 
         $stepResults.Add([pscustomobject]@{
@@ -135,6 +140,7 @@ $summary = [pscustomobject]@{
     Success = ($failureMessages.Count -eq 0)
     PowerShellVersion = $PSVersionTable.PSVersion.ToString()
     PesterVersion = $loadedPesterVersion
+    Suites = @($pesterSummary.Suites | Where-Object { $_ })
     Steps = [object[]]$stepResults.ToArray()
 }
 
@@ -183,6 +189,12 @@ foreach ($step in $summary.Steps) {
     $markdownLines += "| $($step.Name) | $($step.Kind) | $($step.Success) | $($step.DurationSeconds) | $($detailParts -join '; ') |"
 }
 
+if ($summary.Suites.Count) {
+    $markdownLines += '', '## Slowest Pester files', '', '| File | Seconds |', '| --- | ---: |'
+    foreach ($file in $summary.Suites | Sort-Object DurationSeconds -Descending | Select-Object -First 10) {
+        $markdownLines += "| $($file.FileName) | $($file.DurationSeconds) |"
+    }
+}
 $markdownLines | Set-Content -Path $summaryMarkdownPath -Encoding utf8
 
 if ($failureMessages.Count -gt 0) {

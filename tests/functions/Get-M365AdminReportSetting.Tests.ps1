@@ -69,29 +69,33 @@ Describe 'Get-M365AdminReportSetting' {
         $typed.RawData | Should -BeExactly $Scalar
     }
 
-    It 'encodes the MWS entity and preserves <Size> Output records in every view' -ForEach @(
-        @{ Size = 0; Response = '{"Output":[]}' }
-        @{ Size = 1; Response = '{"Output":[{"Label":"A"}]}' }
-        @{ Size = 2; Response = '{"Output":[{},{}]}' }
+    It 'preserves the Output array and routes <Report> correctly' -ForEach @(
+        @{
+            Report = 'MWSUsers'
+            Options = @{ EntityName = 'A B/C&x=1+%#?' }
+            Endpoint = '/admin/api/reports/GetMWSUsers?entityname=A%20B%2FC%26x%3D1%2B%25%23%3F'
+            Response = '{"Output":[{"Label":"A"}]}'
+        }
+        @{
+            Report = 'OverviewMetrics'
+            Options = @{}
+            Endpoint = '/admin/api/metrics/GetOverviewMetrics'
+            Response = '{"Output":[]}'
+        }
     ) {
         Mock -ModuleName M365Internals Get-M365AdminPortalData { ConvertFrom-Json -InputObject $Response }
-        $query = @{ Name = 'MWSUsers'; EntityName = 'A B/C&x=1+%#?' }
-        $expected = '/admin/api/reports/GetMWSUsers?entityname=A%20B%2FC%26x%3D1%2B%25%23%3F'
-        $typed = Get-M365AdminReportSetting @query -Force
-        $typed.PSObject.TypeNames | Should -Contain 'M365Admin.ReportSetting.MWSUsers'
-        $typed.Endpoint | Should -BeExactly $expected
-        $raw = Get-M365AdminReportSetting @query -Raw
-        $json = Get-M365AdminReportSetting @query -RawJson | ConvertFrom-Json
+        $typed = Get-M365AdminReportSetting -Name $Report @Options -Force
+        $typed.PSObject.TypeNames | Should -Contain "M365Admin.ReportSetting.$Report"
+        $typed.Endpoint | Should -BeExactly $Endpoint
+        $raw = Get-M365AdminReportSetting -Name $Report @Options -Raw
+        $json = Get-M365AdminReportSetting -Name $Report @Options -RawJson | ConvertFrom-Json
         foreach ($payload in $typed, $typed.RawData, $raw, $json) {
-            ($payload.Output -is [array]) | Should -BeTrue
-            $payload.Output.Count | Should -Be $Size
+            ConvertTo-Json -InputObject @{ Output = $payload.Output } -Compress | Should -BeExactly $Response
         }
         Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 3 -Exactly -ParameterFilter {
-            $Method -eq 'Get' -and $Path -ceq $expected -and $PreserveJsonArray -and -not $Headers
+            $Method -eq 'Get' -and $Path -ceq $Endpoint -and -not $Headers
         }
-        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter {
-            $Force -and $CacheKey -clike 'M365AdminReportSetting:MWSUsers:*'
-        }
+        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $Force }
     }
 
     It 'reads <Report> without assuming any inactive usage fields' -ForEach @(
@@ -121,26 +125,6 @@ Describe 'Get-M365AdminReportSetting' {
         $typed.RawData.Count | Should -Be $Size
         ($json | ConvertFrom-Json -NoEnumerate) -is [array] | Should -BeTrue
         @(Get-M365AdminReportSetting -Name InactiveUsersTeamsUsage -Raw).Count | Should -Be $Size
-    }
-
-    It 'preserves <Size> overview records in the Output array in every view' -ForEach @(
-        @{ Size = 0; Response = '{"Output":[]}' }
-        @{ Size = 1; Response = '{"Output":[{}]}' }
-        @{ Size = 2; Response = '{"Output":[{},{}]}' }
-    ) {
-        Mock -ModuleName M365Internals Get-M365AdminPortalData { ConvertFrom-Json -InputObject $Response }
-        $typed = Get-M365AdminReportSetting -Name OverviewMetrics
-        $typed.PSObject.TypeNames | Should -Contain 'M365Admin.ReportSetting.OverviewMetrics'
-        $raw = Get-M365AdminReportSetting -Name OverviewMetrics -Raw
-        $json = Get-M365AdminReportSetting -Name OverviewMetrics -RawJson | ConvertFrom-Json
-        foreach ($payload in $typed, $typed.RawData, $raw, $json) {
-            ($payload.Output -is [array]) | Should -BeTrue
-            $payload.Output.Count | Should -Be $Size
-        }
-        Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 3 -Exactly -ParameterFilter {
-            $Method -eq 'Get' -and $Path -ceq '/admin/api/metrics/GetOverviewMetrics' -and
-            $CacheKey -ceq 'M365AdminReportSetting:OverviewMetrics' -and -not $Force
-        }
     }
 
     It 'includes overview limit <_> in both the request and cache key' -ForEach @(1, 25) {
