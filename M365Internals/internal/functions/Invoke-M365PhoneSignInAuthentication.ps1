@@ -1,46 +1,4 @@
-﻿function Get-M365PhoneSignInJsonResponseObject {
-    <#
-    .SYNOPSIS
-        Parses JSON from a phone sign-in response.
-
-    .DESCRIPTION
-        Accepts plain JSON or an embedded object. Missing or unparseable content returns null.
-
-    .PARAMETER Response
-        Response object with a Content property.
-
-    .OUTPUTS
-        System.Object. The parsed JSON value.
-
-    .EXAMPLE
-        Get-Command -Name Get-M365PhoneSignInJsonResponseObject -Syntax
-    #>
-    [OutputType([object])]
-    [CmdletBinding()]
-    param($Response)
-
-    if ($null -eq $Response -or [string]::IsNullOrWhiteSpace($Response.Content)) {
-        return $null
-    }
-
-    try {
-        return $Response.Content | ConvertFrom-Json -Depth 30
-    } catch {
-        Write-Verbose 'Response content was not a plain JSON payload.'
-    }
-
-    if ($Response.Content -match '{(.*)}') {
-        try {
-            return $Matches[0] | ConvertFrom-Json -Depth 30
-        } catch {
-            Write-Verbose 'Embedded JSON payload could not be parsed.'
-        }
-    }
-
-    return $null
-}
-
-function Get-M365PhoneSignInQueryValue {
+﻿function Get-M365PhoneSignInQueryValue {
     <#
     .SYNOPSIS
         Reads a named query value from URI text.
@@ -343,41 +301,6 @@ function Get-M365PhoneSignInFlowToken {
     }
 
     return [string]$AuthState.sFT
-}
-
-function Test-M365PhoneSignInRemoteNgcChallengeSent {
-    <#
-    .SYNOPSIS
-        Checks for evidence of a previously issued challenge.
-
-    .DESCRIPTION
-        Treats a missing or blank marker as false. This check describes local metadata only.
-
-    .PARAMETER RemoteNgcParams
-        Optional RemoteNGC metadata object.
-
-    .OUTPUTS
-        System.Boolean. True when the marker is present and nonblank.
-
-    .EXAMPLE
-        Get-Command -Name Test-M365PhoneSignInRemoteNgcChallengeSent -Syntax
-    #>
-    [OutputType([bool])]
-    [CmdletBinding()]
-    param(
-        $RemoteNgcParams
-    )
-
-    if (-not $RemoteNgcParams) {
-        return $false
-    }
-
-    $entropyProperty = $RemoteNgcParams.PSObject.Properties['Entropy']
-    if (-not $entropyProperty) {
-        return $false
-    }
-
-    return -not [string]::IsNullOrWhiteSpace([string]$entropyProperty.Value)
 }
 
 function Invoke-M365PhoneSignInStartRemoteNgcChallenge {
