@@ -63,11 +63,11 @@
 Describe 'Get-M365AdminPayAsYouGoService' {
     It 'describes telemetry without dispatching an event in <Mode> mode' -ForEach @(
         @{ Mode = 'Default'; Options = @{} }
-        @{ Mode = 'Raw'; Options = @{ Raw = $true } }
+        @{ Mode = 'Raw'; Options = @{ Raw = $true; Force = $true } }
         @{ Mode = 'RawJson'; Options = @{ RawJson = $true } }
     ) {
         Mock -ModuleName M365Internals Get-M365AdminPortalData { throw 'Unexpected dispatch' }
-        $result = Get-M365AdminPayAsYouGoService -Name Telemetry -Force @Options
+        $result = Get-M365AdminPayAsYouGoService -Name Telemetry @Options
         Should -Invoke Get-M365AdminPortalData -ModuleName M365Internals -Times 0 -Exactly
         if ($Mode -eq 'RawJson') {
             $result = ConvertFrom-Json -InputObject $result
@@ -77,13 +77,13 @@ Describe 'Get-M365AdminPayAsYouGoService' {
             $result.PSObject.TypeNames | Should -Contain 'M365Admin.PayAsYouGoService.Telemetry'
             $result.PSObject.TypeNames | Should -Contain 'M365Admin.UnavailableResult'
         }
-        $result.Reason | Should -BeExactly 'InteractiveOnly'
+        $result.Reason | Should -BeExactly 'Informational'
         $result.Name | Should -Be 'Telemetry'
         $result.RequestMethod | Should -Be 'Post'
         $result.RequestPath | Should -Be '/admin/api/km/setting/telemetry'
         $result.ObservedStatusCode | Should -Be 200
-        $result.RequestBodyCaptured | Should -BeTrue
-        $result.SuggestedAction | Should -Match 'DevTools|browser'
+        $result.RequestBodyCaptured | Should -BeFalse
+        $result.SuggestedAction | Should -Match 'named service view.*does not send browser telemetry'
     }
 }
 

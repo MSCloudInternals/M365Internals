@@ -2,7 +2,7 @@
 
 This file tracks the currently known limitations, tenant-specific quirks, and follow-up items discovered while building and validating the Microsoft 365 admin-center cmdlets.
 
-Last updated 2026-12-30. Dated endpoint observations describe the tenant and build tested at the time.
+Last updated 2026-12-31. Dated endpoint observations describe the tenant and build tested at the time.
 
 ## Connection And Bootstrap
 
@@ -183,7 +183,7 @@ These behaved as informational or static pages in the current tenant rather than
   - On 2026-11-28, a fresh Chromium context imported the same verified Global Reader session on `paseo-lxc`. `GET /admin/api/users/currentUser` returned `200` and matched the selected principal. Opening `#/Settings/EnterpriseMicrosoftRewards` and `#/Settings` led to the admin homepage. Org settings → Services loaded at `#/Settings/Services` without a permission message. The Account Linking tile was absent and the capture identified no request for its data. The browser probe permitted GET, HEAD, and OPTIONS and blocked other methods.
   - On 2026-12-31 the Account Linking row opened the EnterpriseMicrosoftRewards route from Org settings → Services. No reproducible policy GET or editable switch appeared. Keep the interactive result until a policy read is verified.
   - The missing prerequisite is a session in which the Org settings Account Linking flyout opens and its current tenant policy value can be read. The lab run did not establish whether browser bootstrap, provisioned feature availability, or role controls that access. Microsoft documents the flyout under Org settings. [Microsoft Rewards account linking guidance](https://support.microsoft.com/en-us/accounts-billing/rewards/getting-personal-rewards-points-for-work-searches)
-  - To resume, use an already authorized session with the tile visible. Start the network capture before opening the flyout, leave the switch untouched, and identify the request that supplies the current value. Record the origin, method, route context, status, and sanitized response shape. Confirm that it is a read before replaying it in a fresh session without opening the flyout. Identify the precise read and authorization response before requesting a role change.
+  - To resume, use an already authorized session with the current policy visible. Start the network capture before opening the flyout, leave the switch untouched, and identify the request that supplies the current value. Record the origin, method, route context, status, and sanitized response shape. Confirm that it is a read before replaying it in a fresh session without opening the flyout. Identify the precise read and authorization response before requesting a role change.
   - `Get-M365AdminSearchSetting -Name AccountLinking` returns the route and discovery metadata with a structured `InteractiveOnly` result. The offline test verifies that this path issues no data request.
 - `News`
   - The stable implementation should continue using the three search-admin news endpoints.
