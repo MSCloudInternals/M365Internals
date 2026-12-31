@@ -2,7 +2,7 @@
 
     RootModule        = 'M365Internals.psm1'
 
-    ModuleVersion     = '0.2.0'
+    ModuleVersion     = '0.3.0'
 
     PowerShellVersion = '7.6'
 
@@ -116,7 +116,7 @@
 
             ProjectUri   = 'https://github.com/MSCloudInternals/M365Internals'
 
-            ReleaseNotes = 'Version 0.2.0 requires PowerShell 7.6 or later. Disconnect-M365Portal clears the local connection and all cached tenant data while preserving browser profiles and caller-supplied sessions. It does not sign you out of Microsoft 365. Settings commands share endpoint definitions and guarded update preparation. Browse all commands offline with Get-M365AdminCommandCatalog. Connect with Connect-M365Portal and verify the account and tenant with Test-M365PortalIdentity. Preview settings changes with -WhatIf. Multi-step updates can leave earlier changes in place if a later step fails. The module uses undocumented APIs that can change without notice. Availability varies by tenant and permissions.'
+            ReleaseNotes = 'Version 0.3.0 requires PowerShell 7.6 or later. Get-M365AdminSupportSetting reads seven support views. Get-M365AdminBillingSetting accepts -NextLink for CloudLicensingAllotments. Get-M365AdminPayAsYouGoService reports Telemetry metadata without posting events. Set-M365DataCachePolicy controls the data cache across tenants in this module instance. All data now defaults to 15 minutes, up from 5 for HomeData. Use -Minutes 0 to disable data caching or -Reset to restore 15 minutes. Deadlines use UTC. Guarded reads throw if the connection changes. Check scripts expecting null or a scalar because settings sections can now retain empty or single-item arrays. Get-M365AdminCommandCatalog accepts pipeline names and lists selectors and preview support. Windows SSO can show the matching shell UPN in place of an opaque label. Verify identity with Test-M365PortalIdentity. Disconnect-M365Portal clears local session data without signing out of the browser. Preview writes with -WhatIf. Earlier steps can persist after a later failure. Undocumented APIs and availability vary by tenant and permissions.'
 
         }
 

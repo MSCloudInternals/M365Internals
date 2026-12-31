@@ -10,7 +10,9 @@ The [architecture review](plans/helper-ownership.md) records the private helper 
 
 ## Milestone 6 — Release readiness
 
-Use [v0.2.0](https://github.com/MSCloudInternals/M365Internals/releases/tag/v0.2.0) as the comparison point. The manifest now exports 82 commands. The addition, [Set-M365DataCachePolicy](../M365Internals/functions/Set-M365DataCachePolicy.ps1), changes the data cache lifetime for the module instance. Review the [cache policy](plans/data-cache-policy.md) and the catalog's selector and preview metadata when updating release notes.
+Use [v0.2.0](https://github.com/MSCloudInternals/M365Internals/releases/tag/v0.2.0) as the comparison point. The 0.3.0 candidate exports 83 commands. [Set-M365DataCachePolicy](../M365Internals/functions/Set-M365DataCachePolicy.ps1) controls the data cache lifetime for the module instance. [Get-M365AdminSupportSetting](../M365Internals/functions/Get-M365AdminSupportSetting.ps1) reads seven [support views](nodoc-coverage.md#support-reads). Cloud licensing allotments now support [caller-driven paging](getter-inventory.md#paging-decisions).
+
+Keep Agent RegistryInventory on the first page until a subsequent request establishes how to pass its opaque cursor. Search Configurations still needs a successful direct response, and Account Linking needs a verified policy read. Marketplace categories and IRIS remain on the [read shortlist](nodoc-coverage.md#read-shortlist). Review CRUD separately for a future point release.
 
 | Check | Evidence needed on the candidate |
 | --- | --- |
