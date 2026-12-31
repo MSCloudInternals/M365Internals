@@ -133,11 +133,36 @@
         Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times ([int]($FailAt -gt 1)) -Exactly
         if ($FailAt -gt 1) {
             Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $TenantId -eq 'tenant-1234' }
+            $names = 'LetUsersAccessOfficeStore', 'LetUsersStartTrials', 'LetUsersAutoClaimLicenses'
+            $failure.FullyQualifiedErrorId | Should -BeExactly 'M365UserOwnedAppPartialUpdate'
+            $failure.CategoryInfo.Category | Should -Be 'WriteError'
+            $failure.TargetObject.CompletedSettings.GetType() | Should -Be ([string[]])
+            $failure.TargetObject.CompletedSettings | Should -BeExactly $names[0..($FailAt - 2)]
+            $failure.TargetObject.StoppedAt | Should -BeExactly $names[$FailAt - 1]
             $failure.Exception.Message | Should -Match 'earlier update succeeded'
         }
         else {
             $failure.Exception.Message | Should -Be 'Synthetic write failure'
         }
+    }
+
+    It 'reports only <First> before auto-claim when the other toggle was omitted' -ForEach @(
+        @{ First = 'LetUsersAccessOfficeStore' }
+        @{ First = 'LetUsersStartTrials' }
+    ) {
+        $changes = @{ $First = $false; LetUsersAutoClaimLicenses = $false }
+        Mock -ModuleName M365Internals Invoke-M365AdminRestMethod {
+            throw 'Synthetic auto-claim failure'
+        } -ParameterFilter { $Path -eq '/fd/m365licensing/v1/policies/autoclaim' }
+
+        $failure = { Set-M365AdminUserOwnedAppSetting @changes -PassThru -Confirm:$false } |
+            Should -Throw -PassThru
+        $failure.TargetObject.CompletedSettings | Should -BeExactly @($First)
+        $failure.TargetObject.StoppedAt | Should -BeExactly 'LetUsersAutoClaimLicenses'
+        $failure.Exception.Message | Should -Match "Acknowledged: $First\. Stopped at: LetUsersAutoClaimLicenses"
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Exactly -Times 2
+        Should -Invoke Clear-M365Cache -ModuleName M365Internals -Exactly -Times 1 -ParameterFilter { $TenantId -eq 'tenant-1234' }
+        Should -Invoke Get-M365AdminUserOwnedAppSetting -ModuleName M365Internals -Exactly -Times 0
     }
 
     It 'skips all three writes, cache invalidation and readback under WhatIf with PassThru' {
@@ -160,24 +185,29 @@ Describe 'Set-M365AdminUserOwnedAppSetting connection changes' {
         Mock -ModuleName M365Internals Get-M365AdminUserOwnedAppSetting { 'grouped settings' }
     }
 
-    It 'stops dispatch after write <ChangeAfter> when the connection changes' -ForEach @(
-        @{ ChangeAfter = 1 }
-        @{ ChangeAfter = 2 }
+    It 'stops dispatch after write <ChangeAfter> when the connection changes to <Tenant>' -ForEach @(
+        @{ ChangeAfter = 1; Tenant = 'other-tenant' }
+        @{ ChangeAfter = 2; Tenant = 'other-tenant' }
+        @{ ChangeAfter = 1; Tenant = 'tenant-1234' }
     ) {
+        $script:replacementTenant = $Tenant
         $script:changeAfter = $ChangeAfter
         $script:sent = 0
         Mock -ModuleName M365Internals Invoke-RestMethod {
             $script:sent++
             if ($script:sent -eq $script:changeAfter) {
-                InModuleScope M365Internals {
+                InModuleScope M365Internals -Parameters @{ NewTenant = $script:replacementTenant } {
+                    param($NewTenant)
                     $script:m365PortalConnectionGeneration = [guid]::NewGuid()
-                    $script:m365PortalConnection.TenantId = 'other-tenant'
+                    $script:m365PortalConnection.TenantId = $NewTenant
                 }
             }
         }
 
-        { Set-M365AdminUserOwnedAppSetting -LetUsersAccessOfficeStore $true -LetUsersStartTrials $false -LetUsersAutoClaimLicenses $true -PassThru -Confirm:$false -ErrorAction SilentlyContinue } |
-            Should -Throw '*earlier update succeeded*connection changed*'
+        $failure = { Set-M365AdminUserOwnedAppSetting -LetUsersAccessOfficeStore $true -LetUsersStartTrials $false -LetUsersAutoClaimLicenses $true -PassThru -Confirm:$false -ErrorAction SilentlyContinue } |
+            Should -Throw '*earlier update succeeded*connection changed*' -PassThru
+        $failure.TargetObject.CompletedSettings.Count | Should -Be $ChangeAfter
+        $failure.TargetObject.StoppedAt | Should -BeExactly @('LetUsersStartTrials', 'LetUsersAutoClaimLicenses')[$ChangeAfter - 1]
 
         Should -Invoke Invoke-RestMethod -ModuleName M365Internals -Times $ChangeAfter -Exactly
         Should -Invoke Clear-M365Cache -ModuleName M365Internals -Times 1 -Exactly -ParameterFilter { $TenantId -eq 'tenant-1234' }
