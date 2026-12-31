@@ -1,8 +1,8 @@
 # Reviewing nodoc coverage
 
-The 2026-12-27 offline comparison found **220 implemented operations and 103 missing**. The 2026-12-26 baseline used [nodoc fe8abf6](https://github.com/nathanmcnulty/nodoc/tree/fe8abf6/specifications/nodoc-m365-admin/specification) and M365Internals `20a0e4d` (80 exported functions, 218 implemented and 105 missing). Only the two [ID-based GETs](#id-based-reads) changed status in the working tree. Both moved from missing to implemented.
+The 2026-12-31 comparison found **227 implemented operations and 96 missing**. The 2026-12-26 baseline used [nodoc fe8abf6](https://github.com/nathanmcnulty/nodoc/tree/fe8abf6/specifications/nodoc-m365-admin/specification) and M365Internals `20a0e4d` (80 exported functions, 218 implemented and 105 missing). The two [ID-based GETs](#id-based-reads) and seven Support reads account for the increase. Repeating the comparison with nodoc 4368009 gave the same totals.
 
-**No new write is ready.** This update adds reads only. Common dashboard preferences have the strongest evidence for further review. All nine shortlisted reads still need evidence of usable responses on a supported origin. The lab observations below predate this comparison.
+**No new write is ready.** This update adds reads only. Common dashboard preferences have the strongest evidence for further review. Two shortlisted reads still need evidence of usable responses.
 
 ## Static coverage
 
@@ -10,17 +10,17 @@ The M365 Admin files contain 330 operations across 275 GETs, 53 POSTs and two PU
 
 | Operation kind | Implemented | Alias | MethodDrift | RouteReferenceOnly | MissingFromRegistryAndCode | Total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Read | 188 | 2 | 0 | 0 | 84 | 274 |
+| Read | 195 | 2 | 0 | 0 | 77 | 274 |
 | ReadPost | 8 | 0 | 0 | 0 | 12 | 20 |
 | Mutation | 24 | 2 | 2 | 0 | 5 | 33 |
 | Unknown | 0 | 0 | 0 | 1 | 2 | 3 |
-| **Total** | **220** | **4** | **2** | **1** | **103** | **330** |
+| **Total** | **227** | **4** | **2** | **1** | **96** | **330** |
 
 Each row in the detailed report represents one specification operation. Multiple matching commands count once. Sharing results between getter sections changes the [number of calls per invocation](getter-inventory.md#grouped-and-flat-reads) without changing route coverage. The 24 direct mutation matches comprise 23 POSTs and one PUT (company theme). See the [existing setter lifecycles](settings-lifecycle.md) for the actual command scope. No row has status `ProposedWriteOnly`.
 
 ## Reproduce the comparison
 
-Use the module tree containing both [ID-based reads](#id-based-reads) with the nodoc revision above. For the historical baseline, use M365Internals `20a0e4d`. From the module repository, point the [comparison script](../build/Compare-M365AdminSpecCoverage.ps1) at the extracted split YAML files. This example writes the summary, details and high-confidence JSON reports to a temporary directory.
+Use the module tree containing Get-M365AdminSupportSetting and both [ID-based reads](#id-based-reads) with the nodoc revision above. For the historical baseline, use M365Internals `20a0e4d`. From the module repository, point the [comparison script](../build/Compare-M365AdminSpecCoverage.ps1) at the extracted split YAML files. This example writes the summary, details and high-confidence JSON reports to a temporary directory.
 
 ```powershell
 $spec = '../nodoc/specifications/nodoc-m365-admin/specification'
@@ -66,13 +66,16 @@ The [registry](../build/metadata/portal-surface-registry.json) also proposes met
 
 ## Read shortlist
 
-The nine high-confidence results are a subset of 84 missing `Read` rows. The filter requires an operation ID, a concrete path without an alias, a success schema and no pending flag. Both new GETs use path placeholders, so the shortlist is unchanged. The filter cannot verify the host, query or usefulness of the response.
+The two high-confidence results are a subset of 77 missing `Read` rows. The filter requires an operation ID, a concrete path without an alias, a success schema and no pending flag. The filter cannot verify the host, query or usefulness of the response.
 
 | Review order | Candidate | Decision |
 | --- | --- | --- |
 | 1 | [Billing.ListMarketplaceCategories](https://github.com/nathanmcnulty/nodoc/blob/fe8abf6/specifications/nodoc-m365-admin/specification/billing.yml#L743) | Nodoc lists `market`, `pricingAudience` and a string array. The earlier lab returned 500 both without parameters and with both supplied. Obtain a successful category request and verify the query and array before adding a billing view. |
 | 2 | [Misc.GetIrisPlacement](https://github.com/nathanmcnulty/nodoc/blob/fe8abf6/specifications/nodoc-m365-admin/specification/miscellaneous.yml#L387) | Nodoc describes a no-content placement error under HTTP 200. The example values are synthetic. Require a working placement and distinguish usable `batchrsp.items` from `batchrsp.errors` before exposing results. |
-| Hold | [Seven support GETs](https://github.com/nathanmcnulty/nodoc/blob/fe8abf6/specifications/nodoc-m365-admin/specification/support.yml#L429) | All seven declare `admin.microsoft.com`. Historical portal traffic on that host leaves routing on the [supported origin](../M365Internals/functions/Invoke-M365AdminRestMethod.ps1) `admin.cloud.microsoft` unverified. Confirm routing and response shapes there before adding any. |
+
+### Support reads
+
+On 2026-12-31 all [seven Support GETs](https://github.com/nathanmcnulty/nodoc/blob/fe8abf6/specifications/nodoc-m365-admin/specification/support.yml#L429) returned HTTP 200 in one authorized browser session on `admin.cloud.microsoft`. Four returned booleans. Feature settings, lazy loading and support vendors returned objects with the documented top-level fields. This verifies the routes in one tenant. Offline tests cover the cmdlet's projection and cache behavior. Browser extension tracking remains unchanged.
 
 The support group includes `/api/tenantauthorization/SupportVendors` and six paths under `/api/concierge/` ending in `DefaultMinimizeSupportWidget`, `FeatureSettings`, `GetLazyLodingConfig` (observed spelling), `IsInfrequentUser`, `IsMCBubbleEnable` and `ShowGuidedSupportJourney`.
 
