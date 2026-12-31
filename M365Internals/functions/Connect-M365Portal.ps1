@@ -223,10 +223,10 @@
 
     .OUTPUTS
         M365Portal.Connection
-        Returns details about the active admin portal connection. Username is the
-        portal-provided sign-in name; SSO and cold browser sessions can return an
-        opaque portal identifier. UserId carries the same value for compatibility
-        with existing callers and the default connection view.
+        Username and UserId show the same account label. When the portal gives
+        an opaque identifier, a valid UPN from the same tenant's shell takes
+        precedence. Without that evidence the identifier can remain opaque.
+        Use Test-M365PortalIdentity for verification.
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'Portal cookie parameters are consumed through local helper closures inside the cmdlet process block')]
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Updates only the in-memory session state for the current PowerShell session')]

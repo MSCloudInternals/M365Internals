@@ -26,6 +26,7 @@
     $script:m365PortalConnectionGeneration = [guid]::Empty
     $script:m365PortalSession = $null
     $script:m365PortalHeaders = $null
+    $script:m365PortalAccountHint = $null
     $script:m365PortalConnection = $null
     $script:m365PortalRetainedProfilePath = $null
     Clear-M365Cache -All

@@ -32,6 +32,44 @@ InModuleScope M365Internals {
             Should -Invoke Invoke-M365BrowserAuthentication -Exactly -Times 0
         }
 
+        It 'reports the shell principal for opaque accounts only with <Evidence>' -ForEach @(
+            @{ Evidence = 'a matching tenant'; Expected = 'admin@example.test' }
+            @{ Evidence = 'a different tenant'; Expected = 'opaque-id' }
+            @{ Evidence = 'no shell identity'; Expected = 'opaque-id' }
+            @{ Evidence = 'an array principal'; Expected = 'opaque-id' }
+            @{ Evidence = 'a malformed principal'; Expected = 'opaque-id' }
+            @{ Evidence = 'no validation'; Expected = 'opaque-id' }
+        ) {
+            $session.Cookies.Add([Net.Cookie]::new('s.userid', 'opaque-id', '/', 'admin.cloud.microsoft'))
+            $client = @{ TID = '11111111-1111-1111-1111-111111111111'; UPN = 'admin@example.test' }
+            if ($Evidence -eq 'a different tenant') { $client.TID = '22222222-2222-2222-2222-222222222222' }
+            if ($Evidence -eq 'an array principal') { $client.UPN = @($client.UPN) }
+            if ($Evidence -eq 'a malformed principal') { $client.UPN = 'bad @example.test' }
+            $navigation = @{ ClientData = ($client | ConvertTo-Json -Compress) } | ConvertTo-Json -Compress
+            $content = @{ shellInfo = @{ navBarJson = $navigation } } | ConvertTo-Json -Compress
+            if ($Evidence -eq 'no shell identity') { $content = '{}' }
+            Mock Invoke-M365PortalRequest {
+                @{
+                    StatusCode = 200
+                    Headers = @{ 'Content-Type' = 'application/json' }
+                    Content = if ($Path -like '*/shellinfo') { $content } else { '{}' }
+                }
+            }
+            $result = Connect-M365Portal -WebSession $session -SkipValidation:($Evidence -eq 'no validation')
+            $result.Username | Should -BeExactly $Expected
+            $result.UserId | Should -BeExactly $Expected
+            if ($Evidence -eq 'a matching tenant') {
+                $reset = Connect-M365Portal -ResetWebSession
+                $reset.Username | Should -BeExactly $Expected
+                Update-M365PortalConnectionSettings
+                $script:m365PortalConnection.UserId | Should -BeExactly $Expected
+                $script:m365PortalSession.Cookies.Add([Net.Cookie]::new('s.userid', 'different', '/', 'admin.cloud.microsoft'))
+                { Connect-M365Portal -ResetWebSession } | Should -Throw '*account changed*'
+                Disconnect-M365Portal
+                $script:m365PortalAccountHint | Should -BeNullOrEmpty
+            }
+        }
+
         It 'validates an independent reset candidate with <Evidence> tenant evidence' -ForEach @(
             @{ Evidence = 'matching'; Tenant = '11111111-1111-1111-1111-111111111111' }
             @{ Evidence = 'conflicting'; Tenant = '22222222-2222-2222-2222-222222222222' }

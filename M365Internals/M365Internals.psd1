@@ -82,6 +82,7 @@
         'Get-M365AdminSelfServicePurchaseSetting',
         'Get-M365AdminService',
         'Get-M365AdminShellInfo',
+        'Get-M365AdminSupportSetting',
         'Get-M365AdminTenantRelationship',
         'Get-M365AdminTenantSetting',
         'Get-M365AdminUserOwnedAppSetting',

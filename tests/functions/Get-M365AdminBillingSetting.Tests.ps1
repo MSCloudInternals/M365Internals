@@ -59,6 +59,41 @@
             Should -Invoke Invoke-M365PortalRequest -Times 1 -Exactly
         }
 
+        It 'forwards one escaped token through the portal and refreshes only that page' {
+            $route = 'https://admin.cloud.microsoft/fd/MSGraph/beta/admin/cloudLicensing/allotments'
+            $link = 'https://graph.microsoft.com/beta/admin/cloudLicensing/allotments?$skiptoken=Ab%2Bcd%3D'
+            Mock Invoke-M365PortalRequest { [pscustomobject]@{ value = @(1); '@odata.nextLink' = $link } } -ParameterFilter { $Uri -ceq $route }
+            Mock Invoke-M365PortalRequest { [pscustomobject]@{ value = @() } } -ParameterFilter {
+                $Method -eq 'Get' -and $Uri -ceq ($route + '?$skiptoken=Ab%2Bcd%3D')
+            }
+            Mock Invoke-M365PortalRequest { [pscustomobject]@{ value = @(2) } } -ParameterFilter {
+                $Uri -ceq ($route + '?$skiptoken=ab%2Bcd%3D')
+            }
+
+            $first = Get-M365AdminBillingSetting CloudLicensingAllotments
+            $next = $first.'@odata.nextLink'
+            $page = Get-M365AdminBillingSetting CloudLicensingAllotments -NextLink $next
+            $page.Endpoint | Should -BeExactly '/fd/MSGraph/beta/admin/cloudLicensing/allotments'
+            $page.RawData.value.Count | Should -Be 0
+            $json = Get-M365AdminBillingSetting CloudLicensingAllotments -NextLink $next -RawJson
+            ($json | ConvertFrom-Json).value.Count | Should -Be 0
+            (Get-M365AdminBillingSetting CloudLicensingAllotments -NextLink $next.Replace('Ab','ab') -Raw).value[0] | Should -Be 2
+            Get-M365AdminBillingSetting CloudLicensingAllotments -NextLink $next -Force | Out-Null
+            (Get-M365AdminBillingSetting CloudLicensingAllotments -Raw).value[0] | Should -Be 1
+            Should -Invoke Invoke-M365PortalRequest -Times 4 -Exactly
+            Should -Invoke Invoke-M365PortalRequest -Times 2 -Exactly -ParameterFilter { $Uri -ceq ($route + '?$skiptoken=Ab%2Bcd%3D') }
+        }
+
+        It 'rejects unrelated origins, paths, queries and views before dispatch' {
+            $link = 'https://graph.microsoft.com/beta/admin/cloudLicensing/allotments?$skiptoken=x'
+            foreach ($bad in $link.Replace('graph.microsoft.com','example.invalid'), $link.Replace('allotments','other'),
+                ($link + '&extra=1'), ($link + '#fragment'), ($link + '%zz'), $link.TrimEnd('x')) {
+                { Get-M365AdminBillingSetting CloudLicensingAllotments -NextLink $bad } | Should -Throw '*NextLink*'
+            }
+            { Get-M365AdminBillingSetting -NextLink $link } | Should -Throw '*NextLink*'
+            Should -Invoke Invoke-M365PortalRequest -Exactly -Times 0
+        }
+
         It 'defaults to BillingModel and shares its cache with the explicit view' {
             Mock Invoke-M365PortalRequest { [pscustomobject]@{ Subscriptions = @() } }
             (Get-M365AdminBillingSetting).ItemName | Should -BeExactly 'BillingModel'

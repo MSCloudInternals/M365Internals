@@ -2,7 +2,7 @@
 
 This file tracks the currently known limitations, tenant-specific quirks, and follow-up items discovered while building and validating the Microsoft 365 admin-center cmdlets.
 
-Last updated 2026-12-30. Dated endpoint observations describe the tenant and build tested at the time.
+Last updated 2026-12-31. Dated endpoint observations describe the tenant and build tested at the time.
 
 ## Connection And Bootstrap
 
@@ -13,7 +13,7 @@ Last updated 2026-12-30. Dated endpoint observations describe the tenant and bui
   - It may be present but contain an opaque non-GUID value.
   - The effective tenant GUID should continue to be derived from validated bootstrap content such as `ClassicModernAdminDataStream` or `ShellInfo`.
 - If the post-landing bootstrap sequence misses the `POST /api/instrument/logclient` step or calls `ClassicModernAdminDataStream` in the wrong state, PowerShell can receive a `200` HTML error shell instead of the expected bootstrap content.
-- In SSO and cold browser sessions, the portal `s.userid` cookie can contain an opaque account identifier rather than a UPN. `Connect-M365Portal` currently surfaces that value as `Username` and `UserId`. The authenticated shell and Current User read remain authoritative for identity; do not parse `Username` as an email in those flows.
+- In SSO and cold browser sessions, the portal can supply an opaque account identifier. `Connect-M365Portal` uses the shell UPN for `Username` and `UserId` when the shell confirms the same tenant. Without a usable UPN or matching tenant, the identifier can remain opaque. Use `Test-M365PortalIdentity` for verification and the Current User read for the account UPN.
 - ESTS-cookie reuse is still sensitive to the admin-bound portal handoff.
   - A generic Graph or CLI-style ESTS reuse path can still hit `AADSTS50058` during admin authorize.
   - The working software-passkey path succeeds because it preserves the admin portal bootstrap flow on the same Entra session.
@@ -93,10 +93,10 @@ Last updated 2026-12-30. Dated endpoint observations describe the tenant and bui
 
 ### Search & intelligence
 
-- A December 2026 lab recheck returned HTTP 503 on the direct Configurations read and six usable inventory entries. The fallback retains the direct failure, skips malformed entries, and distinguishes an unusable inventory from success. A second tenant is still needed to verify direct success.
+- A 2026-12-31 lab recheck returned HTTP 503 on the direct Configurations read and six usable inventory entries. The fallback retains the direct failure, skips malformed entries, and distinguishes an unusable inventory from success. A second tenant is still needed to verify direct success.
 
 - On 2026-11-28, the read-only lab on `paseo-lxc` reproduced HTTP `503` twice for `GET /admin/api/searchadminapi/configurations`. The lab used M365Internals `b536644`, PowerShell 7.6.6, and the existing Global Reader software passkey. The current-user principal matched the selected account and the module verified the account and resource tenant on the same session. Search-specific licensing and feature rollout were unverified.
-- Both forced calls to `Get-M365AdminSearchSetting -Name Configurations -Force -Raw` returned the direct failure as `Transient` and three inventory entries from `GET /admin/api/searchadminapi/ConfigurationSettings`. A fresh Chromium context using that session also matched the current-user principal. Manual same-origin GETs at `#/MicrosoftSearch` with the registry's `MicrosoftSearch` headers returned `503` and `200` respectively, again with three inventory entries. The offline tests in `tests/functions/Get-M365AdminSurfaceConsistency.Tests.ps1` cover direct success, 503 with usable inventory, and 503 with a failed, empty, or malformed inventory. Default, `-Raw`, and `-RawJson` preserve the direct status and reason. If inventory is unavailable, all three report its failure as well. The direct 503 was observed on the server and a fresh tenant probe is deferred.
+- Both forced calls to `Get-M365AdminSearchSetting -Name Configurations -Force -Raw` returned the direct failure as `Transient` and three inventory entries from `GET /admin/api/searchadminapi/ConfigurationSettings`. A fresh Chromium context using that session also matched the current-user principal. Manual same-origin GETs at `#/MicrosoftSearch` with the registry's `MicrosoftSearch` headers returned `503` and `200` respectively, again with three inventory entries. The offline tests in `tests/functions/Get-M365AdminSurfaceConsistency.Tests.ps1` and `tests/functions/Get-M365AdminSearchSetting.Configurations.Tests.ps1` cover direct success, 503 with usable inventory, and 503 with a failed, empty, or malformed inventory. Default, `-Raw`, and `-RawJson` preserve the direct status and reason. If inventory is unavailable, all three report its failure as well. The direct 503 was observed on the server and a fresh tenant probe is deferred.
 - A successful direct read remains unverified. Retest both GETs with the `MicrosoftSearch` header profile at `#/MicrosoftSearch` in a second approved tenant. Record the Search feature and licensing state, the account role, and both statuses. The existing lab result provides no authorization error to isolate a missing role.
 - `/admin/api/searchadminapi/firstrunexperience/get` is a POST-backed endpoint. The live portal sends an array of feature names and returns `200` in this tenant when that body is preserved.
 - `/admin/api/searchadminapi/Qnas` is also POST-backed. The live portal sends `{"ServiceType":"Bing","Filter":"Published"}` and the current tenant returns `404` for that published Bing payload.
@@ -181,17 +181,16 @@ These behaved as informational or static pages in the current tenant rather than
 
 - `Account Linking / EnterpriseMicrosoftRewards`
   - On 2026-11-28, a fresh Chromium context imported the same verified Global Reader session on `paseo-lxc`. `GET /admin/api/users/currentUser` returned `200` and matched the selected principal. Opening `#/Settings/EnterpriseMicrosoftRewards` and `#/Settings` led to the admin homepage. Org settings → Services loaded at `#/Settings/Services` without a permission message. The Account Linking tile was absent and the capture identified no request for its data. The browser probe permitted GET, HEAD, and OPTIONS and blocked other methods.
+  - On 2026-12-31 the Account Linking row opened the EnterpriseMicrosoftRewards route from Org settings → Services. No reproducible policy GET or editable switch appeared. Keep the interactive result until a policy read is verified.
   - The missing prerequisite is a session in which the Org settings Account Linking flyout opens and its current tenant policy value can be read. The lab run did not establish whether browser bootstrap, provisioned feature availability, or role controls that access. Microsoft documents the flyout under Org settings. [Microsoft Rewards account linking guidance](https://support.microsoft.com/en-us/accounts-billing/rewards/getting-personal-rewards-points-for-work-searches)
-  - To resume, use an already authorized session with the tile visible. Start the network capture before opening the flyout, leave the switch untouched, and identify the request that supplies the current value. Record the origin, method, route context, status, and sanitized response shape. Confirm that it is a read before replaying it in a fresh session without opening the flyout. Identify the precise read and authorization response before requesting a role change.
+  - To resume, use an already authorized session with the current policy visible. Start the network capture before opening the flyout, leave the switch untouched, and identify the request that supplies the current value. Record the origin, method, route context, status, and sanitized response shape. Confirm that it is a read before replaying it in a fresh session without opening the flyout. Identify the precise read and authorization response before requesting a role change.
   - `Get-M365AdminSearchSetting -Name AccountLinking` returns the route and discovery metadata with a structured `InteractiveOnly` result. The offline test verifies that this path issues no data request.
 - `News`
   - The stable implementation should continue using the three search-admin news endpoints.
   - The direct `/fd/bfb/api/v3/office/switch/feature` path returned `503` during direct probing.
 - `Pay-as-you-go telemetry`
-  - Earlier GET-style probing was misleading.
-  - The observed portal pattern is `POST /admin/api/km/setting/telemetry`, which returns `204`.
-  - `Get-M365AdminPayAsYouGoService -Name Telemetry` now exposes the observed method, path, and status metadata while keeping the surface read-only.
-  - Follow-up: capture the exact request body and surrounding portal workflow if real telemetry semantics are needed.
+  - Opening `#/orgsettings/payasyougo` on 2026-12-31 triggered repeated `POST /admin/api/km/setting/telemetry` events. The browser sent string fields `PageId`, `Action`, `Result`, numeric `TimeSpent` and an `ActionDetails` object containing `selectedSubscriptionId` and `providerRegistrationState`. Only field names and types were retained.
+  - The observed 200 responses had zero content length. Earlier captures returned 204. Neither supplies configuration. The Telemetry view reports the latest observation without posting events.
 
 ### Tenant-Dependent Optional Payloads
 
@@ -217,7 +216,7 @@ These behaved as informational or static pages in the current tenant rather than
 
 1. Stabilize `Search & intelligence` `Configurations` endpoint access.
 2. Revisit `Account Linking` to determine whether a reproducible direct read exists.
-3. Capture the full `pay-as-you-go telemetry` request body and surrounding workflow.
+3. Keep event submission outside the read surface. Revisit only if a telemetry read becomes available.
 4. Continue validating cookie-import and non-passkey admin sessions across additional tenants.
 5. Continue validating tenant-dependent or informational pages across additional tenants before promoting them beyond informational wrappers.
 6. Continue polishing remaining older cmdlets so output shaping and custom formatting are consistent across the module.
