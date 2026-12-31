@@ -49,7 +49,13 @@ Each supplied non-null toggle has its own confirmation. No baseline is fetched. 
 | LetUsersStartTrials | PUT `/admin/api/storesettings/iwpurchase/true` or `/admin/api/storesettings/iwpurchase/false` | None |
 | LetUsersAutoClaimLicenses | POST `/fd/m365licensing/v1/policies/autoclaim` | Only `policyValue`, either `Enabled` or `Disabled` |
 
-The setter pins the original tenant and connection generation across writes and grouped readback. Reconnecting stops further writes and prevents readback from a replacement connection. The setter discards individual responses. After one or more successes it clears the original tenant’s cache once. A completed update with `-PassThru` then returns the forced grouped getter result. A first-write failure propagates without clearing. Failure on write two or three reports the earlier success and the original error, clears once and skips remaining writes and readback. Earlier changes remain in place. Tests compare the ordered requests through the failed attempt under both Stop and SilentlyContinue.
+The setter pins the original tenant and connection generation across writes and grouped readback. Reconnecting stops further writes and prevents readback from a replacement connection. The setter discards individual responses. After one or more successes it clears the original tenant’s cache once. A completed update with `-PassThru` then returns the forced grouped getter result. A first-write failure propagates without clearing. Failure on write two or three reports the earlier success and the original error, clears once and skips remaining writes and readback. Earlier changes may persist. Tests compare the ordered requests through the failed attempt under both Stop and SilentlyContinue.
+
+### Recovering from a partial update
+
+Catch the terminating error by checking `$_.FullyQualifiedErrorId -eq 'M365UserOwnedAppPartialUpdate'`. Its `TargetObject.CompletedSettings` is an ordered string array of parameter names whose writes returned successfully, including when only one succeeded. Omitted and declined settings are excluded. `TargetObject.StoppedAt` names the step where processing stopped. A connection change can prevent dispatch, and a lost response can leave persistence uncertain.
+
+Verify the original account and tenant, then run `Get-M365AdminUserOwnedAppSetting -Force`. Compare StoreAccess, InAppPurchasesAllowed and AutoClaimPolicy with the requested state. Retry only outstanding changes. The setter does not retry or undo earlier writes.
 
 ## Maintainer validation of live writes
 

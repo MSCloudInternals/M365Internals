@@ -2,6 +2,11 @@
 
 The December 2026 review starts at M365Internals `e8affaa`. The manifest exports nine settings setters. The generic REST command accepts multiple methods and needs separate transport tests. A read endpoint alone gives no evidence that create, update or delete is supported.
 
+## Point release plan
+
+1. Make partial updates recoverable for operators of [user-owned apps](settings-lifecycle.md#userownedappsetting). The three independent writes can leave different settings applied. Keep progress in this setter. The shared full-document writer handles one request and cannot know which prompts the operator declined. Ship the error contract, its tests and its documentation together. Revert them together if callers lose the original failure or successful output changes.
+2. Evaluate [common dashboard preferences](nodoc-coverage.md#new-dashboard) next. The blocked browser request establishes the proposed body only. Before adding a setter, require an approved reversible lab change, acknowledgement, rejection evidence, fresh readback and verified restoration. Leave create and delete out until a resource has a demonstrated lifecycle.
+
 ## Decisions from the sibling modules
 
 | Evidence | M365 decision | Verification |

@@ -75,6 +75,9 @@ InModuleScope M365Internals {
             }
             catch { $failure = $_ }
             $result | Should -BeNullOrEmpty
+            $failure.TargetObject.CompletedSettings | Should -BeExactly @('LetUsersAccessOfficeStore')
+            $failure.TargetObject.StoppedAt | Should -BeExactly 'LetUsersStartTrials'
+            ($failure.Exception.Message -match 'Synthetic transport failure') | Should -BeFalse
             $failure.Exception.Message | Should -Match 'earlier update succeeded.*write outcome is unconfirmed'
             Should -Invoke Invoke-RestMethod -Times 2 -Exactly
             Should -Invoke Clear-M365Cache -Times 1 -Exactly

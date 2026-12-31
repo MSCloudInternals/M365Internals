@@ -6,7 +6,12 @@
     .DESCRIPTION
         Updates the user-owned apps and services experience by toggling Office Store access,
         in-app purchases and trials, and the auto-claim licensing policy. If a later write
-        fails, earlier successful updates remain applied and the cache is invalidated.
+        fails, the cmdlet clears the tenant cache without undoing earlier writes.
+        Catch M365UserOwnedAppPartialUpdate and inspect $_.TargetObject.CompletedSettings
+        for acknowledged parameter names and $_.TargetObject.StoppedAt for the step
+        that stopped processing. Acknowledgement does not verify persisted state.
+        Verify the original account and tenant and use
+        Get-M365AdminUserOwnedAppSetting -Force before retrying an uncertain write.
 
     .PARAMETER LetUsersAccessOfficeStore
         Controls whether users can access the Office Store.
@@ -52,7 +57,7 @@
     )
 
     process {
-        $didUpdate = $false
+        $completed = [System.Collections.Generic.List[string]]::new()
 
         if (($null -eq $LetUsersAccessOfficeStore) -and ($null -eq $LetUsersStartTrials) -and ($null -eq $LetUsersAutoClaimLicenses)) {
             throw 'At least one user-owned apps setting value must be provided.'
@@ -64,51 +69,64 @@
 
         try {
             if ($null -ne $LetUsersAccessOfficeStore) {
+                $step = 'LetUsersAccessOfficeStore'
                 $store = Get-M365AdminSettingDefinition -Name StoreAccess
                 if ($PSCmdlet.ShouldProcess('User-owned apps Office Store access', "$($store.Method.ToUpperInvariant()) $($store.Path)")) {
                     Assert-M365PortalConnectionGeneration @writeContext
                     $null = Invoke-M365AdminRestMethod -Path $store.Path -Method $store.Method -Body @{
                         Enabled = $LetUsersAccessOfficeStore
                     } -ExpectedConnection $writeContext -ErrorAction Stop
-                    $didUpdate = $true
+                    $completed.Add($step)
                 }
             }
 
             if ($null -ne $LetUsersStartTrials) {
+                $step = 'LetUsersStartTrials'
                 $trialState = $LetUsersStartTrials.ToString().ToLowerInvariant()
                 $trial = Get-M365AdminSettingDefinition -Name LetUsersStartTrials
                 $trial.Path = $trial.Path -f $trialState
                 if ($PSCmdlet.ShouldProcess('User-owned apps in-app purchases and trials', "$($trial.Method.ToUpperInvariant()) $($trial.Path)")) {
                     Assert-M365PortalConnectionGeneration @writeContext
                     $null = Invoke-M365AdminRestMethod -Path $trial.Path -Method $trial.Method -ExpectedConnection $writeContext -ErrorAction Stop
-                    $didUpdate = $true
+                    $completed.Add($step)
                 }
             }
 
             if ($null -ne $LetUsersAutoClaimLicenses) {
+                $step = 'LetUsersAutoClaimLicenses'
                 $autoClaim = Get-M365AdminSettingDefinition -Name AutoClaimPolicy
                 if ($PSCmdlet.ShouldProcess('User-owned apps auto-claim licensing policy', "$($autoClaim.Method.ToUpperInvariant()) $($autoClaim.Path)")) {
                     Assert-M365PortalConnectionGeneration @writeContext
                     $null = Invoke-M365AdminRestMethod -Path $autoClaim.Path -Method $autoClaim.Method -Body @{
                         policyValue = if ($LetUsersAutoClaimLicenses) { 'Enabled' } else { 'Disabled' }
                     } -ExpectedConnection $writeContext -ErrorAction Stop
-                    $didUpdate = $true
+                    $completed.Add($step)
                 }
             }
         }
         catch {
-            if ($didUpdate) {
-                throw "A user-owned apps update failed after an earlier update succeeded: $($_.Exception.Message)"
+            if ($completed.Count) {
+                $progress = [pscustomobject]@{
+                    CompletedSettings = $completed.ToArray()
+                    StoppedAt         = $step
+                }
+                $message = "A user-owned apps update failed after an earlier update succeeded: $($_.Exception.Message) Acknowledged: $($completed -join ', '). Stopped at: $step."
+                throw [System.Management.Automation.ErrorRecord]::new(
+                    [System.InvalidOperationException]::new($message),
+                    'M365UserOwnedAppPartialUpdate',
+                    [System.Management.Automation.ErrorCategory]::WriteError,
+                    $progress
+                )
             }
             throw
         }
         finally {
-            if ($didUpdate) {
+            if ($completed.Count) {
                 Clear-M365Cache -TenantId $writeContext.TenantId
             }
         }
 
-        if (-not $didUpdate) {
+        if (-not $completed.Count) {
             return
         }
 
