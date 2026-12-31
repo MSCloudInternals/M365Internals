@@ -7,9 +7,12 @@
         Reads one view per call. PurchaseServiceFieldLedFlag reads a capability flag.
         This command makes no purchases or changes to subscriptions.
 
-        CloudLicensingAllotments and LicensedProductAllotments return only the first page.
-        The response retains the value array and any @odata.nextLink. The command does
-        not follow that link.
+        Each allotment view returns one page with its value array and any @odata.nextLink.
+        Only CloudLicensingAllotments accepts a continuation.
+
+    .PARAMETER NextLink
+        Pass the previous CloudLicensingAllotments response's @odata.nextLink unchanged.
+        Only the skip token is forwarded through the admin portal.
 
     .PARAMETER Name
         Selects BillingModel (the default), CloudLicensingAllotments, LicensedProductAllotments,
@@ -93,7 +96,10 @@
 
         [ValidateNotNullOrWhiteSpace()]
         [ValidatePattern('\A[^\p{Cc}]+\z')]
-        [string]$AllotmentSourceType
+        [string]$AllotmentSourceType,
+
+        [ValidateNotNullOrWhiteSpace()]
+        [string]$NextLink
     )
 
     process {
@@ -129,16 +135,27 @@
             if ($query.Count) {
                 $path += '?' + ($query -join '&')
             }
-            # Keep case-sensitive identifiers and queries distinct in the case-insensitive cache.
-            $pathBytes = [Text.Encoding]::UTF8.GetBytes($path)
-            $cacheKey += ':' + [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($pathBytes))
         }
         elseif ($ProductId -or $AllotmentSourceOwnerType -or $AllotmentSourceState -or $AllotmentSourceType) {
             throw 'ProductId and allotment source filters are supported only for LicensedProductAllotments.'
         }
 
+        $endpoint = $path
+        if ($NextLink) {
+            if ($view -ne 'CloudLicensingAllotments' -or
+                $NextLink -cnotmatch '\Ahttps://graph\.microsoft\.com/beta/admin/cloudLicensing/allotments(\?\$skiptoken=(?:[A-Za-z0-9._~+=/-]|%[0-9A-Fa-f]{2})+)\z') {
+                throw 'NextLink must be a CloudLicensingAllotments Graph continuation with a single skip token.'
+            }
+            $path += $Matches[1]
+        }
+        if ($ProductId -or $NextLink) {
+            # Keep case-sensitive identifiers and queries distinct in the case-insensitive cache.
+            $pathBytes = [Text.Encoding]::UTF8.GetBytes($path)
+            $cacheKey += ':' + [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($pathBytes))
+        }
+
         $payload = Get-M365AdminPortalData -Path $path -Method Get -CacheKey $cacheKey -Force:$Force
-        $result = ConvertTo-M365AdminResult -InputObject $payload -TypeName "M365Admin.BillingSetting.$view" -Category 'Billing' -ItemName $view -Endpoint $path
+        $result = ConvertTo-M365AdminResult -InputObject $payload -TypeName "M365Admin.BillingSetting.$view" -Category 'Billing' -ItemName $view -Endpoint $endpoint
         return Resolve-M365AdminOutput -DefaultValue $result -RawValue $payload -Raw:$Raw -RawJson:$RawJson
     }
 }

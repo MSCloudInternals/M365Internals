@@ -122,10 +122,11 @@ The original before-and-after comparison used integer restore counts. In both ru
 
 ## Paging decisions
 
-Six getters expose eight ways to request a subsequent page. Each leaves progression to the caller. Keep these separate because cursor placement, validation and cache representation differ.
+Seven getters expose nine ways to request a subsequent page. Each leaves progression to the caller. Keep these separate because cursor placement, validation and cache representation differ.
 
 | View | Next request | Cache and response |
 | --- | --- | --- |
+| BillingSetting CloudLicensingAllotments | Supply the Graph @odata.nextLink as NextLink. Only the exact collection and a single skip token are accepted. | Forward the original escaped query through the fixed portal path and hash the page path for caching. |
 | AgentTool Registry | Pass nextLink as ContinuationToken, escaped into the GET query with pageSize 500 | Cache by view and page. The request uses `x-adminapp-request` set to `/agents/tools/all/plugins`. |
 | AgentTool PendingRequests | Pass nextPageToken as ContinuationToken in the POST body with pageSize 500, initially null | Separate view key. The request uses `/agents/tools/requests`. |
 | Health MessageCenterMessages and ServiceHealthActiveCM | Set Top and Skip per view. Optional Filter values are URI-encoded once. | Append the SHA-256 hex digest of the full UTF-8 query path to the view key to distinguish filter case and offsets. |
@@ -136,7 +137,7 @@ Six getters expose eight ways to request a subsequent page. Each leaves progress
 
 Group and AgentTool append `:Page:` plus the SHA-256 hex digest of the UTF-8 cursor to the base key for subsequent pages. The first page uses the unsuffixed key. For these getters and Health, `-Force` refreshes only the requested page or query for the current tenant. Other views and pages remain cached.
 
-Agent RegistryInventory and BillingSetting CloudLicensingAllotments return continuation links as metadata only. NeptuneCreditRequest Top and ReportSetting OverviewMetrics Limit bound a request and contribute to its cache key. Neither advances a cursor. AgentOverview's four `pagesize=100` reports also stop after one page each.
+Agent RegistryInventory returns continuation links as metadata only. NeptuneCreditRequest Top and ReportSetting OverviewMetrics Limit bound a request and contribute to its cache key. Neither advances a cursor. AgentOverview's four `pagesize=100` reports also stop after one page each.
 
 ### First-page reads by ID
 
