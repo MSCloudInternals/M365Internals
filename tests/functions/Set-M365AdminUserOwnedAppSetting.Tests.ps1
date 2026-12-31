@@ -165,6 +165,23 @@
         Should -Invoke Get-M365AdminUserOwnedAppSetting -ModuleName M365Internals -Exactly -Times 0
     }
 
+    It 'identifies a stopped step even when its route cannot be resolved' {
+        Mock -ModuleName M365Internals Get-M365AdminSettingDefinition {
+            @{ Method = 'Post'; Path = '/admin/api/settings/apps/store' }
+        } -ParameterFilter { $Name -eq 'StoreAccess' }
+        Mock -ModuleName M365Internals Get-M365AdminSettingDefinition {
+            throw 'Missing trials definition'
+        } -ParameterFilter { $Name -eq 'LetUsersStartTrials' }
+
+        $failure = { Set-M365AdminUserOwnedAppSetting -LetUsersAccessOfficeStore $true -LetUsersStartTrials $false -PassThru -Confirm:$false } |
+            Should -Throw '*Missing trials definition*' -PassThru
+        $failure.TargetObject.CompletedSettings | Should -BeExactly @('LetUsersAccessOfficeStore')
+        $failure.TargetObject.StoppedAt | Should -BeExactly 'LetUsersStartTrials'
+        Should -Invoke Invoke-M365AdminRestMethod -ModuleName M365Internals -Exactly -Times 1
+        Should -Invoke Clear-M365Cache -ModuleName M365Internals -Exactly -Times 1 -ParameterFilter { $TenantId -eq 'tenant-1234' }
+        Should -Invoke Get-M365AdminUserOwnedAppSetting -ModuleName M365Internals -Exactly -Times 0
+    }
+
     It 'skips all three writes, cache invalidation and readback under WhatIf with PassThru' {
         Mock -ModuleName M365Internals Get-M365AdminSettingsWriteContext { throw 'Unexpected connection lookup during preview' }
         $result = Set-M365AdminUserOwnedAppSetting -LetUsersAccessOfficeStore $true -LetUsersStartTrials $true -LetUsersAutoClaimLicenses $true -PassThru -WhatIf -ErrorAction Stop
@@ -189,6 +206,7 @@ Describe 'Set-M365AdminUserOwnedAppSetting connection changes' {
         @{ ChangeAfter = 1; Tenant = 'other-tenant' }
         @{ ChangeAfter = 2; Tenant = 'other-tenant' }
         @{ ChangeAfter = 1; Tenant = 'tenant-1234' }
+        @{ ChangeAfter = 2; Tenant = 'tenant-1234' }
     ) {
         $script:replacementTenant = $Tenant
         $script:changeAfter = $ChangeAfter

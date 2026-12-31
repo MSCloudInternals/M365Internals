@@ -6,10 +6,11 @@
     .DESCRIPTION
         Updates the user-owned apps and services experience by toggling Office Store access,
         in-app purchases and trials, and the auto-claim licensing policy. If a later write
-        fails, earlier successful updates remain applied and the cache is invalidated.
+        fails, the cmdlet clears the tenant cache without undoing earlier writes.
         Catch M365UserOwnedAppPartialUpdate and inspect $_.TargetObject.CompletedSettings
         for acknowledged parameter names and $_.TargetObject.StoppedAt for the step
-        that stopped processing. Verify the original tenant and use
+        that stopped processing. Acknowledgement does not verify persisted state.
+        Verify the original account and tenant and use
         Get-M365AdminUserOwnedAppSetting -Force before retrying an uncertain write.
 
     .PARAMETER LetUsersAccessOfficeStore
