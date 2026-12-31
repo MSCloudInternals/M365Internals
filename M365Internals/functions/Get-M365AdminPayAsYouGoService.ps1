@@ -48,11 +48,11 @@
         $forceRequested = $Force
 
         function Get-TelemetryUnavailableResult {
-            $result = New-M365AdminUnavailableResult -Name 'Telemetry' -Description 'The telemetry surface is known to use POST /admin/api/km/setting/telemetry in the live portal, but the request body and surrounding workflow have not been captured well enough to issue a safe direct read from the module yet.' -Reason 'UndiscoveredEndpoint' -SuggestedAction 'Inspect the live portal telemetry interaction with browser DevTools to capture the exact POST body and any required headers before adding direct module support.'
+            $result = New-M365AdminUnavailableResult -Name 'Telemetry' -Description 'The Pay-as-you-go page posts interaction events. An empty acknowledgement supplies no service settings.' -Reason 'InteractiveOnly' -SuggestedAction 'Use a named service view for configuration. The module does not send browser telemetry.'
             Add-Member -InputObject $result -NotePropertyName RequestMethod -NotePropertyValue 'Post' -Force
             Add-Member -InputObject $result -NotePropertyName RequestPath -NotePropertyValue '/admin/api/km/setting/telemetry' -Force
-            Add-Member -InputObject $result -NotePropertyName ObservedStatusCode -NotePropertyValue 204 -Force
-            Add-Member -InputObject $result -NotePropertyName RequestBodyCaptured -NotePropertyValue $false -Force
+            Add-Member -InputObject $result -NotePropertyName ObservedStatusCode -NotePropertyValue 200 -Force
+            Add-Member -InputObject $result -NotePropertyName RequestBodyCaptured -NotePropertyValue $true -Force
             Add-Member -InputObject $result -NotePropertyName PortalSurface -NotePropertyValue 'Org settings / Pay-as-you-go services' -Force
             return Add-M365TypeName -InputObject $result -TypeName 'M365Admin.PayAsYouGoService.Telemetry'
         }
