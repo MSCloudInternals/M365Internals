@@ -311,7 +311,7 @@
     $expectedUsername = $null
     if ($ResetWebSession) {
         $expectedTenant = [string]$previousConnection.TenantId
-        $expectedUsername = [string]$previousConnection.Username
+        $expectedUsername = $script:m365PortalAccountHint
         if ($SkipValidation -or $isCurrentSessionRefresh -or -not $previousSession -or
             -not (Test-IsGuidValue -Value $expectedTenant)) {
             throw 'Reset requires an independent session and a known active tenant. Run Connect-M365Portal again.'
@@ -533,20 +533,19 @@
 
     $resolvedUsername = Resolve-UsernameFromCookieValue -Value $cookieValues['s.userid']
 
-    if ($requireTenant) {
-        # The copied tenant cookie alone cannot prove which tenant answered.
-        $shellIdentity = $null
-        if ($shellInfoContent) {
-            try {
-                $shell = ConvertFrom-Json -InputObject $shellInfoContent -NoEnumerate -Depth 30 -ErrorAction Stop
-                if ($shell.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject]) {
-                    $shellIdentity = Get-M365PortalShellIdentity -Shell $shell
-                }
-            }
-            catch {
-                throw 'Unable to verify the portal shell during connection validation.'
+    $shellIdentity = $null
+    if ($shellInfoContent -and ($requireTenant -or ($resolvedUsername -and $resolvedUsername -notlike '*@*'))) {
+        try {
+            $shell = ConvertFrom-Json -InputObject $shellInfoContent -NoEnumerate -Depth 30 -ErrorAction Stop
+            if ($shell.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject]) {
+                $shellIdentity = Get-M365PortalShellIdentity -Shell $shell
             }
         }
+        catch {
+            if ($requireTenant) { throw 'Unable to verify the portal shell during connection validation.' }
+        }
+    }
+    if ($requireTenant) {
         # Require the fresh, structured shell tenant even when the stream and cookies agree.
         if ($shellIdentity.TID -isnot [string] -or -not (Test-IsGuidValue -Value $shellIdentity.TID) -or
             [guid]$shellIdentity.TID -ne [guid]$expectedTenant -or
@@ -576,10 +575,21 @@
     }
     $connection | Add-Member -NotePropertyName PortalHost -NotePropertyValue 'admin.cloud.microsoft'
     $connection | Add-Member -NotePropertyName TenantId -NotePropertyValue $resolvedTenantId
-    # Keep both property names: Username is canonical, while UserId preserves the
-    # historical field used by existing callers and the default connection view.
-    $connection | Add-Member -NotePropertyName Username -NotePropertyValue $resolvedUsername
-    $connection | Add-Member -NotePropertyName UserId -NotePropertyValue $resolvedUsername
+    # A display name must never replace the original account hint in reset checks.
+    $displayUsername = $resolvedUsername
+    if ($resolvedUsername -and $resolvedUsername -notlike '*@*') {
+        if ($isCurrentSessionRefresh -and $previousConnection -and
+            $resolvedUsername -ceq $script:m365PortalAccountHint -and $resolvedTenantId -eq $previousConnection.TenantId) {
+            $displayUsername = $previousConnection.Username
+        }
+        elseif ($shellIdentity.TID -is [string] -and (Test-IsGuidValue -Value $shellIdentity.TID) -and
+            $shellIdentity.TID -eq $resolvedTenantId -and $shellIdentity.UPN -is [string] -and
+            $shellIdentity.UPN -match '\A[^@\s\p{Cc}]+@[^@\s\p{Cc}]+\z') {
+            $displayUsername = $shellIdentity.UPN
+        }
+    }
+    $connection | Add-Member -NotePropertyName Username -NotePropertyValue $displayUsername
+    $connection | Add-Member -NotePropertyName UserId -NotePropertyValue $displayUsername
     $connection | Add-Member -NotePropertyName SessionId -NotePropertyValue $cookieValues['s.SessID']
     $connection | Add-Member -NotePropertyName RouteKeyPresent -NotePropertyValue (-not [string]::IsNullOrWhiteSpace($cookieValues['x-portal-routekey']))
     $connection | Add-Member -NotePropertyName Source -NotePropertyValue $AuthSource
@@ -610,6 +620,7 @@
     $script:m365PortalRetainedProfilePath = $RetainedProfilePath
     $script:m365PortalSession = $WebSession
     $script:m365PortalHeaders = $candidateHeaders
+    $script:m365PortalAccountHint = $resolvedUsername
     $script:m365PortalConnection = $connection
     if (-not $isCurrentSessionRefresh) {
         $script:m365PortalConnectionGeneration = [guid]::NewGuid()
