@@ -78,10 +78,10 @@
     It 'exposes paired raw switches on every getter except local connection status' {
         $inventory = Get-M365AdminSpecCoverageCmdletInventory -RepositoryRoot $repoRoot -CommandAsts @{}
         $getters = $inventory.Where({ $_.Verb -eq 'Get' })
-        $inventory.Count | Should -Be 82
-        $getters.Count | Should -Be 60
-        $getters.Where({ $_.HasForce }).Count | Should -Be 53
-        $getters.Where({ $_.HasRaw -and $_.HasRawJson }).Count | Should -Be 59
+        $inventory.Count | Should -Be 83
+        $getters.Count | Should -Be 61
+        $getters.Where({ $_.HasForce }).Count | Should -Be 54
+        $getters.Where({ $_.HasRaw -and $_.HasRawJson }).Count | Should -Be 60
         $getters.Where({ -not $_.HasRaw -and -not $_.HasRawJson }).Cmdlet | Should -BeExactly 'Get-M365PortalConnectionStatus'
     }
 

@@ -1,16 +1,16 @@
 # Public getter inventory
 
-The module has 60 getters among 82 public commands. Names omit `Get-M365Admin` unless written in full. The counts below cover `M365Internals/functions/Get-*.ps1` with the CopilotSetting and SearchAndIntelligenceSetting aggregation changes.
+The module has 61 getters among 83 public commands. Names omit `Get-M365Admin` unless written in full. The counts below cover `M365Internals/functions/Get-*.ps1` with the CopilotSetting and SearchAndIntelligenceSetting aggregation changes.
 
 For each file, PowerShell's `Parser.ParseFile` and `FindAll(..., $true)` count nested `CommandAst` nodes by `GetCommandName()`. This includes local functions and excludes help examples and private helper files. A **site** is one occurrence in source. A loop can invoke it many times and a cache hit can avoid a network request entirely.
 
 ## Request families
 
-**46 getters contain 173 direct `Get-M365AdminPortalData` sites.** At PR #133 the count was 172 across 44 getters. Sharing the CopilotSetting compliance read reduced its count from 13 to 12. HomeData and ShellInfo each added one direct site. SearchAndIntelligenceSetting still delegates every read. SearchSetting funnels eight local `Get-SearchPortalData` calls through one site.
+**47 getters contain 174 direct `Get-M365AdminPortalData` sites.** At PR #133 the count was 172 across 44 getters. Sharing the CopilotSetting compliance read reduced its count from 13 to 12. HomeData and ShellInfo each added one direct site. SearchAndIntelligenceSetting still delegates every read. SearchSetting funnels eight local `Get-SearchPortalData` calls through one site.
 
 | Sites per file | Getters |
 | ---: | --- |
-| 1 | AgentFrontierAccess, AppSetting, BillingSetting, BookingsSetting, BrandCenterSetting, ContentUnderstandingSetting, CopilotCreditCost, CopilotPrompt, CopilotPromptReport, Feature, Group, Health, HomeData, Navigation, NeptuneConfigurationPlan, NeptuneCreditRequest, PartnerClient, Recommendation, SearchSetting, SelfServicePurchaseSetting, Service, ShellInfo, TenantRelationship, TenantSetting, UserOwnedAppSetting |
+| 1 | AgentFrontierAccess, AppSetting, BillingSetting, BookingsSetting, BrandCenterSetting, ContentUnderstandingSetting, CopilotCreditCost, CopilotPrompt, CopilotPromptReport, Feature, Group, Health, HomeData, Navigation, NeptuneConfigurationPlan, NeptuneCreditRequest, PartnerClient, Recommendation, SearchSetting, SelfServicePurchaseSetting, Service, ShellInfo, SupportSetting, TenantRelationship, TenantSetting, UserOwnedAppSetting |
 | 2 | CompanySetting, CopilotPinPolicy, Domain, PayAsYouGoService, SecuritySetting |
 | 3 | EdgeSiteList, ReportSetting |
 | 4 | Microsoft365GroupSetting |
@@ -53,7 +53,7 @@ The [section tests](../tests/functions/M365SettingSectionOutput.Tests.ps1) exerc
 
 ## Cache and request headers
 
-53 getters expose `-Force`. The [in-memory cache](../M365Internals/internal/functions/M365AdminCache.ps1) prefixes keys with the tenant ID when available, removes expired entries on lookup and copies values on storage and retrieval. The module caches data for 15 minutes by default. `Set-M365DataCachePolicy` overrides that duration for all tenants or disables data caching at zero. Broker entries retain their own deadlines. Cache writes also prune expired entries at most once per minute. Force skips copying the old value and clears the selected key before requesting fresh data. Output switches normally reuse that key. Preserve the inputs that distinguish requests, including the Qnas body hash, DashboardLayout category and culture, and the case-sensitive MWSUsers entity name encoded as UTF-8 hex.
+54 getters expose `-Force`. The [in-memory cache](../M365Internals/internal/functions/M365AdminCache.ps1) prefixes keys with the tenant ID when available, removes expired entries on lookup and copies values on storage and retrieval. The module caches data for 15 minutes by default. `Set-M365DataCachePolicy` overrides that duration for all tenants or disables data caching at zero. Broker entries retain their own deadlines. Cache writes also prune expired entries at most once per minute. Force skips copying the old value and clears the selected key before requesting fresh data. Output switches normally reuse that key. Preserve the inputs that distinguish requests, including the Qnas body hash, DashboardLayout category and culture, and the case-sensitive MWSUsers entity name encoded as UTF-8 hex.
 
 [Invoke-M365PortalRequest](../M365Internals/internal/functions/Invoke-M365PortalRequest.ps1) copies the base headers and overlays request headers. A profile's HTTP `Cache-Control: no-cache` does not disable the module cache. Keep the context with the view, even when two views use the same transport.
 
@@ -71,7 +71,7 @@ The [section tests](../tests/functions/M365SettingSectionOutput.Tests.ps1) exerc
 
 Only the local CommandCatalog getter accepts pipeline input. It matches literal command names by value or by the `Name` or `CmdletName` property. Use explicit `-CmdletName` for wildcards.
 
-59 getters expose both `-Raw` and `-RawJson`. Only `Get-M365PortalConnectionStatus` omits them. Its local `M365Portal.ConnectionStatus` result contains only `ConnectionPresent` and `RetainedBrowserProfile`. [Resolve-M365AdminOutput](../M365Internals/internal/functions/M365AdminOutput.ps1) uses the default value when no raw value is supplied. `-RawJson` takes precedence, leaves null as null and serializes a non-null value once at depth 30 by default. Plain `-Raw` normally enumerates arrays.
+60 getters expose both `-Raw` and `-RawJson`. Only `Get-M365PortalConnectionStatus` omits them. Its local `M365Portal.ConnectionStatus` result contains only `ConnectionPresent` and `RetainedBrowserProfile`. [Resolve-M365AdminOutput](../M365Internals/internal/functions/M365AdminOutput.ps1) uses the default value when no raw value is supplied. `-RawJson` takes precedence, leaves null as null and serializes a non-null value once at depth 30 by default. Plain `-Raw` normally enumerates arrays.
 
 `ConvertTo-M365AdminResult` retains `RawData` and adds metadata. `Add-M365TypeName` can label an envelope or a summary. Six getters use `New-M365AdminResultBundle` (AppSetting, BrandCenterSetting, CompanySetting, IntegratedAppSetting, Microsoft365BackupSetting and UserSetting).
 
