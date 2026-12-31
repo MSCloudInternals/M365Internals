@@ -6,7 +6,7 @@ For each file, PowerShell's `Parser.ParseFile` and `FindAll(..., $true)` count n
 
 ## Request families
 
-**47 getters contain 174 direct `Get-M365AdminPortalData` sites.** At PR #133 the count was 172 across 44 getters. Sharing the CopilotSetting compliance read reduced its count from 13 to 12. HomeData and ShellInfo each added one direct site. SearchAndIntelligenceSetting still delegates every read. SearchSetting funnels eight local `Get-SearchPortalData` calls through one site.
+**47 getters contain 174 direct `Get-M365AdminPortalData` sites.** At PR #133 the count was 172 across 44 getters. Sharing the CopilotSetting compliance read reduced its count from 13 to 12. HomeData, ShellInfo and SupportSetting each added one direct site. SearchAndIntelligenceSetting still delegates every read. SearchSetting funnels eight local `Get-SearchPortalData` calls through one site.
 
 | Sites per file | Getters |
 | ---: | --- |

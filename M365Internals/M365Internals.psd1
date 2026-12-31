@@ -116,7 +116,7 @@
 
             ProjectUri   = 'https://github.com/MSCloudInternals/M365Internals'
 
-            ReleaseNotes = 'Version 0.3.0 requires PowerShell 7.6 or later. Set-M365DataCachePolicy sets the data cache lifetime across tenants in the current module instance. The default for HomeData increases from 5 to 15 minutes. Use -Minutes 0 to disable data caching or -Reset to restore the default. Cached reads stop if the connection changes during a request. Get-M365AdminCommandCatalog accepts command names from the pipeline and reports available -Name choices and -WhatIf support. Settings results preserve empty and single-item arrays. The module uses undocumented APIs that can change without notice. Availability varies by tenant and permissions.'
+            ReleaseNotes = 'Version 0.3.0 requires PowerShell 7.6 or later. Get-M365AdminSupportSetting reads seven support views. Get-M365AdminBillingSetting accepts -NextLink for CloudLicensingAllotments. Pay-as-you-go Telemetry reports event metadata without submitting events. Set-M365DataCachePolicy sets the data cache lifetime across tenants in the current module instance. The default for HomeData increases from 5 to 15 minutes. Use -Minutes 0 to disable data caching or -Reset to restore the default. Cache deadlines use UTC. Cached reads stop if the connection changes during a request. Get-M365AdminCommandCatalog accepts command names from the pipeline and reports available -Name choices and -WhatIf support. Connection labels use the matching shell principal when available. Settings results preserve empty and single-item arrays. The module uses undocumented APIs that can change without notice. Availability varies by tenant and permissions.'
 
         }
 
